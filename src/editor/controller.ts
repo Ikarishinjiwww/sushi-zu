@@ -1,0 +1,2172 @@
+/**
+ * 編集の舞台の頭脳（DOM の出来事 → 見え方・木・ステッカーの操作）。描くのは PosterEditor.tsx。
+ *
+ * 決まり:
+ * - ポスターは pointer-events: none。当たりは data-* と PosterMetrics（ポスター座標）で計算する。
+ * - ポインターの動きは記録だけして、処理は 1 フレームに 1 回（requestAnimationFrame）にまとめる。
+ * - 動かしているあいだはロックを持つ。手を離す・Esc・ポインターを失う・画面を離れる・外される、のどれでも必ず放す。
+ * - 動かしているあいだに測らない（metrics と、始めたときに読んだ値だけを使う）。
+ */
+import { batch, computed, effect, signal } from '@preact/signals';
+import type { ReadonlySignal } from '@preact/signals';
+import type { BlockId, Rect } from '../contracts/content.ts';
+import { POSTER_SIZE } from '../contracts/design.ts';
+import type { DesignState, LayoutNode, Sticker } from '../contracts/design.ts';
+import { POSTER_PARTS } from '../contracts/poster.ts';
+import type { PickedPart, PosterEditorHandle, PosterEditorProps, PosterMetrics, PosterPart } from '../contracts/poster.ts';
+import { motionReduced } from '../ui/index.ts';
+import { distToSeg, edgeSeg, inRect, pickZone } from './hit.ts';
+import type { Seg, SRect, Zone } from './hit.ts';
+import {
+  CORNERS,
+  anchorFor,
+  boxToSticker,
+  cornerPoint,
+  defaultStickerW,
+  hitBox,
+  keepOnSheet,
+  resizeBox,
+  rotateBox,
+  safeAspect,
+  stickerToBox,
+} from './sticker.ts';
+import type { Box, Corner } from './sticker.ts';
+import { moveDivider, previewRects, validDrops } from './tree.ts';
+import type { Drop, TreeEnv } from './tree.ts';
+import {
+  centeredView,
+  clampPan,
+  distanceScale,
+  fitView,
+  scaleLimits,
+  snapView,
+  toPosterPt,
+  viewAtScale,
+  wheelPx,
+  wheelZoomFactor,
+  zoomAt,
+} from './view.ts';
+import type { Size, View } from './view.ts';
+import { createAutoFit, fitExtra } from './autofit.ts';
+
+export type PreviewPatch = NonNullable<NonNullable<PosterEditorProps['preview']>['value']>;
+
+/** ハンドルに、確かめ用の口を足したもの（アプリは PosterEditorHandle だけを使えばよい） */
+export interface PosterEditorHandleX extends PosterEditorHandle {
+  /** いまの見え方（画面の座標 = 舞台の左上 + (tx, ty) + ポスター座標 × s） */
+  view(): View;
+  /** ポスター座標 → クライアント座標 */
+  toClient(x: number, y: number): { x: number; y: number };
+  /** いま、何かを動かしている途中か */
+  busy(): boolean;
+}
+
+export interface Notice {
+  text: string;
+  /** 舞台の中の画面 px（無ければ下のまんなか） */
+  x?: number;
+  y?: number;
+  avatarUid?: string;
+  tone?: 'info' | 'warn';
+  action?: { label: string; run: () => void };
+  key: number;
+}
+
+export interface BlockDragView {
+  block: BlockId;
+  /** ブロックのいまの見た目（ゴースト）の四角（画面 px） */
+  ghost: SRect;
+  /** 選んでいる落とし場所 */
+  zone: { key: string; bar: Seg } | null;
+  /** 近くの、ほかに置ける場所 */
+  near: { key: string; bar: Seg }[];
+  /** 落としたらこうなる（ポスター座標のだいたいの四角） */
+  preview: Partial<Record<BlockId, Rect>> | null;
+  /** 置けるところが近くに無い */
+  refused: boolean;
+}
+
+export interface DividerView {
+  split: string;
+  gap: number;
+  atLimit: boolean;
+}
+
+export interface Lifted {
+  sid: string;
+  box: Box;
+  mode: 'move' | 'resize' | 'rotate' | 'nudge';
+}
+
+export type Hover =
+  | { kind: 'block'; block: BlockId }
+  | { kind: 'divider'; split: string; gap: number }
+  | { kind: 'sticker'; sid: string }
+  | { kind: 'handle'; sid: string; handle: Corner | 'rotate' }
+  | null;
+
+export interface PartHL {
+  part: PosterPart;
+  /** ポスター座標 */
+  rect: Rect;
+}
+
+type Pt = { x: number; y: number };
+
+type Press =
+  | { kind: 'block'; block: BlockId }
+  | { kind: 'grip'; block: BlockId }
+  | { kind: 'divider'; split: string; gap: number }
+  | { kind: 'sticker'; sid: string; handle: Corner | 'rotate' | 'body' }
+  | { kind: 'empty' }
+  | { kind: 'pick' };
+
+type Gesture =
+  | { k: 'none' }
+  | { k: 'press'; pid: number; type: string; x0: number; y0: number; what: Press; timer: ReturnType<typeof setTimeout> | null; armed: boolean }
+  | { k: 'pan'; pid: number; x0: number; y0: number; v0: View }
+  | { k: 'pinch'; a: number; b: number; d0: number; v0: View; c0: Pt }
+  | {
+      k: 'block';
+      pid: number;
+      block: BlockId;
+      grab: Pt;
+      rect: Rect;
+      drops: Drop[];
+      zones: Zone[];
+      bars: Map<string, Seg>;
+      zoneKey: string | null;
+      anim: Animation | null;
+      t0: number;
+      kTarget: number;
+      bg: string | null;
+      layoutKey: string;
+      /** 当たりを作ったときの見え方（変わったら作りなおす） */
+      zv: View;
+    }
+  | { k: 'divider'; pid: number; split: string; gap: number; startTree: LayoutNode; x0: number; last: LayoutNode | null; layoutKey: string }
+  | { k: 'sticker'; pid: number; sid: string; mode: 'move' | 'resize' | 'rotate'; corner: Corner | null; start: Box; startSticker: Sticker; grab: Pt; aspect: number };
+
+const PX_CM = 0.02646;
+const LONG_PRESS_MS = 320;
+const FLIP_MS = 260;
+
+function sameJson(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
+function isTextField(t: EventTarget | null): boolean {
+  const el = t as HTMLElement | null;
+  if (!el || typeof el.closest !== 'function') return false;
+  if (el.isContentEditable) return true;
+  const tag = el.tagName;
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = (el as HTMLInputElement).type;
+    return !['button', 'checkbox', 'radio', 'range', 'submit', 'reset', 'color', 'file'].includes(type);
+  }
+  return false;
+}
+
+export function mergePreview(d: DesignState, p: PreviewPatch | null | undefined): DesignState {
+  if (!p) return d;
+  const out: DesignState = { ...d };
+  if (p.theme) out.theme = p.theme;
+  if (p.titleVariant) out.titleVariant = p.titleVariant;
+  if (p.layout) out.layout = p.layout;
+  if (p.orientation) out.orientation = p.orientation;
+  if (p.type) out.type = p.type;
+  if (p.figure) out.figure = p.figure;
+  return out;
+}
+
+export function createController(getProps: () => PosterEditorProps) {
+  const props = () => getProps();
+  const store = () => getProps().store;
+
+  // ───── DOM ─────
+  let el: HTMLDivElement | null = null;
+  let world: HTMLDivElement | null = null;
+  let slot: HTMLDivElement | null = null;
+  let rect = { left: 0, top: 0 };
+  const posterEl = () => (slot ? (slot.querySelector(':scope > .poster') as HTMLElement | null) : null);
+
+  // ───── 状態 ─────
+  const vp = signal<Size>({ w: 0, h: 0 });
+  const view = signal<View>({ s: 0.1, tx: 0, ty: 0 });
+  const metrics = signal<PosterMetrics | null>(null);
+  const tick = signal(0);
+  const hover = signal<Hover>(null);
+  const blockDrag = signal<BlockDragView | null>(null);
+  const divider = signal<DividerView | null>(null);
+  const lifted = signal<Lifted | null>(null);
+  const selected = signal<string | null>(null);
+  const touchBlock = signal<BlockId | null>(null);
+  const notice = signal<Notice | null>(null);
+  const partHover = signal<PartHL | null>(null);
+  const partTypeRects = signal<{ part: PosterPart; rects: Rect[] } | null>(null);
+  const keyPart = signal<PosterPart | null>(null);
+  const dropGhost = signal<{ x: number; y: number; w: number; h: number; src: string | null } | null>(null);
+  const spaceHeld = signal(false);
+  const panning = signal(false);
+  /** props を signal にしたもの（描くたびに書く） */
+  const toolSig = signal(props().tool);
+  const distanceSig = signal(props().distance ?? 'fit');
+  const pickedSig = signal<PosterPart | null>(props().pickedPart ?? null);
+  const previewRef = signal(props().preview);
+  const dragRef = signal(props().dragAsset);
+
+  let userMoved = false;
+  let gesture: Gesture = { k: 'none' };
+  const pointers = new Map<number, { x: number; y: number; type: string }>();
+  let hoverPt: { x: number; y: number; type: string } | null = null;
+  let raf = 0;
+  let destroyed = false;
+  const held = new Set<string>();
+  let noticeTimer: ReturnType<typeof setTimeout> | null = null;
+  let nudgeTimer: ReturnType<typeof setTimeout> | null = null;
+  let nudging: { sid: string; anchor: Sticker['anchor'] } | null = null;
+  let ownDivider = false;
+  let flipFrom: { block: BlockId; rect: Rect; k: number } | null = null;
+  let lastRects: Partial<Record<BlockId, Rect>> = {};
+  const flips = new Map<Element, Animation>();
+  let cursorShown = false;
+  let pointerInside = false;
+
+  // ───── 見るデザイン（ためし中は重ねる。自分が持ち上げている絵は、舞台の上に別に描く） ─────
+  let stableDesign: DesignState | null = null;
+  let stableKey = '';
+  const previewOn = computed(() => {
+    const p = previewRef.value;
+    return !!(p && p.value && Object.keys(p.value).length > 0);
+  });
+  const renderDesign = computed<DesignState>(() => {
+    const base = store().design.value;
+    const p = previewRef.value?.value ?? null;
+    let d = mergePreview(base, p);
+    const l = lifted.value;
+    if (l && d.stickers[l.sid] && l.mode !== 'nudge') {
+      const stickers = { ...d.stickers };
+      delete stickers[l.sid];
+      d = { ...d, stickers };
+    }
+    const key = JSON.stringify(d);
+    if (stableDesign && key === stableKey) return stableDesign;
+    stableKey = key;
+    stableDesign = d;
+    return d;
+  });
+  const sheet = computed<Size>(() => POSTER_SIZE[renderDesign.value.orientation] ?? POSTER_SIZE.landscape);
+
+  const canEdit = computed(() => store().canEdit.value);
+  /** ならべかえ・絵の操作ができるか（ためし中・鍵がかかっているときはできない） */
+  const editable = computed(() => canEdit.value && !previewOn.value);
+  const tool = computed(() => (canEdit.value ? toolSig.value : 'view'));
+
+  const memberOf = (uid: string) => store().members.value.find((m) => m.uid === uid) ?? null;
+  const layoutOwner = computed(() => {
+    const l = store().locks.value.layout;
+    return l && l.uid !== store().uid ? l.uid : null;
+  });
+
+  // ───── 座標 ─────
+  const local = (clientX: number, clientY: number): Pt => ({ x: clientX - rect.left, y: clientY - rect.top });
+  const toPoster = (lx: number, ly: number): Pt => toPosterPt(view.peek(), lx, ly);
+  const sToScreen = (r: Rect): SRect => {
+    const v = view.peek();
+    return { x: v.tx + r.x * v.s, y: v.ty + r.y * v.s, w: r.w * v.s, h: r.h * v.s };
+  };
+  function refreshRect() {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    rect = { left: r.left, top: r.top };
+  }
+  const env = (): TreeEnv => {
+    const d = renderDesign.peek();
+    const m = metrics.peek();
+    const present = m ? new Set(Object.keys(m.blocks) as BlockId[]) : null;
+    return { orientation: d.orientation, density: d.theme.density, present };
+  };
+  const layoutKey = () => JSON.stringify(store().design.peek().layout);
+
+  // ───── 見え方 ─────
+  /** 画面の画素にそろえて書く（ポスターと印が同じ位置に、にじまずに出る） */
+  function putView(v: View) {
+    const next = snapView(v, typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1);
+    const cur = view.peek();
+    if (next.s !== cur.s || next.tx !== cur.tx || next.ty !== cur.ty) view.value = next;
+  }
+  function setView(v: View, opts: { user?: boolean } = {}) {
+    const lim = scaleLimits(vp.peek(), sheet.peek());
+    const dist = distanceScale(distanceSig.peek());
+    const s = dist ?? Math.min(lim.max, Math.max(lim.min, v.s));
+    let next = { s, tx: v.tx, ty: v.ty };
+    next = clampPan(next, vp.peek(), sheet.peek());
+    if (opts.user) userMoved = true;
+    putView(next);
+  }
+  function fit() {
+    const size = vp.peek();
+    if (size.w <= 0 || size.h <= 0) return;
+    userMoved = false;
+    const dist = distanceScale(distanceSig.peek());
+    if (dist !== null) {
+      putView(clampPan(centeredView(size, sheet.peek(), dist), size, sheet.peek()));
+      return;
+    }
+    // 向きが変わって、新しい向きの測りものがまだ来ていないときは、古いはみ出しを使わない
+    const over = autoFit.stale ? 0 : (metrics.peek()?.overflowY ?? 0);
+    const extra = fitExtra(over, sheet.peek().h);
+    autoFit.fitted(extra);
+    putView(fitView(size, sheet.peek(), extra, { bottom: stageReserve() }));
+  }
+  /** 自分で動かしていないあいだ、はみ出しが変わったら収めなおす係（./autofit.ts） */
+  const autoFit = createAutoFit({
+    auto: () => !destroyed && !userMoved && distanceScale(distanceSig.peek()) === null,
+    canOrient: () => !destroyed && distanceScale(distanceSig.peek()) === null,
+    busy: () => gesture.k !== 'none',
+    want: () => {
+      const m = metrics.peek();
+      return m ? fitExtra(m.overflowY, sheet.peek().h) : null;
+    },
+    fit: () => fit(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
+  });
+  /** 舞台の下のふちに浮いている道具の高さ（台が CSS 変数 --ui-stage-reserve-bottom で知らせる。無ければ 0） */
+  function stageReserve(): number {
+    if (!el) return 0;
+    try {
+      const v = parseFloat(getComputedStyle(el).getPropertyValue('--ui-stage-reserve-bottom'));
+      return Number.isFinite(v) && v > 0 ? v : 0;
+    } catch {
+      return 0;
+    }
+  }
+  function zoomBy(f: number, at?: Pt) {
+    if (distanceScale(distanceSig.peek()) !== null) return;
+    const size = vp.peek();
+    const p = at ?? { x: size.w / 2, y: size.h / 2 };
+    setView(zoomAt(view.peek(), f, p.x, p.y, scaleLimits(size, sheet.peek())), { user: true });
+  }
+  function applyDistance() {
+    const size = vp.peek();
+    if (size.w <= 0) return;
+    const dist = distanceScale(distanceSig.peek());
+    if (dist === null) {
+      fit();
+      return;
+    }
+    if (distanceSig.peek() === 'actual') {
+      putView(clampPan(viewAtScale(view.peek(), size, sheet.peek(), dist), size, sheet.peek()));
+      userMoved = true;
+    } else {
+      putView(clampPan(centeredView(size, sheet.peek(), dist), size, sheet.peek()));
+      userMoved = false;
+    }
+  }
+
+  // ───── お知らせ ─────
+  let noticeSeq = 0;
+  function say(n: Omit<Notice, 'key'>, ms = 2200) {
+    noticeSeq += 1;
+    notice.value = { ...n, key: noticeSeq };
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+      noticeTimer = null;
+      notice.value = null;
+    }, ms);
+  }
+  function nameOf(uid: string): string {
+    return memberOf(uid)?.name || 'だれか';
+  }
+  /**
+   * つかめなかったときの一言。持っているのが自分の uid なら、同じ人の別の窓（タブ）が持っている（store の lockOwner の約束）。
+   * 自分の名前で「〇〇がうごかし中」と言うと、何が起きたか分からないので「ほかの窓で使っている」と言う
+   */
+  function busySay(owner: string | null, verb: string, at?: { x: number; y: number }): void {
+    const mine = !!owner && owner === store().uid;
+    say({
+      text: !owner ? 'いまは動かせない' : mine ? 'ほかの窓で使っている。その窓で離すと動かせる' : `${nameOf(owner)} が${verb}`,
+      ...(at ?? {}),
+      avatarUid: owner && !mine ? owner : undefined,
+      tone: 'warn',
+    });
+  }
+
+  // ───── ロック ─────
+  function take(id: string): boolean {
+    const st = store();
+    if (st.lock(id)) {
+      held.add(id);
+      return true;
+    }
+    return false;
+  }
+  function give(id: string) {
+    if (!held.has(id)) return;
+    held.delete(id);
+    store().unlock(id);
+  }
+
+  // ───── 当たり ─────
+  const blockAt = (p: Pt): BlockId | null => {
+    const m = metrics.peek();
+    if (!m) return null;
+    let best: BlockId | null = null;
+    let area = Infinity;
+    for (const [id, r] of Object.entries(m.blocks) as [BlockId, Rect][]) {
+      if (r && inRect(p.x, p.y, r) && r.w * r.h < area) {
+        best = id;
+        area = r.w * r.h;
+      }
+    }
+    return best;
+  };
+
+  /** 境目（row の子どうしのすき間）。画面 px で、指なら太めに */
+  const dividerAt = (lx: number, ly: number, coarse: boolean): { split: string; gap: number } | null => {
+    const m = metrics.peek();
+    if (!m) return null;
+    const v = view.peek();
+    const half = coarse ? 16 : 9;
+    let best: { split: string; gap: number; d: number } | null = null;
+    for (const [id, sp] of Object.entries(m.splits)) {
+      if (sp.dir !== 'row' || sp.children.length < 2) continue;
+      for (let i = 0; i < sp.children.length - 1; i += 1) {
+        const a = sp.children[i];
+        const b = sp.children[i + 1];
+        const cx = v.tx + ((a.x + a.w + b.x) / 2) * v.s;
+        const y0 = v.ty + sp.rect.y * v.s;
+        const y1 = y0 + sp.rect.h * v.s;
+        const gapHalf = Math.max(half, ((b.x - (a.x + a.w)) * v.s) / 2);
+        const d = Math.abs(lx - cx);
+        if (d <= gapHalf && ly >= y0 && ly <= y1 && (!best || d < best.d)) best = { split: id, gap: i, d };
+      }
+    }
+    return best ? { split: best.split, gap: best.gap } : null;
+  };
+
+  const aspectOf = (assetId: string): number => {
+    const a = store().assets.peek().find((x) => x.id === assetId);
+    return safeAspect(a && a.w > 0 && a.h > 0 ? a.w / a.h : 1);
+  };
+  const boxOf = (s: Sticker): Box => stickerToBox(s, metrics.peek()?.blocks ?? {}, aspectOf(s.assetId));
+
+  /** 絵の当たり（手前から）。ハンドルは選んでいる絵だけ */
+  const stickerHit = (lx: number, ly: number, coarse: boolean): { sid: string; handle: Corner | 'rotate' | 'body' } | null => {
+    const d = store().design.peek();
+    const v = view.peek();
+    const sel = selected.peek();
+    const r = coarse ? 22 : 13;
+    if (sel && d.stickers[sel]) {
+      const b = boxOf(d.stickers[sel]);
+      const rot = rotateHandle(b, v);
+      if (Math.hypot(lx - rot.x, ly - rot.y) <= r) return { sid: sel, handle: 'rotate' };
+      for (const c of CORNERS) {
+        const p = cornerPoint(b, c);
+        if (Math.hypot(lx - (v.tx + p.x * v.s), ly - (v.ty + p.y * v.s)) <= r) return { sid: sel, handle: c };
+      }
+    }
+    const p = toPosterPt(v, lx, ly);
+    const list = Object.values(d.stickers).sort((a, b) => (a.layer === b.layer ? b.z - a.z || (a.id < b.id ? 1 : -1) : a.layer === 'front' ? -1 : 1));
+    for (const s of list) {
+      if (hitBox(boxOf(s), p.x, p.y, 6 / v.s)) return { sid: s.id, handle: 'body' };
+    }
+    return null;
+  };
+
+  // ───── 部分を指さす ─────
+  function partElementAt(clientX: number, clientY: number): Element | null {
+    const poster = posterEl();
+    if (!poster || !slot) return null;
+    let list: Element[] = [];
+    slot.style.pointerEvents = 'auto';
+    try {
+      list = document.elementsFromPoint(clientX, clientY);
+    } finally {
+      slot.style.pointerEvents = 'none';
+    }
+    for (const e of list) {
+      if (!poster.contains(e)) continue;
+      if (e.closest('[data-sticker]')) continue;
+      const p = e.closest('[data-part]');
+      if (p && poster.contains(p)) return p;
+    }
+    // 紙の上なら紙
+    const lp = local(clientX, clientY);
+    const pp = toPoster(lp.x, lp.y);
+    const sz = sheet.peek();
+    if (pp.x >= 0 && pp.y >= 0 && pp.x <= sz.w && pp.y <= sz.h) return poster;
+    return null;
+  }
+
+  function partOf(e: Element): PosterPart | null {
+    const p = e.getAttribute('data-part');
+    return p && (POSTER_PARTS as readonly string[]).includes(p) ? (p as PosterPart) : null;
+  }
+
+  function clientRectToPoster(r: DOMRect): Rect {
+    const v = view.peek();
+    return { x: (r.left - rect.left - v.tx) / v.s, y: (r.top - rect.top - v.ty) / v.s, w: r.width / v.s, h: r.height / v.s };
+  }
+
+  function pickedFrom(e: Element): PickedPart | null {
+    const part = partOf(e);
+    if (!part) return null;
+    const poster = posterEl();
+    const r = e.getBoundingClientRect();
+    const blockEl = e.closest('[data-block]');
+    const outer: PosterPart[] = [];
+    let cur = e.parentElement?.closest('[data-part]') ?? null;
+    while (cur && poster && poster.contains(cur)) {
+      const p = partOf(cur);
+      if (p) outer.push(p);
+      cur = cur.parentElement?.closest('[data-part]') ?? null;
+    }
+    const block = blockEl && poster?.contains(blockEl) ? (blockEl.getAttribute('data-block') as BlockId) : null;
+    return { part, block: part === 'paper' ? null : block, clientRect: { x: r.left, y: r.top, w: r.width, h: r.height }, outer };
+  }
+
+  function measurePartType(part: PosterPart | null) {
+    const poster = posterEl();
+    if (!part || !poster) {
+      if (partTypeRects.peek() !== null) partTypeRects.value = null;
+      return;
+    }
+    if (!el) return;
+    refreshRect();
+    const rects: Rect[] = [];
+    if (part === 'paper') {
+      const sz = sheet.peek();
+      rects.push({ x: 0, y: 0, w: sz.w, h: sz.h });
+    } else {
+      poster.querySelectorAll(`[data-part="${part}"]`).forEach((n) => {
+        if (n.closest('[data-sticker]')) return;
+        const r = n.getBoundingClientRect();
+        if (r.width < 1 || r.height < 1) return;
+        rects.push(clientRectToPoster(r));
+      });
+    }
+    partTypeRects.value = { part, rects };
+  }
+
+  const partTypesPresent = (): PosterPart[] => {
+    const poster = posterEl();
+    if (!poster) return [];
+    return POSTER_PARTS.filter((p) => p === 'paper' || poster.querySelector(`[data-part="${p}"]`) !== null);
+  };
+
+  // ───── フレーム ─────
+  function schedule() {
+    if (raf || destroyed) return;
+    raf = requestAnimationFrame(frame);
+  }
+
+  function frame() {
+    raf = 0;
+    if (destroyed) return;
+    const g = gesture;
+    const p = g.k !== 'none' && 'pid' in g ? pointers.get(g.pid) : undefined;
+    switch (g.k) {
+      case 'press':
+        if (p) pressMove(g, p);
+        break;
+      case 'pan':
+        if (p) {
+          // 始めたときからの量で動かす（丸めの誤差がたまらない）
+          setView({ s: g.v0.s, tx: g.v0.tx + (p.x - g.x0), ty: g.v0.ty + (p.y - g.y0) }, { user: true });
+        }
+        break;
+      case 'pinch':
+        pinchMove(g);
+        break;
+      case 'block':
+        if (p) blockMove(g, p);
+        break;
+      case 'divider':
+        if (p) dividerMove(g, p);
+        break;
+      case 'sticker':
+        if (p) stickerMove(g, p);
+        break;
+      default:
+        break;
+    }
+    if (gesture.k === 'none') updateHover();
+    // 自分のカーソルを知らせる（ポスター座標）
+    const cur = p ?? (hoverPt && pointerInside ? hoverPt : null);
+    if (cur && store().me.peek()) {
+      const pp = toPoster(cur.x, cur.y);
+      store().moveCursor(pp.x, pp.y);
+      cursorShown = true;
+    }
+  }
+
+  function updateHover() {
+    const h = hoverPt;
+    if (!h || !pointerInside || h.type === 'touch') {
+      if (hover.peek()) hover.value = null;
+      if (partHover.peek()) partHover.value = null;
+      setCursor('');
+      return;
+    }
+    const t = tool.peek();
+    if (spaceHeld.peek()) {
+      hover.value = null;
+      setCursor('grab');
+      return;
+    }
+    if (t === 'layout' && editable.peek()) {
+      partHover.value = null;
+      if (layoutOwner.peek()) {
+        hover.value = null;
+        setCursor(blockAt(toPoster(h.x, h.y)) ? 'not-allowed' : '');
+        return;
+      }
+      const dv = dividerAt(h.x, h.y, false);
+      if (dv) {
+        setHover({ kind: 'divider', split: dv.split, gap: dv.gap });
+        setCursor('col-resize');
+        return;
+      }
+      const b = blockAt(toPoster(h.x, h.y));
+      setHover(b ? { kind: 'block', block: b } : null);
+      setCursor(b ? 'grab' : '');
+      return;
+    }
+    if (t === 'stickers' && editable.peek()) {
+      partHover.value = null;
+      const s = stickerHit(h.x, h.y, false);
+      if (!s) {
+        setHover(null);
+        setCursor('');
+        return;
+      }
+      const owner = store().lockOwner(s.sid);
+      if (owner) {
+        setHover({ kind: 'sticker', sid: s.sid });
+        setCursor('not-allowed');
+        return;
+      }
+      if (s.handle === 'body') {
+        setHover({ kind: 'sticker', sid: s.sid });
+        setCursor('move');
+      } else {
+        setHover({ kind: 'handle', sid: s.sid, handle: s.handle });
+        setCursor(s.handle === 'rotate' ? 'grab' : cornerCursor(s.handle, boxOf(store().design.peek().stickers[s.sid]).rot));
+      }
+      return;
+    }
+    if (t === 'style') {
+      hover.value = null;
+      const e = partElementAt(h.x + rect.left, h.y + rect.top);
+      const part = e ? partOf(e) : null;
+      if (e && part) {
+        const r = part === 'paper' ? { x: 0, y: 0, ...sheet.peek() } : clientRectToPoster(e.getBoundingClientRect());
+        const cur = partHover.peek();
+        if (!cur || cur.part !== part || !sameJson(cur.rect, r)) partHover.value = { part, rect: r };
+        setCursor('pointer');
+      } else {
+        partHover.value = null;
+        setCursor('');
+      }
+      return;
+    }
+    hover.value = null;
+    partHover.value = null;
+    setCursor(t === 'view' ? 'grab' : '');
+  }
+
+  function setHover(h: Hover) {
+    if (!sameJson(h, hover.peek())) hover.value = h;
+  }
+  let lastCursor = '';
+  function setCursor(c: string) {
+    const v = panning.peek() ? 'grabbing' : c;
+    if (el && v !== lastCursor) {
+      el.style.cursor = v;
+      lastCursor = v;
+    }
+  }
+
+  // ───── 押した → 動かしはじめ ─────
+  function pressTarget(lx: number, ly: number, type: string): Press {
+    const t = tool.peek();
+    const coarse = type === 'touch';
+    if (t === 'layout' && editable.peek()) {
+      // 指: 選んだブロックのつまみは、長おしなしで動かせる
+      const tb = touchBlock.peek();
+      if (coarse && tb && onGrip(lx, ly, tb)) return { kind: 'grip', block: tb };
+      const dv = dividerAt(lx, ly, coarse);
+      if (dv) return { kind: 'divider', ...dv };
+      const b = blockAt(toPoster(lx, ly));
+      if (b) return { kind: 'block', block: b };
+      return { kind: 'empty' };
+    }
+    if (t === 'stickers' && editable.peek()) {
+      const s = stickerHit(lx, ly, coarse);
+      if (s) return { kind: 'sticker', sid: s.sid, handle: s.handle };
+      return { kind: 'empty' };
+    }
+    if (t === 'style') return { kind: 'pick' };
+    return { kind: 'empty' };
+  }
+
+  /** つまみの位置（ブロックの上のふちのまんなか。画面 px） */
+  function gripCenter(b: BlockId): Pt | null {
+    const r = metrics.peek()?.blocks[b];
+    if (!r) return null;
+    const s = sToScreen(r);
+    // 上のふちにまたがって置く（見出しの文字をかくさない）
+    return { x: s.x + s.w / 2, y: s.y - 6 };
+  }
+  function onGrip(lx: number, ly: number, b: BlockId): boolean {
+    const c = gripCenter(b);
+    return !!c && Math.abs(lx - c.x) <= 34 && Math.abs(ly - c.y) <= 24;
+  }
+
+  function pressMove(g: Extract<Gesture, { k: 'press' }>, p: { x: number; y: number }) {
+    const dist = Math.hypot(p.x - g.x0, p.y - g.y0);
+    const touch = g.type === 'touch';
+    const w = g.what;
+    if (w.kind === 'block') {
+      if (!touch) {
+        if (dist > 4) startBlock(g, w.block);
+      } else if (dist > 9) {
+        toPan(g);
+      }
+      return;
+    }
+    if (w.kind === 'grip') {
+      if (dist > 6) startBlock(g, w.block);
+      return;
+    }
+    if (w.kind === 'divider') {
+      if (dist > 2) startDivider(g, w.split, w.gap);
+      return;
+    }
+    if (w.kind === 'sticker') {
+      if (dist > 3) startSticker(g, w.sid, w.handle);
+      return;
+    }
+    if (dist > (touch ? 8 : 4)) toPan(g);
+  }
+
+  function toPan(g: Extract<Gesture, { k: 'press' }>) {
+    if (g.timer) clearTimeout(g.timer);
+    gesture = { k: 'pan', pid: g.pid, x0: g.x0, y0: g.y0, v0: view.peek() };
+    panning.value = true;
+    setCursor('grabbing');
+    schedule();
+  }
+
+  // ───── ブロック ─────
+  function startBlock(g: Extract<Gesture, { k: 'press' }>, block: BlockId) {
+    if (g.timer) clearTimeout(g.timer);
+    const m = metrics.peek();
+    const r = m?.blocks[block];
+    if (!m || !r) {
+      gesture = { k: 'none' };
+      return;
+    }
+    if (!take('layout')) {
+      const owner = store().lockOwner('layout');
+      busySay(owner, 'ならべかえ中', { x: g.x0, y: g.y0 });
+      gesture = { k: 'none' };
+      return;
+    }
+    touchBlock.value = null;
+    hover.value = null;
+    const e = env();
+    const drops = validDrops(store().design.peek().layout, block, Object.fromEntries(Object.entries(m.blocks).map(([k, v]) => [k, v!.w])), e);
+    const { zones, bars } = buildZones(drops, m);
+    const grab = toPoster(g.x0, g.y0);
+    const v = view.peek();
+    const kTarget = Math.max(0.28, Math.min(1, 300 / (r.w * v.s), 230 / (r.h * v.s)));
+    let bg: string | null = null;
+    const blockEl = posterEl()?.querySelector(`[data-block="${block}"]`) as HTMLElement | null;
+    if (blockEl) {
+      const cs = getComputedStyle(blockEl).backgroundColor;
+      if (!cs || cs === 'transparent' || /rgba\(.*,\s*0\)$/.test(cs)) bg = renderDesign.peek().theme.palette.paper;
+    }
+    const gb: Extract<Gesture, { k: 'block' }> = {
+      k: 'block',
+      pid: g.pid,
+      block,
+      grab,
+      rect: r,
+      drops,
+      zones,
+      bars,
+      zoneKey: null,
+      anim: null,
+      t0: performance.now(),
+      kTarget,
+      bg,
+      layoutKey: layoutKey(),
+      zv: view.peek(),
+    };
+    gesture = gb;
+    if (navigator.vibrate && g.type === 'touch') {
+      try {
+        navigator.vibrate(8);
+      } catch {
+        /* なくてよい */
+      }
+    }
+    setCursor('grabbing');
+    const pt = pointers.get(g.pid);
+    if (pt) blockMove(gb, pt);
+  }
+
+  /** 落とし場所の当たり。ブロックの辺は、そのブロックの中ならどこからでも。枝と紙の辺は、近くだけ */
+  function buildZones(drops: Drop[], m: PosterMetrics): { zones: Zone[]; bars: Map<string, Seg> } {
+    const v = view.peek();
+    const zones: Zone[] = [];
+    const bars = new Map<string, Seg>();
+    const depth = splitDepths(m);
+    const sz = sheet.peek();
+    const flowRect: Rect = rootRect(m) ?? { x: 110, y: 100, w: sz.w - 220, h: sz.h - 200 };
+    for (const d of drops) {
+      let r: Rect | undefined;
+      let reach = 40;
+      let inset = 0;
+      let region: SRect | undefined;
+      let barOut = 0;
+      if (d.target === 'sheet') {
+        r = flowRect;
+        inset = -14;
+        reach = 48;
+        barOut = 30 * 0.5;
+      } else if ('block' in d.target) {
+        r = m.blocks[d.target.block];
+        if (!r) continue;
+        const s = sToScreen(r);
+        region = s;
+        inset = 10 + (depth.get(`b:${d.target.block}`) ?? 0) * 7;
+        barOut = 30;
+      } else {
+        const sp = m.splits[d.target.split];
+        if (!sp) continue;
+        r = sp.rect;
+        inset = 2 + (depth.get(`s:${d.target.split}`) ?? 0) * 7;
+        reach = 30;
+        barOut = 30;
+      }
+      const sr = sToScreen(r);
+      // 当たりの線: ブロックは内側へ、浅い枝ほど外寄り、紙はいちばん外
+      const hit = edgeSeg(sr, d.edge, -inset);
+      zones.push({ key: d.key, hit, reach, region });
+      // 見せる線: 落ちる場所（すき間のまんなか）
+      const gapPx = barOut * v.s;
+      bars.set(d.key, edgeSeg(sr, d.edge, d.target === 'sheet' ? 18 : gapPx));
+    }
+    return { zones, bars };
+  }
+
+  function rootRect(m: PosterMetrics): Rect | null {
+    let best: Rect | null = null;
+    for (const sp of Object.values(m.splits)) if (!best || sp.rect.w * sp.rect.h > best.w * best.h) best = sp.rect;
+    return best;
+  }
+
+  /** 枝・ブロックの深さ（入れ子の数）。四角が包まれている数で数える */
+  function splitDepths(m: PosterMetrics): Map<string, number> {
+    const out = new Map<string, number>();
+    const sp = Object.entries(m.splits);
+    const contains = (a: Rect, b: Rect) => a.x <= b.x + 0.5 && a.y <= b.y + 0.5 && a.x + a.w >= b.x + b.w - 0.5 && a.y + a.h >= b.y + b.h - 0.5;
+    for (const [id, s] of sp) out.set(`s:${id}`, sp.filter(([o, x]) => o !== id && contains(x.rect, s.rect) && !(contains(s.rect, x.rect) && o > id)).length);
+    for (const [id, r] of Object.entries(m.blocks) as [BlockId, Rect][]) out.set(`b:${id}`, sp.filter(([, x]) => contains(x.rect, r)).length);
+    return out;
+  }
+
+  function ghostRect(g: Extract<Gesture, { k: 'block' }>, p: Pt, k: number): Rect {
+    const pp = toPoster(p.x, p.y);
+    // つかんだ点がポインターの下に残るように、つかんだ点を中心に縮める
+    const gx = g.grab.x - g.rect.x;
+    const gy = g.grab.y - g.rect.y;
+    return { x: pp.x - gx * k, y: pp.y - gy * k, w: g.rect.w * k, h: g.rect.h * k };
+  }
+
+  function liftK(g: Extract<Gesture, { k: 'block' }>): number {
+    const t = Math.min(1, (performance.now() - g.t0) / 180);
+    const e = 1 - Math.pow(1 - t, 3);
+    return 1 + (g.kTarget - 1) * e;
+  }
+
+  function blockMove(g: Extract<Gesture, { k: 'block' }>, p: Pt) {
+    if (layoutKey() !== g.layoutKey) {
+      cancel();
+      return;
+    }
+    if (g.zv !== view.peek()) {
+      // ドラッグ中に拡大・移動した: 当たりを作りなおす
+      const m0 = metrics.peek();
+      if (m0) {
+        const z0 = buildZones(g.drops, m0);
+        g.zones = z0.zones;
+        g.bars = z0.bars;
+      }
+      g.zv = view.peek();
+    }
+    const k = liftK(g);
+    const gr = ghostRect(g, p, k);
+    applyGhost(g, gr, k);
+    const z = pickZone(g.zones, p.x, p.y, g.zoneKey);
+    g.zoneKey = z ? z.key : null;
+    const drop = z ? g.drops.find((d) => d.key === z.key) ?? null : null;
+    const m = metrics.peek();
+    let preview: BlockDragView['preview'] = null;
+    if (drop && m) preview = previewRects(drop.tree, env(), m.blocks) as Partial<Record<BlockId, Rect>>;
+    const bar = z ? g.bars.get(z.key) ?? null : null;
+    // まわりの、ほかに置ける場所（うすく光らせる）
+    const near: { d: number; seg: Seg; key: string }[] = [];
+    const seen = new Set<string>();
+    for (const zz of g.zones) {
+      if (z && zz.key === z.key) continue;
+      const d = distToSeg(p.x, p.y, zz.hit);
+      if (d > 170) continue;
+      const seg = g.bars.get(zz.key);
+      if (!seg) continue;
+      const k = `${Math.round(seg.x1 / 3)},${Math.round(seg.y1 / 3)},${Math.round(seg.x2 / 3)},${Math.round(seg.y2 / 3)}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      near.push({ d, seg, key: zz.key });
+    }
+    near.sort((x, y) => x.d - y.d);
+    const next: BlockDragView = {
+      block: g.block,
+      ghost: sToScreen(gr),
+      zone: z && bar ? { key: z.key, bar } : null,
+      near: near.slice(0, 10).map((n) => ({ key: n.key, bar: n.seg })),
+      preview,
+      refused: !z,
+    };
+    blockDrag.value = next;
+    if (k !== g.kTarget) schedule();
+  }
+
+  function applyGhost(g: Extract<Gesture, { k: 'block' }>, gr: Rect, k: number) {
+    const blockEl = posterEl()?.querySelector(`[data-block="${g.block}"]`) as HTMLElement | null;
+    if (!blockEl) return;
+    const dx = gr.x - g.rect.x;
+    const dy = gr.y - g.rect.y;
+    const s = view.peek().s;
+    const sh = (n: number) => `${(n / (s * k)).toFixed(1)}px`;
+    const frame: Keyframe = {
+      transformOrigin: '0 0',
+      transform: `translate(${dx}px, ${dy}px) scale(${k})`,
+      zIndex: '50',
+      opacity: '0.97',
+      boxShadow: `0 ${sh(2)} ${sh(3)} rgba(40,30,20,0.18), 0 ${sh(14)} ${sh(34)} ${sh(-6)} rgba(40,30,20,0.32)`,
+    };
+    if (g.bg) frame.backgroundColor = g.bg;
+    try {
+      if (!g.anim) {
+        g.anim = blockEl.animate([frame, frame], { duration: 1, fill: 'forwards' });
+        g.anim.pause();
+        g.anim.currentTime = 1;
+      } else {
+        (g.anim.effect as KeyframeEffect).setKeyframes([frame, frame]);
+      }
+    } catch {
+      /* WAAPI が無い: ゴーストは輪郭だけ */
+    }
+  }
+
+  function endBlock(g: Extract<Gesture, { k: 'block' }>, commit: boolean) {
+    gesture = { k: 'none' };
+    const drop = commit && g.zoneKey ? g.drops.find((d) => d.key === g.zoneKey) ?? null : null;
+    const p = pointers.get(g.pid);
+    const k = liftK(g);
+    const last = blockDrag.peek()?.ghost;
+    blockDrag.value = null;
+    const v = view.peek();
+    const gr: Rect | null = last ? { x: (last.x - v.tx) / v.s, y: (last.y - v.ty) / v.s, w: last.w / v.s, h: last.h / v.s } : p ? ghostRect(g, p, k) : null;
+    if (drop && layoutKey() === g.layoutKey) {
+      flipFrom = gr ? { block: g.block, rect: gr, k: gr.w / g.rect.w } : null;
+      const anim = g.anim;
+      // 新しい形が描かれた直後（FLIP）にゴーストを外す。描かれなかったときの保険に、少し後でも外す
+      pendingGhost = anim;
+      store().setLayout(drop.tree);
+      setTimeout(() => {
+        if (pendingGhost === anim) {
+          pendingGhost = null;
+          anim?.cancel();
+        }
+      }, 120);
+    } else {
+      // もとの場所へもどる
+      const anim = g.anim;
+      if (anim) {
+        const blockEl = posterEl()?.querySelector(`[data-block="${g.block}"]`) as HTMLElement | null;
+        anim.cancel();
+        if (blockEl && gr && !motionReduced(el)) {
+          const dx = gr.x - g.rect.x;
+          const dy = gr.y - g.rect.y;
+          const kk = gr.w / g.rect.w;
+          try {
+            blockEl.animate(
+              [
+                { transformOrigin: '0 0', transform: `translate(${dx}px, ${dy}px) scale(${kk})`, zIndex: '50' },
+                { transformOrigin: '0 0', transform: 'none', zIndex: '50' },
+              ],
+              { duration: FLIP_MS, easing: springEasing() },
+            );
+          } catch {
+            /* なくてよい */
+          }
+        }
+      }
+    }
+    give('layout');
+    setCursor('');
+  }
+  let pendingGhost: Animation | null = null;
+
+  // ───── 境目 ─────
+  function startDivider(g: Extract<Gesture, { k: 'press' }>, split: string, gap: number) {
+    if (g.timer) clearTimeout(g.timer);
+    if (!take('layout')) {
+      const owner = store().lockOwner('layout');
+      busySay(owner, 'ならべかえ中', { x: g.x0, y: g.y0 });
+      gesture = { k: 'none' };
+      return;
+    }
+    hover.value = null;
+    ownDivider = true;
+    const startTree = store().design.peek().layout;
+    gesture = { k: 'divider', pid: g.pid, split, gap, startTree, x0: toPoster(g.x0, g.y0).x, last: null, layoutKey: JSON.stringify(startTree) };
+    divider.value = { split, gap, atLimit: false };
+    setCursor('col-resize');
+    const pt = pointers.get(g.pid);
+    if (pt) dividerMove(gesture as Extract<Gesture, { k: 'divider' }>, pt);
+  }
+
+  function dividerMove(g: Extract<Gesture, { k: 'divider' }>, p: Pt) {
+    const cur = layoutKey();
+    const expect = g.last ? JSON.stringify(g.last) : g.layoutKey;
+    if (cur !== expect) {
+      // ほかの人の書きこみが割りこんだ（ロックの取り合いに負けた など）
+      cancel();
+      return;
+    }
+    const dx = toPoster(p.x, p.y).x - g.x0;
+    const r = moveDivider(g.startTree, g.split, g.gap, dx, env());
+    if (!r) return;
+    const dv = divider.peek();
+    if (!dv || dv.atLimit !== r.atLimit) divider.value = { split: g.split, gap: g.gap, atLimit: r.atLimit };
+    const key = JSON.stringify(r.tree);
+    if (g.last && JSON.stringify(g.last) === key) return;
+    if (!g.last && key === g.layoutKey) return;
+    g.last = r.tree;
+    store().setLayout(r.tree, { transient: true });
+  }
+
+  function endDivider(g: Extract<Gesture, { k: 'divider' }>, commit: boolean) {
+    gesture = { k: 'none' };
+    divider.value = null;
+    if (commit && g.last) store().setLayout(g.last);
+    else if (g.last) store().setLayout(g.startTree);
+    give('layout');
+    // 自分の境目の動きでは FLIP しない（描きなおしが終わるまで待つ）
+    setTimeout(() => {
+      ownDivider = false;
+    }, 60);
+    setCursor('');
+  }
+
+  // ───── 絵 ─────
+  function startSticker(g: Extract<Gesture, { k: 'press' }>, sid: string, handle: Corner | 'rotate' | 'body') {
+    if (g.timer) clearTimeout(g.timer);
+    const s = store().design.peek().stickers[sid];
+    if (!s) {
+      gesture = { k: 'none' };
+      return;
+    }
+    if (!take(sid)) {
+      const owner = store().lockOwner(sid);
+      busySay(owner, 'うごかし中', { x: g.x0, y: g.y0 });
+      gesture = { k: 'none' };
+      return;
+    }
+    finishNudge();
+    const mode = handle === 'body' ? 'move' : handle === 'rotate' ? 'rotate' : 'resize';
+    if (mode === 'move') store().raiseSticker(sid);
+    const box = boxOf(s);
+    gesture = {
+      k: 'sticker',
+      pid: g.pid,
+      sid,
+      mode,
+      corner: handle !== 'body' && handle !== 'rotate' ? handle : null,
+      start: box,
+      startSticker: { ...s },
+      grab: toPoster(g.x0, g.y0),
+      aspect: aspectOf(s.assetId),
+    };
+    lifted.value = { sid, box, mode };
+    hover.value = null;
+    const pt = pointers.get(g.pid);
+    if (pt) stickerMove(gesture as Extract<Gesture, { k: 'sticker' }>, pt);
+  }
+
+  let shiftKey = false;
+  let altKey = false;
+
+  function stickerMove(g: Extract<Gesture, { k: 'sticker' }>, p: Pt) {
+    const cur = store().design.peek().stickers[g.sid];
+    if (!cur) {
+      cancel();
+      return;
+    }
+    const pp = toPoster(p.x, p.y);
+    let box: Box;
+    if (g.mode === 'move') box = { ...g.start, cx: g.start.cx + pp.x - g.grab.x, cy: g.start.cy + pp.y - g.grab.y };
+    else if (g.mode === 'resize' && g.corner) box = resizeBox(g.start, g.corner, pp.x, pp.y, altKey);
+    else box = rotateBox(g.start, g.start.rot, g.grab, pp, shiftKey);
+    const sz = sheet.peek();
+    box = keepOnSheet(box, sz.w, sz.h);
+    lifted.value = { sid: g.sid, box, mode: g.mode };
+    store().updateSticker(g.sid, boxToSticker(box, g.startSticker.anchor, metrics.peek()?.blocks ?? {}), { transient: true });
+  }
+
+  function endSticker(g: Extract<Gesture, { k: 'sticker' }>, commit: boolean) {
+    gesture = { k: 'none' };
+    const l = lifted.peek();
+    const st = store();
+    const blocks = metrics.peek()?.blocks ?? {};
+    batch(() => {
+      if (st.design.peek().stickers[g.sid]) {
+        if (commit && l) {
+          const anchor = g.mode === 'move' ? anchorFor(l.box.cx, l.box.cy, blocks) : g.startSticker.anchor;
+          st.updateSticker(g.sid, boxToSticker(l.box, anchor, blocks));
+        } else {
+          const s0 = g.startSticker;
+          st.updateSticker(g.sid, { anchor: s0.anchor, x: s0.x, y: s0.y, w: s0.w, rot: s0.rot });
+        }
+      }
+      lifted.value = null;
+    });
+    give(g.sid);
+    setCursor('');
+  }
+
+  function select(sid: string | null) {
+    if (selected.peek() === sid) return;
+    if (selected.peek() && nudging) finishNudge();
+    selected.value = sid;
+    lastSelectedProp = sid;
+    props().onSelect?.(sid);
+  }
+
+  function nudge(dx: number, dy: number) {
+    const sid = selected.peek();
+    if (!sid) return;
+    const s = store().design.peek().stickers[sid];
+    if (!s) return;
+    if (!nudging || nudging.sid !== sid) {
+      if (!take(sid)) {
+        const owner = store().lockOwner(sid);
+        busySay(owner, 'うごかし中');
+        return;
+      }
+      nudging = { sid, anchor: s.anchor };
+    }
+    const sz = sheet.peek();
+    const box = keepOnSheet({ ...boxOf(s), cx: boxOf(s).cx + dx, cy: boxOf(s).cy + dy }, sz.w, sz.h);
+    store().updateSticker(sid, boxToSticker(box, s.anchor, metrics.peek()?.blocks ?? {}), { transient: true });
+    if (nudgeTimer) clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(finishNudge, 450);
+  }
+
+  function finishNudge() {
+    if (nudgeTimer) clearTimeout(nudgeTimer);
+    nudgeTimer = null;
+    const n = nudging;
+    nudging = null;
+    if (!n) return;
+    const s = store().design.peek().stickers[n.sid];
+    if (s) {
+      const blocks = metrics.peek()?.blocks ?? {};
+      const b = boxOf(s);
+      store().updateSticker(n.sid, boxToSticker(b, anchorFor(b.cx, b.cy, blocks), blocks));
+    }
+    give(n.sid);
+  }
+
+  function removeSelected() {
+    const sid = selected.peek();
+    if (!sid) return;
+    const st = store();
+    const s = st.design.peek().stickers[sid];
+    if (!s) return;
+    const owner = st.lockOwner(sid);
+    if (owner) {
+      busySay(owner, 'うごかし中');
+      return;
+    }
+    if (nudging?.sid === sid) {
+      if (nudgeTimer) clearTimeout(nudgeTimer);
+      nudgeTimer = null;
+      nudging = null;
+    }
+    held.delete(sid);
+    st.removeSticker(sid);
+    select(null);
+    const back = { assetId: s.assetId, anchor: s.anchor, x: s.x, y: s.y, w: s.w, rot: s.rot, layer: s.layer };
+    say(
+      {
+        text: '絵をはずした',
+        action: {
+          label: 'もどす',
+          run: () => {
+            const id = store().addSticker(back);
+            notice.value = null;
+            if (id) select(id);
+          },
+        },
+      },
+      6000,
+    );
+  }
+
+  function toggleLayer() {
+    const sid = selected.peek();
+    if (!sid) return;
+    const s = store().design.peek().stickers[sid];
+    if (!s) return;
+    if (!take(sid)) {
+      const owner = store().lockOwner(sid);
+      busySay(owner, 'うごかし中');
+      return;
+    }
+    store().updateSticker(sid, { layer: s.layer === 'front' ? 'back' : 'front' });
+    give(sid);
+  }
+
+  // ───── つまむ（2 本指） ─────
+  function startPinch() {
+    const ids = [...pointers.keys()].slice(0, 2);
+    const a = pointers.get(ids[0])!;
+    const b = pointers.get(ids[1])!;
+    gesture = { k: 'pinch', a: ids[0], b: ids[1], d0: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), v0: view.peek(), c0: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+    panning.value = true;
+  }
+
+  function pinchMove(g: Extract<Gesture, { k: 'pinch' }>) {
+    const a = pointers.get(g.a);
+    const b = pointers.get(g.b);
+    if (!a || !b) return;
+    const d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y));
+    const c = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const zoomable = distanceScale(distanceSig.peek()) === null;
+    const lim = scaleLimits(vp.peek(), sheet.peek());
+    const s = zoomable ? Math.min(lim.max, Math.max(lim.min, (g.v0.s * d) / g.d0)) : g.v0.s;
+    // 始めたときに指のまんなかにあった点が、いまの指のまんなかに来る
+    const px = (g.c0.x - g.v0.tx) / g.v0.s;
+    const py = (g.c0.y - g.v0.ty) / g.v0.s;
+    setView({ s, tx: c.x - px * s, ty: c.y - py * s }, { user: true });
+  }
+
+  // ───── 終わらせる ─────
+  /** いまの操作を取り消す（もとにもどす） */
+  function cancel() {
+    const g = gesture;
+    switch (g.k) {
+      case 'press':
+        if (g.timer) clearTimeout(g.timer);
+        gesture = { k: 'none' };
+        break;
+      case 'block':
+        endBlock(g, false);
+        break;
+      case 'divider':
+        endDivider(g, false);
+        break;
+      case 'sticker':
+        endSticker(g, false);
+        break;
+      default:
+        gesture = { k: 'none' };
+    }
+    panning.value = false;
+    setCursor('');
+  }
+
+  function finish(pid: number, lx: number, ly: number, type: string) {
+    const g = gesture;
+    if (g.k === 'pinch') {
+      if (g.a === pid || g.b === pid) {
+        gesture = { k: 'none' };
+        panning.value = false;
+      }
+      return;
+    }
+    if (!('pid' in g) || g.pid !== pid) return;
+    switch (g.k) {
+      case 'press': {
+        if (g.timer) clearTimeout(g.timer);
+        gesture = { k: 'none' };
+        tap(g, lx, ly, type);
+        break;
+      }
+      case 'pan':
+        gesture = { k: 'none' };
+        break;
+      case 'block':
+        endBlock(g, true);
+        break;
+      case 'divider':
+        endDivider(g, true);
+        break;
+      case 'sticker':
+        endSticker(g, true);
+        break;
+      default:
+        break;
+    }
+    panning.value = false;
+    setCursor('');
+  }
+
+  /** 動かさずに離した */
+  function tap(g: Extract<Gesture, { k: 'press' }>, lx: number, ly: number, type: string) {
+    const w = g.what;
+    const t = tool.peek();
+    if (w.kind === 'pick') {
+      pick(lx + rect.left, ly + rect.top);
+      return;
+    }
+    if (t === 'layout') {
+      touchBlock.value = type === 'touch' && (w.kind === 'block' || w.kind === 'grip') ? w.block : null;
+      return;
+    }
+    if (t === 'stickers' && w.kind === 'empty') select(null);
+  }
+
+  function pick(clientX: number, clientY: number) {
+    const e = partElementAt(clientX, clientY);
+    const picked = e ? pickedFrom(e) : null;
+    keyPart.value = null;
+    props().onPickPart?.(picked);
+  }
+
+  function releaseAll() {
+    for (const id of [...held]) give(id);
+  }
+
+  // ───── DOM の出来事 ─────
+  function onPointerDown(e: PointerEvent) {
+    if (destroyed || !el) return;
+    if ((e.target as Element | null)?.closest?.('[data-ed-ui]')) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 1) return;
+    refreshRect();
+    pointerInside = true;
+    const l = local(e.clientX, e.clientY);
+    pointers.set(e.pointerId, { x: l.x, y: l.y, type: e.pointerType });
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      /* なくてよい */
+    }
+    // ポインターで来たフォーカスには、舞台のまわりの輪を出さない（キーボードで来たときだけ）
+    el.dataset.pf = '1';
+    try {
+      if (document.activeElement !== el) el.focus({ preventScroll: true });
+    } catch {
+      /* なくてよい */
+    }
+    e.preventDefault();
+    if (pointers.size >= 2) {
+      if (gesture.k !== 'pinch' && pointers.size === 2) {
+        cancel();
+        startPinch();
+      }
+      return;
+    }
+    if (gesture.k !== 'none') return;
+    hoverPt = { x: l.x, y: l.y, type: e.pointerType };
+    if (e.button === 1 || spaceHeld.peek()) {
+      gesture = { k: 'pan', pid: e.pointerId, x0: l.x, y0: l.y, v0: view.peek() };
+      panning.value = true;
+      setCursor('grabbing');
+      return;
+    }
+    const what = pressTarget(l.x, l.y, e.pointerType);
+    if (what.kind === 'sticker') {
+      const owner = store().lockOwner(what.sid);
+      if (owner) {
+        busySay(owner, 'うごかし中', { x: l.x, y: l.y });
+        gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'empty' }, timer: null, armed: false };
+        return;
+      }
+      select(what.sid);
+    }
+    if ((what.kind === 'block' || what.kind === 'grip' || what.kind === 'divider') && layoutOwner.peek()) {
+      const owner = layoutOwner.peek()!;
+      say({ text: `${nameOf(owner)} がならべかえ中`, x: l.x, y: l.y, avatarUid: owner, tone: 'warn' });
+      gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'empty' }, timer: null, armed: false };
+      return;
+    }
+    const g: Extract<Gesture, { k: 'press' }> = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what, timer: null, armed: false };
+    if (what.kind === 'block' && e.pointerType === 'touch') {
+      g.timer = setTimeout(() => {
+        g.timer = null;
+        if (gesture === g) startBlock(g, what.block);
+      }, LONG_PRESS_MS);
+    }
+    gesture = g;
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (destroyed) return;
+    const l = local(e.clientX, e.clientY);
+    const p = pointers.get(e.pointerId);
+    if (p) {
+      p.x = l.x;
+      p.y = l.y;
+    }
+    shiftKey = e.shiftKey;
+    altKey = e.altKey;
+    if (e.pointerType !== 'touch' || p) {
+      hoverPt = { x: l.x, y: l.y, type: e.pointerType };
+      pointerInside = true;
+    }
+    schedule();
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    if (destroyed) return;
+    const l = local(e.clientX, e.clientY);
+    const p = pointers.get(e.pointerId);
+    if (p) {
+      p.x = l.x;
+      p.y = l.y;
+    }
+    shiftKey = e.shiftKey;
+    altKey = e.altKey;
+    // 最後の位置を反映してから終える
+    if (gesture.k !== 'none' && 'pid' in gesture && gesture.pid === e.pointerId && gesture.k !== 'press') frame();
+    finish(e.pointerId, l.x, l.y, e.pointerType);
+    pointers.delete(e.pointerId);
+    try {
+      el?.releasePointerCapture(e.pointerId);
+    } catch {
+      /* なくてよい */
+    }
+    if (e.pointerType === 'touch' && pointers.size === 0) {
+      hoverPt = null;
+      hideCursor();
+    }
+    schedule();
+  }
+
+  function onPointerCancel(e: PointerEvent) {
+    if (destroyed) return;
+    const g = gesture;
+    const mine = (g.k !== 'none' && 'pid' in g && g.pid === e.pointerId) || (g.k === 'pinch' && (g.a === e.pointerId || g.b === e.pointerId));
+    pointers.delete(e.pointerId);
+    if (mine) cancel();
+    if (e.pointerType === 'touch' && pointers.size === 0) hideCursor();
+  }
+
+  function onLeave(e: PointerEvent) {
+    if (e.pointerType === 'touch') return;
+    if (pointers.has(e.pointerId)) return;
+    pointerInside = false;
+    hoverPt = null;
+    hover.value = null;
+    partHover.value = null;
+    hideCursor();
+  }
+
+  function onEnter(e: PointerEvent) {
+    refreshRect();
+    if (e.pointerType !== 'touch') pointerInside = true;
+  }
+
+  function hideCursor() {
+    if (cursorShown) {
+      store().hideCursor();
+      cursorShown = false;
+    }
+  }
+
+  // ───── Safari のトラックパッドのつまみ（gesturestart / gesturechange / gestureend。ほかのブラウザは出さない）
+  // 止めないと、Safari はページ全体を拡大する。舞台の拡大にして、ctrl + ホイールと同じくポインターの下を中心にする。
+  // 同じつまみで ctrl + ホイールも来るブラウザがあっても二重に拡大しないよう、つまみの間と終わってすぐは
+  // ctrl + ホイールの拡大を無視する。指でのつまみ（iPad: 指の pointer で拡大する）のときは、こちらでは拡大しない。
+  type TrackpadGesture = Event & { scale?: number; clientX?: number; clientY?: number };
+  const PINCH_QUIET_MS = 200;
+  let pinching = false;
+  let pinchScale = 1;
+  let pinchEndedAt = -Infinity;
+  const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+  function gestureAt(e: TrackpadGesture): Pt {
+    if (typeof e.clientX === 'number' && typeof e.clientY === 'number' && Number.isFinite(e.clientX) && Number.isFinite(e.clientY)) {
+      return local(e.clientX, e.clientY);
+    }
+    const size = vp.peek();
+    return { x: size.w / 2, y: size.h / 2 };
+  }
+  function onGestureStart(e: Event) {
+    if (destroyed) return;
+    e.preventDefault();
+    refreshRect();
+    pinching = true;
+    const s = (e as TrackpadGesture).scale;
+    pinchScale = typeof s === 'number' && Number.isFinite(s) && s > 0 ? s : 1;
+  }
+  function onGestureChange(e: Event) {
+    if (destroyed) return;
+    e.preventDefault();
+    const s = (e as TrackpadGesture).scale;
+    if (typeof s !== 'number' || !Number.isFinite(s) || s <= 0) return;
+    if (!pinching) {
+      pinching = true;
+      pinchScale = 1;
+    }
+    const f = Math.min(2, Math.max(0.5, s / pinchScale));
+    pinchScale = s;
+    // 指でつまんでいる（pointer の拡大が動いている）ときは、そちらにまかせる
+    for (const p of pointers.values()) if (p.type === 'touch') return;
+    if (f === 1) return;
+    queueMicrotask(rebasePan);
+    zoomBy(f, gestureAt(e as TrackpadGesture));
+    if (gesture.k !== 'none') schedule();
+  }
+  function onGestureEnd(e: Event) {
+    if (destroyed) return;
+    e.preventDefault();
+    pinching = false;
+    pinchScale = 1;
+    pinchEndedAt = nowMs();
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (destroyed) return;
+    e.preventDefault();
+    queueMicrotask(rebasePan);
+    refreshRect();
+    const l = local(e.clientX, e.clientY);
+    const size = vp.peek();
+    if (e.ctrlKey || e.metaKey) {
+      // つまみ（gesture*）で拡大している途中・直後: 同じつまみの ctrl + ホイールで二重に拡大しない
+      if (pinching || nowMs() - pinchEndedAt < PINCH_QUIET_MS) return;
+      zoomBy(wheelZoomFactor(wheelPx(e.deltaY, e.deltaMode, size.h)), l);
+      if (gesture.k !== 'none') schedule();
+      return;
+    }
+    let dx = wheelPx(e.deltaX, e.deltaMode, size.w);
+    let dy = wheelPx(e.deltaY, e.deltaMode, size.h);
+    if (e.shiftKey && dx === 0) {
+      dx = dy;
+      dy = 0;
+    }
+    const v = view.peek();
+    setView({ s: v.s, tx: v.tx - dx, ty: v.ty - dy }, { user: true });
+    if (gesture.k !== 'none') schedule();
+  }
+
+  /** 動かしている途中に見え方が変わったら、そこを新しい起点にする */
+  function rebasePan() {
+    const g = gesture;
+    if (g.k !== 'pan') return;
+    const p = pointers.get(g.pid);
+    if (!p) return;
+    g.v0 = view.peek();
+    g.x0 = p.x;
+    g.y0 = p.y;
+  }
+
+  function onDblClick(e: MouseEvent) {
+    if ((e.target as Element | null)?.closest?.('[data-ed-ui]')) return;
+    refreshRect();
+    const l = local(e.clientX, e.clientY);
+    const t = tool.peek();
+    const pp = toPoster(l.x, l.y);
+    const sz = sheet.peek();
+    const onSheet = pp.x >= 0 && pp.y >= 0 && pp.x <= sz.w && pp.y <= sz.h;
+    let empty = true;
+    if (t === 'layout' && editable.peek()) empty = !blockAt(pp) && !dividerAt(l.x, l.y, false);
+    else if (t === 'stickers' && editable.peek()) empty = !stickerHit(l.x, l.y, false);
+    else if (t === 'style') empty = !onSheet;
+    if (empty) fit();
+  }
+
+  function onKeyDown(e: KeyboardEvent) {
+    if (destroyed || !el) return;
+    if (e.defaultPrevented || isTextField(e.target)) return;
+    const focused = document.activeElement === el;
+    const active = focused || pointerInside || gesture.k !== 'none';
+    if (e.key === 'Escape') {
+      if (gesture.k !== 'none') {
+        cancel();
+        e.preventDefault();
+        return;
+      }
+      if (!focused) return;
+      if (selected.peek()) select(null);
+      if (keyPart.peek()) {
+        keyPart.value = null;
+        measurePartType(pickedSig.peek());
+      }
+      return;
+    }
+    if (!active) return;
+    if (e.key === ' ' && !e.repeat && pointerInside && !focused) {
+      // ボタンにフォーカスがあるときの空白は、ボタンのもの
+      const ae = document.activeElement as HTMLElement | null;
+      if (ae && ae !== document.body && (ae.tagName === 'BUTTON' || ae.getAttribute('role') === 'button')) return;
+    }
+    if (e.key === ' ') {
+      if (!spaceHeld.peek()) {
+        spaceHeld.value = true;
+        updateHover();
+      }
+      e.preventDefault();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === '+' || e.key === '=') {
+      zoomBy(1.25);
+      e.preventDefault();
+      return;
+    }
+    if (e.key === '-' || e.key === '_') {
+      zoomBy(0.8);
+      e.preventDefault();
+      return;
+    }
+    if (e.key === '0') {
+      fit();
+      e.preventDefault();
+      return;
+    }
+    if (!focused) return;
+    const t = tool.peek();
+    if (t === 'stickers' && editable.peek() && selected.peek()) {
+      const step = Math.max(1, Math.round(1 / view.peek().s)) * (e.shiftKey ? 10 : 1);
+      const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+      const d = dirs[e.key];
+      if (d) {
+        nudge(d[0] * step, d[1] * step);
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        removeSelected();
+        e.preventDefault();
+        return;
+      }
+    }
+    if (t === 'style') {
+      if (e.key === 'Tab') {
+        const types = partTypesPresent();
+        if (types.length === 0) return;
+        const cur = keyPart.peek();
+        const i = cur ? types.indexOf(cur) : -1;
+        const ni = e.shiftKey ? i - 1 : i + 1;
+        if (cur !== null && (ni < 0 || ni >= types.length)) {
+          // 最後まで回ったら、ふつうの Tab にもどす（閉じこめない）
+          keyPart.value = null;
+          measurePartType(pickedSig.peek());
+          return;
+        }
+        const next = types[ni < 0 ? types.length - 1 : ni];
+        keyPart.value = next;
+        measurePartType(next);
+        e.preventDefault();
+        return;
+      }
+      if (e.key === 'Enter' && keyPart.peek()) {
+        const part = keyPart.peek()!;
+        const poster = posterEl();
+        const target = part === 'paper' ? poster : poster?.querySelector(`[data-part="${part}"]`);
+        if (target) props().onPickPart?.(pickedFrom(target));
+        e.preventDefault();
+      }
+    }
+  }
+
+  function onKeyUp(e: KeyboardEvent) {
+    if (e.key === ' ' && spaceHeld.peek()) {
+      spaceHeld.value = false;
+      updateHover();
+    }
+    if (e.key === 'Shift' || e.key === 'Alt') {
+      shiftKey = e.shiftKey;
+      altKey = e.altKey;
+      if (gesture.k === 'sticker') schedule();
+    }
+  }
+  function onKeyMod(e: KeyboardEvent) {
+    if (e.key === 'Shift' || e.key === 'Alt') {
+      shiftKey = e.shiftKey;
+      altKey = e.altKey;
+      if (gesture.k === 'sticker') schedule();
+    }
+  }
+
+  function onBlur() {
+    spaceHeld.value = false;
+    if (gesture.k !== 'none') cancel();
+    for (const id of [...pointers.keys()]) pointers.delete(id);
+  }
+  function onVisibility() {
+    if (document.visibilityState === 'hidden') onBlur();
+  }
+
+  // ───── 素材のドロップ ─────
+  function dropAsset(assetId: string, clientX: number, clientY: number): string | null {
+    if (destroyed || !el || !editable.peek()) return null;
+    refreshRect();
+    const l = local(clientX, clientY);
+    const size = vp.peek();
+    if (l.x < 0 || l.y < 0 || l.x > size.w || l.y > size.h) return null;
+    const meta = store().assets.peek().find((a) => a.id === assetId);
+    if (!meta) return null;
+    const sz = sheet.peek();
+    const aspect = safeAspect(meta.w > 0 && meta.h > 0 ? meta.w / meta.h : 1);
+    const w = defaultStickerW(sz.w, sz.h, aspect);
+    const p = toPoster(l.x, l.y);
+    const box = keepOnSheet({ cx: p.x, cy: p.y, w, h: w / aspect, rot: 0 }, sz.w, sz.h);
+    const blocks = metrics.peek()?.blocks ?? {};
+    const anchor = anchorFor(box.cx, box.cy, blocks);
+    const s = boxToSticker(box, anchor, blocks);
+    const id = store().addSticker({ assetId, anchor: s.anchor, x: s.x, y: s.y, w: s.w, rot: 0 });
+    if (id) {
+      if (tool.peek() === 'stickers') select(id);
+    } else if (Object.keys(store().design.peek().stickers).length >= 60) {
+      say({ text: '絵はこれ以上置けない（60 まで）', tone: 'warn' });
+    }
+    return id;
+  }
+
+  function updateDropGhost(d: { assetId: string; clientX: number; clientY: number } | null) {
+    if (!d || !el || !editable.peek()) {
+      if (dropGhost.peek()) dropGhost.value = null;
+      return;
+    }
+    const l = local(d.clientX, d.clientY);
+    const size = vp.peek();
+    if (l.x < 0 || l.y < 0 || l.x > size.w || l.y > size.h) {
+      if (dropGhost.peek()) dropGhost.value = null;
+      return;
+    }
+    const meta = store().assets.peek().find((a) => a.id === d.assetId);
+    const sz = sheet.peek();
+    const aspect = safeAspect(meta && meta.w > 0 && meta.h > 0 ? meta.w / meta.h : 1);
+    const w = defaultStickerW(sz.w, sz.h, aspect) * view.peek().s;
+    dropGhost.value = { x: l.x, y: l.y, w, h: w / aspect, src: meta ? store().assetSrc(meta.id).peek() ?? meta.thumb : null };
+  }
+
+  // ───── FLIP（ならび方が変わったら、ブロックがすべって動く） ─────
+  let springCache = '';
+  function springEasing(): string {
+    if (springCache) return springCache;
+    let v = '';
+    try {
+      if (el) v = getComputedStyle(el).getPropertyValue('--ui-spring').trim();
+    } catch {
+      v = '';
+    }
+    springCache = v || 'cubic-bezier(0.2, 0.8, 0.2, 1)';
+    return springCache;
+  }
+
+  function offsetRect(node: HTMLElement, root: HTMLElement): Rect {
+    let x = 0;
+    let y = 0;
+    let cur: HTMLElement | null = node;
+    while (cur && cur !== root) {
+      x += cur.offsetLeft;
+      y += cur.offsetTop;
+      const parent = cur.offsetParent as HTMLElement | null;
+      if (!parent || !root.contains(parent)) break;
+      cur = parent;
+    }
+    return { x, y, w: node.offsetWidth, h: node.offsetHeight };
+  }
+
+  /** PosterLayer が、新しい形を描いた直後（描く前のフレームの中）に呼ぶ */
+  function flip(animate: boolean) {
+    const root = posterEl();
+    if (!root) return;
+    const els = Array.from(root.querySelectorAll<HTMLElement>('[data-block]'));
+    const next: Partial<Record<BlockId, Rect>> = {};
+    for (const b of els) next[b.getAttribute('data-block') as BlockId] = offsetRect(b, root);
+    const from = flipFrom;
+    flipFrom = null;
+    const ghost = pendingGhost;
+    pendingGhost = null;
+    const prev = lastRects;
+    lastRects = next;
+    const reduce = motionReduced(el);
+    const go = animate && !reduce && !ownDivider;
+    // 読む（走っている動きのいまの位置） → 止める → 動かす、の順
+    const plans: { node: HTMLElement; dx: number; dy: number; k: number }[] = [];
+    if (go) {
+      for (const node of els) {
+        const id = node.getAttribute('data-block') as BlockId;
+        const n = next[id];
+        const isFrom = from && from.block === id;
+        const p = isFrom ? from!.rect : prev[id];
+        if (!n || !p) continue;
+        let dx = p.x - n.x;
+        let dy = p.y - n.y;
+        const old = flips.get(node);
+        if (old && !isFrom && old.playState === 'running') {
+          const m = new DOMMatrixReadOnly(getComputedStyle(node).transform === 'none' ? undefined : getComputedStyle(node).transform);
+          dx += m.e;
+          dy += m.f;
+        }
+        // ゴーストの見た目の幅から始める（落としたあと幅が変わっても、つながって見える）
+        const k = isFrom && n.w > 0 ? from!.rect.w / n.w : 1;
+        if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && k === 1) continue;
+        plans.push({ node, dx, dy, k });
+      }
+    }
+    ghost?.cancel();
+    for (const p of plans) {
+      flips.get(p.node)?.cancel();
+      try {
+        const a = p.node.animate(
+          [
+            { transformOrigin: '0 0', transform: `translate(${p.dx}px, ${p.dy}px) scale(${p.k})`, zIndex: p.k !== 1 ? '50' : '1' },
+            { transformOrigin: '0 0', transform: 'none', zIndex: p.k !== 1 ? '50' : '1' },
+          ],
+          { duration: FLIP_MS, easing: springEasing() },
+        );
+        flips.set(p.node, a);
+        a.onfinish = () => {
+          if (flips.get(p.node) === a) flips.delete(p.node);
+        };
+      } catch {
+        /* なくてよい */
+      }
+    }
+  }
+
+  function onMetrics(m: PosterMetrics) {
+    lastRects = { ...lastRects, ...m.blocks };
+    const first = metrics.peek() === null;
+    metrics.value = m;
+    tick.value += 1;
+    props().onMetrics?.(m);
+    // 最初に測れたときは、すぐ収める（はみ出しの量を入れて）
+    if (first && !userMoved && gesture.k === 'none' && distanceScale(distanceSig.peek()) === null) {
+      fit();
+      return;
+    }
+    // あとは、はみ出しのぶんが変わったときだけ、落ち着いてから収めなおす（自分で動かしていなければ）。
+    // いまの向きで測ったものかは、描かれているポスターの向きで見る（向きを変えた直後に届いた古い測りものを使わない）
+    const drawn = world?.querySelector('.poster')?.getAttribute('data-orientation');
+    autoFit.metrics(!drawn || drawn === renderDesign.peek().orientation);
+  }
+
+  // ───── つける・はずす ─────
+  function attach(stage: HTMLDivElement, w: HTMLDivElement, s: HTMLDivElement) {
+    el = stage;
+    world = w;
+    slot = s;
+    destroyed = false;
+    refreshRect();
+    const ro = new ResizeObserver(() => {
+      if (!el) return;
+      refreshRect();
+      const r = { w: el.clientWidth, h: el.clientHeight };
+      const old = vp.peek();
+      if (r.w === old.w && r.h === old.h) return;
+      vp.value = r;
+      if (distanceScale(distanceSig.peek()) !== null) applyDistance();
+      else if (!userMoved || old.w === 0) fit();
+      else setView(view.peek());
+    });
+    ro.observe(stage);
+    // 台の下の道具の高さが変わったら、自分で動かしていなければ収めなおす
+    const stageRoot = stage.closest('[data-ui-stage]');
+    const onReserve = () => {
+      if (!el || userMoved || gesture.k !== 'none' || distanceScale(distanceSig.peek()) !== null) return;
+      fit();
+    };
+    stageRoot?.addEventListener('ui-stage-reserve', onReserve);
+    const opts: AddEventListenerOptions = { passive: false };
+    stage.addEventListener('pointerdown', onPointerDown, opts);
+    stage.addEventListener('pointermove', onPointerMove);
+    stage.addEventListener('pointerup', onPointerUp);
+    stage.addEventListener('pointercancel', onPointerCancel);
+    stage.addEventListener('lostpointercapture', onPointerCancel);
+    stage.addEventListener('pointerleave', onLeave);
+    stage.addEventListener('pointerenter', onEnter);
+    stage.addEventListener('wheel', onWheel, opts);
+    stage.addEventListener('gesturestart', onGestureStart, opts);
+    stage.addEventListener('gesturechange', onGestureChange, opts);
+    stage.addEventListener('gestureend', onGestureEnd, opts);
+    stage.addEventListener('dblclick', onDblClick);
+    const onStageBlur = () => {
+      delete stage.dataset.pf;
+    };
+    stage.addEventListener('blur', onStageBlur);
+    const noCtx = (e: Event) => {
+      if (gesture.k !== 'none') e.preventDefault();
+    };
+    stage.addEventListener('contextmenu', noCtx);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onKeyMod, true);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    window.addEventListener('scroll', refreshRect, true);
+    window.addEventListener('resize', refreshRect);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    // 見え方を DOM に（再描画しないで書く）
+    const stopView = effect(() => {
+      const v = view.value;
+      const sz = sheet.value;
+      if (world) world.style.transform = `translate(${v.tx}px, ${v.ty}px) scale(${v.s})`;
+      if (el) {
+        el.style.setProperty('--ed-sx', `${v.tx}px`);
+        el.style.setProperty('--ed-sy', `${v.ty}px`);
+        el.style.setProperty('--ed-sw', `${sz.w * v.s}px`);
+        el.style.setProperty('--ed-sh', `${sz.h * v.s}px`);
+        el.dataset.scale = String(Math.round(v.s * 10000) / 10000);
+      }
+    });
+    // 向きが変わったら収めなおす
+    let lastOrient = renderDesign.peek().orientation;
+    const stopOrient = effect(() => {
+      const o = renderDesign.value.orientation;
+      if (o !== lastOrient) {
+        lastOrient = o;
+        if (distanceScale(distanceSig.peek()) !== null) applyDistance();
+        // 新しい向きの測りものが来てから収める（来なければ少し待って収める）
+        else autoFit.orientationChanged();
+      }
+    });
+    // 距離
+    let lastDist = distanceSig.peek();
+    const stopDist = effect(() => {
+      const d = distanceSig.value;
+      if (d !== lastDist) {
+        lastDist = d;
+        applyDistance();
+      }
+    });
+    // ほかの人にロックを取られた・ためしが始まった・鍵がかかった → いまの操作をやめる
+    const stopLock = effect(() => {
+      const locks = store().locks.value;
+      const ed = editable.value;
+      const g = gesture;
+      if (g.k === 'block' || g.k === 'divider') {
+        const l = locks.layout;
+        if (!ed || (l && l.uid !== store().uid)) cancel();
+      } else if (g.k === 'sticker') {
+        const l = locks[g.sid];
+        if (!ed || (l && l.uid !== store().uid)) cancel();
+      }
+    });
+    // 選んでいる絵が消えたら外す
+    const stopSel = effect(() => {
+      const d = store().design.value;
+      const sid = selected.peek();
+      if (sid && !d.stickers[sid]) select(null);
+    });
+    // 道具が変わったら、選択と指さしを外す
+    let lastTool = tool.peek();
+    const stopTool = effect(() => {
+      const t = tool.value;
+      if (t === lastTool) return;
+      lastTool = t;
+      if (gesture.k !== 'none') cancel();
+      if (t !== 'stickers') select(null);
+      touchBlock.value = null;
+      hover.value = null;
+      partHover.value = null;
+      keyPart.value = null;
+      finishNudge();
+    });
+    // 同じ種類の部分（指さした部分）を光らせる
+    let measureTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopPicked = effect(() => {
+      const part = keyPart.value ?? (tool.value === 'style' ? pickedSig.value : null);
+      void metrics.value;
+      if (measureTimer) clearTimeout(measureTimer);
+      // ブロックがすべっている途中は測らない（終わってから）
+      const run = () => {
+        measureTimer = null;
+        if ([...flips.values()].some((a) => a.playState === 'running')) {
+          measureTimer = setTimeout(run, 120);
+          return;
+        }
+        measurePartType(part);
+      };
+      measureTimer = setTimeout(run, part ? 30 : 0);
+    });
+    const stopDrag = effect(() => {
+      updateDropGhost(dragRef.value?.value ?? null);
+    });
+
+    return () => {
+      destroyed = true;
+      // いまの操作はもどし、ロックは全部放す
+      try {
+        if (gesture.k !== 'none') cancel();
+        finishNudge();
+      } catch {
+        /* つづける */
+      }
+      releaseAll();
+      hideCursor();
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      if (noticeTimer) clearTimeout(noticeTimer);
+      if (measureTimer) clearTimeout(measureTimer);
+      for (const a of flips.values()) a.cancel();
+      flips.clear();
+      ro.disconnect();
+      stage.removeEventListener('pointerdown', onPointerDown, opts);
+      stage.removeEventListener('pointermove', onPointerMove);
+      stage.removeEventListener('pointerup', onPointerUp);
+      stage.removeEventListener('pointercancel', onPointerCancel);
+      stage.removeEventListener('lostpointercapture', onPointerCancel);
+      stage.removeEventListener('pointerleave', onLeave);
+      stage.removeEventListener('pointerenter', onEnter);
+      stage.removeEventListener('wheel', onWheel, opts);
+      stage.removeEventListener('gesturestart', onGestureStart, opts);
+      stage.removeEventListener('gesturechange', onGestureChange, opts);
+      stage.removeEventListener('gestureend', onGestureEnd, opts);
+      stageRoot?.removeEventListener('ui-stage-reserve', onReserve);
+      autoFit.destroy();
+      stage.removeEventListener('dblclick', onDblClick);
+      stage.removeEventListener('contextmenu', noCtx);
+      stage.removeEventListener('blur', onStageBlur);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onKeyMod, true);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      window.removeEventListener('scroll', refreshRect, true);
+      window.removeEventListener('resize', refreshRect);
+      document.removeEventListener('visibilitychange', onVisibility);
+      stopView();
+      stopOrient();
+      stopDist();
+      stopLock();
+      stopSel();
+      stopTool();
+      stopPicked();
+      stopDrag();
+      el = null;
+      world = null;
+      slot = null;
+    };
+  }
+
+  const handle: PosterEditorHandleX = {
+    fit,
+    zoomBy: (f: number) => zoomBy(f),
+    toPoster(clientX: number, clientY: number) {
+      refreshRect();
+      const l = local(clientX, clientY);
+      return toPoster(l.x, l.y);
+    },
+    dropAsset,
+    view: () => view.peek(),
+    toClient(x: number, y: number) {
+      refreshRect();
+      const v = view.peek();
+      return { x: rect.left + v.tx + x * v.s, y: rect.top + v.ty + y * v.s };
+    },
+    busy: () => gesture.k === 'block' || gesture.k === 'divider' || gesture.k === 'sticker',
+  };
+
+  let lastSelectedProp: string | null | undefined = undefined;
+  /** 描くたびに呼ぶ（props を signal に移す） */
+  function sync(p: PosterEditorProps) {
+    batch(() => {
+      if (toolSig.peek() !== p.tool) toolSig.value = p.tool;
+      const d = p.distance ?? 'fit';
+      if (distanceSig.peek() !== d) distanceSig.value = d;
+      const pk = p.pickedPart ?? null;
+      if (pickedSig.peek() !== pk) pickedSig.value = pk;
+      if (previewRef.peek() !== p.preview) previewRef.value = p.preview;
+      if (dragRef.peek() !== p.dragAsset) dragRef.value = p.dragAsset;
+      // 外から選んだ絵（レーンの「ポスターに置く」など）。undefined なら舞台が自分で決める
+      // 前に受けとった値から変わったときだけ従う（古い props で、舞台が自分で選んだ絵を外さないように）
+      if (p.selected !== undefined && p.selected !== lastSelectedProp) {
+        lastSelectedProp = p.selected;
+        const want = p.selected && store().design.peek().stickers[p.selected] ? p.selected : null;
+        if (selected.peek() !== want) {
+          if (nudging) finishNudge();
+          selected.value = want;
+        }
+      }
+    });
+  }
+
+  return {
+    // signals（描く側が読む）
+    vp,
+    view,
+    metrics,
+    hover,
+    blockDrag,
+    divider,
+    lifted,
+    selected,
+    touchBlock,
+    notice,
+    partHover,
+    partTypeRects,
+    keyPart,
+    dropGhost,
+    spaceHeld,
+    panning,
+    renderDesign,
+    sheet,
+    tool,
+    editable,
+    canEdit,
+    previewOn,
+    layoutOwner,
+    distance: distanceSig as ReadonlySignal<PosterEditorProps['distance']>,
+    picked: pickedSig as ReadonlySignal<PosterPart | null>,
+    // 操作
+    attach,
+    sync,
+    handle,
+    onMetrics,
+    flip,
+    boxOf,
+    aspectOf,
+    removeSelected,
+    toggleLayer,
+    memberOf,
+    gripCenter,
+    overflowCm: (m: PosterMetrics | null) => (m && m.overflowY > 0 ? Math.round(m.overflowY * PX_CM * 10) / 10 : 0),
+  };
+}
+
+export type Controller = ReturnType<typeof createController>;
+
+/** 回す取っ手の位置（上のふちのまんなかから、画面で 28px 外） */
+export function rotateHandle(b: Box, v: View): { x: number; y: number } {
+  const top = { x: b.cx + Math.sin((b.rot * Math.PI) / 180) * (b.h / 2), y: b.cy - Math.cos((b.rot * Math.PI) / 180) * (b.h / 2) };
+  const off = 28;
+  return {
+    x: v.tx + top.x * v.s + Math.sin((b.rot * Math.PI) / 180) * off,
+    y: v.ty + top.y * v.s - Math.cos((b.rot * Math.PI) / 180) * off,
+  };
+}
+
+function cornerCursor(c: Corner, rot: number): string {
+  // 角の向き（回転をふくめて）に近い矢印
+  const base = c === 'nw' || c === 'se' ? 45 : 135;
+  const a = (((base + rot) % 180) + 180) % 180;
+  if (a < 22.5 || a >= 157.5) return 'ew-resize';
+  if (a < 67.5) return 'nwse-resize';
+  if (a < 112.5) return 'ns-resize';
+  return 'nesw-resize';
+}

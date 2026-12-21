@@ -1,0 +1,91 @@
+/**
+ * 1 つの操作で、紙におさまっていたものがはみ出したら、その操作をした人に、はみ出しの量と直し方の一手を知らせる。
+ *   「すしの名前にしたら 2.1cm はみ出した」〔紙におさめる〕
+ *   〔紙におさめる〕は「ならべる」の札と同じ答え（測って見つけた、いちばんおだやかな直し方を 1 回で当てる）。
+ *   目もりだけでは道がないときは、押すと「ならべる」が開く（そこで結果つきの道をえらぶ）。
+ *
+ * - 知らせるのは、その操作をした本人だけ（ほかの人には「〇〇が △△」〔もどす〕が出ている）。
+ * - ためし中は見ない（ためし中の測りものは、手元だけのもの）。
+ * - 1 つの操作（履歴の 1 件）につき 1 回だけ。
+ * - 「ならべる」のパネルが開いているときは出さない（パネルの目もりと、ポスターの下の赤い帯が同じことを言っている）。
+ *   ほかのパネルのときだけ、気をつける知らせの席に 1 つ。
+ */
+import { effect } from '@preact/signals';
+import type { PosterMetrics } from '../../contracts/poster.ts';
+import type { HistoryEntry } from '../../contracts/room.ts';
+import type { AppContextX } from '../context.ts';
+import { overflowCm } from '../panels/narabe/fix.ts';
+import { applyPlanKnobs, planFor, planKey } from '../panels/narabe/plan.ts';
+
+/** 操作のあとで、はみ出しを見に行く時間（ms）。これより古い操作のせいにはしない */
+export const NUDGE_WINDOW_MS = 8000;
+
+/** 履歴の説明 → 「〜したら」 */
+export function actionPhrase(label: string): string {
+  if (label === '呼び名をすしにした') return 'すしの名前にしたら';
+  const t = label.trim();
+  if (t.endsWith('た')) return `${t}ら`;
+  return `${t}で`;
+}
+
+export function nudgeText(label: string, overflowY: number): string {
+  return `${actionPhrase(label)} ${overflowCm(overflowY).toFixed(1)}cm はみ出した`;
+}
+
+/**
+ * お知らせの〔紙におさめる〕を押したとき。押したときの形で、もう一度答えを見る（たいていは覚えている答え）。
+ * そのあいだにほかの人が直していたら何もしない。目もりで直せなければ「ならべる」を開く。
+ */
+export async function runFitFromNudge(ctx: AppContextX): Promise<void> {
+  const { store } = ctx;
+  const m = ctx.metrics.peek();
+  if (!m || !(m.overflowY > 0) || !store.canEdit.peek()) return;
+  const d = store.design.peek();
+  const plan = await planFor(ctx, d);
+  if (planKey(store.design.peek()) !== planKey(d)) return;
+  if (plan && plan.fits && plan.changes.length > 0) applyPlanKnobs(store, plan.knobs);
+  else ctx.panel.value = 'narabe';
+}
+
+/** はみ出させた操作（自分の、新しい、まだ知らせていないもの）。なければ null */
+export function blameEntry(history: HistoryEntry[], uid: string, now: number, told: Set<string>): HistoryEntry | null {
+  const h = history[0];
+  if (!h || h.by !== uid) return null;
+  if (Math.abs(now - h.at) > NUDGE_WINDOW_MS) return null;
+  if (told.has(`${h.id}:${h.label}`)) return null;
+  return h;
+}
+
+/** 見はりを始める。止める関数を返す */
+export function watchOverflow(ctx: AppContextX): () => void {
+  const { store } = ctx;
+  let fitting: boolean | null = null;
+  const told = new Set<string>();
+  return effect(() => {
+    const m: PosterMetrics | null = ctx.metrics.value;
+    const trying = ctx.trying.value;
+    if (!m || trying || !m.fontsReady || !Number.isFinite(m.overflowY)) return;
+    const over = m.overflowY > 0;
+    const was = fitting;
+    fitting = !over;
+    if (was !== true || !over) return;
+    let h: HistoryEntry | null = null;
+    try {
+      h = blameEntry(store.history.peek(), store.uid, store.now(), told);
+    } catch {
+      h = null;
+    }
+    if (!h) return;
+    told.add(`${h.id}:${h.label}`);
+    if (ctx.panel.peek() === 'narabe') return;
+    const canFix = store.canEdit.peek();
+    // 押すまでに答えが出ているように、先に探しはじめる（「ならべる」の札と同じ答えを使う）
+    if (canFix) void planFor(ctx, store.design.peek());
+    ctx.toast({
+      text: nudgeText(h.label, m.overflowY),
+      tone: 'warn',
+      ttl: 9000,
+      action: canFix ? { label: '紙におさめる', run: () => void runFitFromNudge(ctx) } : undefined,
+    });
+  });
+}

@@ -1,0 +1,204 @@
+/* ── 右のパネル: 白木の品書き ── */
+.panel {
+  box-sizing: border-box;
+  container-type: size;
+  container-name: panel;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+  background: var(--ui-shari);
+  /* 左のふちは白木の板 */
+  border-left: 1px solid rgba(169, 131, 82, 0.45);
+  box-shadow: inset 5px 0 0 var(--ui-hinoki-100), -12px 0 24px -20px rgba(60, 40, 20, 0.35);
+}
+.head {
+  box-sizing: border-box;
+  flex: none;
+  padding: 16px 20px 12px 22px;
+}
+.kicker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.kickerNum {
+  font-variant-numeric: tabular-nums;
+}
+.title {
+  margin: 0;
+  font-family: var(--ui-font-display);
+  font-feature-settings: 'palt';
+  font-weight: 700;
+  font-size: var(--ui-fs-22);
+  line-height: 1.3;
+  letter-spacing: 0.02em;
+  color: var(--ui-ink);
+}
+.goal {
+  margin: 4px 0 0;
+  font-size: var(--ui-fs-13);
+  line-height: 1.55;
+  color: var(--ui-ink-2);
+}
+.peek {
+  margin-top: 10px;
+}
+.scroll {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-hinoki-400) transparent;
+  padding: 4px 20px 20px 22px;
+  border-top: 1px solid var(--ui-line);
+}
+.foot {
+  box-sizing: border-box;
+  flex: none;
+  padding: 12px 20px 14px 22px;
+  background: var(--ui-shari);
+  border-top: 1px solid var(--ui-line);
+  box-shadow: 0 -10px 18px -14px rgba(60, 40, 20, 0.25);
+}
+.footNote {
+  margin: 0 0 8px;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  text-align: center;
+}
+
+/* パネルの中のまとまり */
+.section {
+  padding-top: 16px;
+}
+.section + .section {
+  margin-top: 4px;
+}
+.sectionHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+.sectionTitle {
+  margin: 0;
+  font-size: var(--ui-fs-15);
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.sectionNote {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+}
+
+/* ── 部屋の枠 ── */
+.room {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: var(--ui-bar-h) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) var(--ui-panel-w);
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--ui-stage);
+  container-type: inline-size;
+  container-name: room;
+}
+.roomBar {
+  grid-column: 1 / -1;
+  position: relative;
+  z-index: 3;
+}
+.roomStage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.roomStage > * {
+  position: absolute;
+  inset: 0;
+}
+.roomPanel {
+  position: relative;
+  z-index: 2;
+  min-height: 0;
+}
+@container room (max-width: 1180px) {
+  .room {
+    --ui-panel-w: 316px;
+  }
+}
+
+/* 高さ 640px 以下の画面（1280×600 など。パネルは 584px 以下）: 見出し（ミッション・題・説明）を 96px 以内に。
+ * 説明の 1 行は消さない（初めての人が読む）。中身（主役のカード・レーン・表）を広く */
+@container panel (max-height: 584px) {
+  .head {
+    padding: 10px 18px 8px 22px;
+  }
+  .kicker {
+    margin-bottom: 1px;
+    font-size: var(--ui-fs-11);
+  }
+  .kicker > :first-child {
+    width: 18px;
+    height: 18px;
+  }
+  .title {
+    font-size: 19px;
+    line-height: 1.3;
+  }
+  .goal {
+    margin-top: 2px;
+    font-size: var(--ui-fs-12);
+    line-height: 1.5;
+  }
+  .peek {
+    margin-top: 8px;
+  }
+  .section {
+    padding-top: 12px;
+  }
+  .sectionHead {
+    margin-bottom: 8px;
+  }
+  .foot {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}
+
+/* 低い画面（1093×520 など）: 見出しをつめて、中身を広く */
+@container panel (max-height: 480px) {
+  .head {
+    padding-top: 10px;
+    padding-bottom: 8px;
+  }
+  .kicker {
+    display: none;
+  }
+  .title {
+    font-size: var(--ui-fs-18);
+  }
+  .goal {
+    margin-top: 2px;
+    font-size: var(--ui-fs-12);
+  }
+  .footNote {
+    display: none;
+  }
+  .foot {
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+}

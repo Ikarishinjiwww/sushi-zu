@@ -1,0 +1,372 @@
+/**
+ * 練習用の二人の役（鍵に `mock` と入れたとき）。
+ *
+ * 本物と同じ URL・同じ形の返事を返す「にせの fetch」として作る。だから、たのみごとの受けつけ・
+ * 確かめ・手直し・カードを出すところまで、本物とまったく同じ処理が動く（ちがうのは外へ出ないことだけ）。
+ * 返事までの時間も、本物らしく少し待たせる（速さは speed で変えられる。テスト用）。
+ */
+import type { ThemeTokens } from '../contracts/design.ts';
+import { PART_TOKENS } from '../contracts/poster.ts';
+import type { PosterPart } from '../contracts/poster.ts';
+import { THEMES } from '../presets/themes.ts';
+import { Raster, bytesToBase64, encodePng } from './png.ts';
+import type { ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
+import { ART_REPERTOIRE, PAINTER, READER } from './prompts.ts';
+import { hexToOklch, oklchToHex } from './repair.ts';
+import { ANTHROPIC_MODELS_URL, ANTHROPIC_URL, OPENAI_MODELS_URL, OPENAI_URL } from './services.ts';
+
+type Tokens = Omit<ThemeTokens, 'v' | 'id' | 'name'>;
+
+export interface MockOptions {
+  /** 待ち時間の倍率（1 = 本物らしく。テストでは小さく） */
+  speed?: number;
+}
+
+const abortError = () => {
+  try {
+    return new DOMException('aborted', 'AbortError');
+  } catch {
+    const e = new Error('aborted');
+    e.name = 'AbortError';
+    return e;
+  }
+};
+
+function wait(ms: number, signal?: AbortSignal | null): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) return reject(abortError());
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener(
+      'abort',
+      () => {
+        clearTimeout(t);
+        reject(abortError());
+      },
+      { once: true },
+    );
+  });
+}
+
+function hash(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i += 1) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
+  return h >>> 0;
+}
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+const strip = (t: ThemeTokens): Tokens => {
+  const { v: _v, id: _id, name: _n, ...rest } = t;
+  return JSON.parse(JSON.stringify(rest)) as Tokens;
+};
+
+// ───── 読みとり役のにせもの ─────
+
+interface Situation {
+  request?: { text?: string; target?: string; about?: { part?: string; assetId?: string; card?: unknown } | null };
+  partTokens?: { tokens: string[]; palette: string[] } | null;
+  design?: { theme?: Tokens; themeName?: string; artStyle?: { label: string; promptEn: string } | null; assetLabels?: string[] };
+}
+
+const STUDIO = THEMES.filter((t) => t.id !== 'shirokuro');
+
+function warmth(t: ThemeTokens): number {
+  const p = hexToOklch(t.palette.paper);
+  const a = hexToOklch(t.palette.accent);
+  const warmHue = (h: number) => Math.cos(((h - 60) * Math.PI) / 180);
+  return warmHue(p.h) * p.C * 4 + warmHue(a.h) * a.C + (p.L > 0.5 ? 0.1 : -0.3);
+}
+
+function pickThemes(text: string, current: Tokens): ThemeTokens[] {
+  const same = (t: ThemeTokens) => t.palette.paper === current.palette?.paper && t.palette.ink === current.palette?.ink;
+  let pool = STUDIO.filter((t) => !same(t));
+  if (/あった|あたた|温|やさし|ほっこり|やわらか/.test(text)) pool = [...pool].sort((a, b) => warmth(b) - warmth(a));
+  else if (/かっこ|クール|夜|くら|暗|しまっ/.test(text)) pool = [...pool].sort((a, b) => hexToOklch(a.palette.paper).L - hexToOklch(b.palette.paper).L);
+  else if (/落ち着|しず|静|おとな/.test(text)) pool = [...pool].sort((a, b) => hexToOklch(a.palette.accent).C - hexToOklch(b.palette.accent).C);
+  else {
+    const h = hash(text);
+    pool = [...pool].sort((a, b) => (hash(a.id + h) % 997) - (hash(b.id + h) % 997));
+  }
+  return pool.slice(0, 3);
+}
+
+function getPath(o: unknown, path: string): unknown {
+  return path.split('.').reduce<unknown>((v, k) => (v && typeof v === 'object' ? (v as Record<string, unknown>)[k] : undefined), o);
+}
+function setPath(o: Record<string, unknown>, path: string, value: unknown) {
+  const keys = path.split('.');
+  let cur = o;
+  for (const k of keys.slice(0, -1)) {
+    if (!cur[k] || typeof cur[k] !== 'object') cur[k] = {};
+    cur = cur[k] as Record<string, unknown>;
+  }
+  cur[keys[keys.length - 1]] = JSON.parse(JSON.stringify(value));
+}
+
+/** 少しだけ強調色をうすくする（本物の読みとり役もよくやる。手直しの処理が働くところを通す） */
+function slightlyOff(hex: string): string {
+  const c = hexToOklch(hex);
+  return oklchToHex({ ...c, L: Math.min(0.97, c.L + 0.18) });
+}
+
+const HINTS = ['紙と文字に色味をのせて、やわらかく', '見出しに目がいくよう、ほかを静かに', '語りがうかぶよう、地を落ち着かせた'];
+
+function lookPlan(s: Situation): DirectorPlan {
+  const text = s.request?.text ?? '';
+  const current = (s.design?.theme ?? strip(THEMES[0])) as Tokens;
+  const part = s.request?.about?.part as PosterPart | undefined;
+  const themes: LookProposal[] = [];
+  if (!text && !part) {
+    // おまかせ: いまの見た目を 1 つずつ直す
+    const fixes: [string, string, (t: Tokens) => void][] = [
+      ['見出し', '見出しに線を引いて、段の切れ目を見せた', (t) => (t.heading = t.heading === 'underline' ? 'tab' : 'underline')],
+      ['語り', '語りにマーカーを引いて、声を目立たせた', (t) => (t.voice = t.voice === 'marker' ? 'tape' : 'marker')],
+      ['和紙', '紙に和紙のすじを入れて、手ざわりを出した', (t) => (t.background = { kind: 'washi', strength: 0.3 })],
+    ];
+    for (const [label, hint, fix] of fixes) {
+      const t = JSON.parse(JSON.stringify(current)) as Tokens;
+      fix(t);
+      themes.push({ label, hint, tokens: t, typeScale: 0, figureMaxScale: 0 });
+    }
+    return { kind: 'themes', say: 'いまの形を3つ直してみた', themes, art: [], choices: [] };
+  }
+  const picks = pickThemes(text, current);
+  picks.forEach((src, i) => {
+    let t: Tokens;
+    if (part && PART_TOKENS[part]) {
+      // 指さした部分だけ変える
+      t = JSON.parse(JSON.stringify(current)) as Tokens;
+      const spec = PART_TOKENS[part];
+      for (const p of spec.tokens) setPath(t as unknown as Record<string, unknown>, p, getPath(src, p));
+      for (const role of spec.palette) {
+        if (role === 'paper' || role === 'ink') continue;
+        setPath(t as unknown as Record<string, unknown>, `palette.${role}`, src.palette[role as keyof ThemeTokens['palette']]);
+      }
+    } else {
+      t = strip(src);
+    }
+    if (i === 1) t.palette.accent = slightlyOff(t.palette.accent);
+    themes.push({ label: src.name.slice(0, 8), hint: HINTS[i % HINTS.length], tokens: t, typeScale: /大き/.test(text) ? 1.1 : 0, figureMaxScale: 0 });
+  });
+  return { kind: 'themes', say: part ? 'ここを3通りに変えてみた' : '3つの案を出してみた', themes, art: [], choices: [] };
+}
+
+const SUBJECTS: [RegExp, string, string][] = [
+  [/まぐろ|マグロ|鮪/, 'まぐろ', 'one piece of tuna nigiri sushi seen from a low three-quarter angle'],
+  [/えび|エビ|海老/, 'えび', 'one piece of shrimp nigiri sushi with the tail fanned out'],
+  [/たまご|玉子|卵/, 'たまご', 'one piece of tamago nigiri sushi tied with a thin band of nori'],
+  [/いくら/, 'いくら', 'one gunkan maki of salmon roe'],
+  [/サーモン|さけ|鮭/, 'サーモン', 'one piece of salmon nigiri sushi'],
+  [/のれん|暖簾/, 'のれん', 'a short shop curtain (noren) in three panels'],
+  [/お茶|湯のみ|湯呑/, '湯のみ', 'a tall Japanese tea cup with steam'],
+  [/はし|箸/, 'はし', 'a pair of chopsticks resting on a small rest'],
+];
+
+function subjectsOf(text: string): { label: string; subject: string }[] {
+  const found = SUBJECTS.filter(([re]) => re.test(text)).map(([, label, subject]) => ({ label, subject }));
+  return found.length > 0 ? found.slice(0, 4) : [{ label: 'すし', subject: 'one piece of nigiri sushi' }];
+}
+
+function artPlan(s: Situation): DirectorPlan {
+  const text = s.request?.text ?? '';
+  const style = s.design?.artStyle ?? null;
+  const theme = s.design?.theme;
+  const colors = theme
+    ? `${theme.participants.A} for the main colour, ${theme.palette.ink} for lines, ${theme.palette.mark} for highlights`
+    : '#c0392b for the main colour, #222222 for lines';
+  const assetId = s.request?.about?.assetId;
+  const job = (label: string, kind: ArtJob['job'], subject: string, st: { label: string; style: string }, notes = ''): ArtJob => ({
+    label,
+    job: kind,
+    subject,
+    styleLabel: st.label,
+    style: st.style,
+    colors,
+    notes,
+  });
+  const roomStyle = style ? { label: style.label, style: style.promptEn } : null;
+  if (assetId && (!text || /きれい|しあげ|仕上/.test(text))) {
+    const looks = roomStyle ? [roomStyle] : ART_REPERTOIRE.slice(0, 3);
+    return {
+      kind: 'art',
+      say: 'しあげてみた',
+      themes: [],
+      choices: [],
+      art: looks.map((l) => job('しあげ', 'FINISH', 'the drawing in the first reference, redrawn cleanly', l)),
+    };
+  }
+  if (assetId) {
+    const st = roomStyle ?? ART_REPERTOIRE[0];
+    return {
+      kind: 'art',
+      say: `「${text.slice(0, 8)}」を3通り`,
+      themes: [],
+      choices: [],
+      art: ['lightly', 'as asked', 'boldly'].map((how, i) => job(['すこし', 'ちょうど', 'しっかり'][i], 'EDIT', `apply this change ${how}: ${text}`, st)),
+    };
+  }
+  const subs = subjectsOf(text);
+  if (roomStyle) {
+    const jobs =
+      subs.length > 1
+        ? subs.map((x) => job(x.label, 'COMPANION', x.subject, roomStyle))
+        : ['front view', 'three-quarter view', 'slightly from above'].map((v) => job(subs[0].label, 'COMPANION', `${subs[0].subject}, ${v}`, roomStyle));
+    return { kind: 'art', say: 'いまの絵にそろえた', themes: [], choices: [], art: jobs };
+  }
+  const looks = [ART_REPERTOIRE[0], ART_REPERTOIRE[2], ART_REPERTOIRE[3]];
+  return {
+    kind: 'art',
+    say: '3つの描き方でかいた',
+    themes: [],
+    choices: [],
+    art: looks.map((l) => job(subs[0].label, 'NEW', subs[0].subject, l)),
+  };
+}
+
+export function mockPlan(s: Situation): DirectorPlan {
+  const text = s.request?.text ?? '';
+  const target = s.request?.target ?? 'theme';
+  if (/文字を|書きかえ|書き換え|消して|題目を変え/.test(text)) {
+    return {
+      kind: 'refuse',
+      say: '文字はここでは変えられない',
+      themes: [],
+      art: [],
+      choices: [
+        { label: '見出しを目立たせる', hint: '飾りで目がいくように', followText: '見出しを目立たせて' },
+        { label: '文字を大きく', hint: '遠くから読めるように', followText: '文字を大きくして' },
+      ],
+    };
+  }
+  if (/どれか|まよう|わからない/.test(text)) {
+    return {
+      kind: 'choices',
+      say: 'どれのこと？',
+      themes: [],
+      art: [],
+      choices: [
+        { label: '色を変える', hint: '紙と文字の色', followText: '色をあたたかく' },
+        { label: '書体を変える', hint: '題目と見出しの字', followText: '書体をやわらかく' },
+        { label: '絵を足す', hint: 'すしの絵', followText: 'まぐろの絵がほしい' },
+      ],
+    };
+  }
+  if (target !== 'theme') return artPlan(s);
+  return lookPlan(s);
+}
+
+// ───── 描き役のにせもの ─────
+
+function hexes(s: string): [number, number, number][] {
+  const out: [number, number, number][] = [];
+  for (const m of s.matchAll(/#([0-9a-fA-F]{6})/g)) {
+    const n = parseInt(m[1], 16);
+    out.push([(n >> 16) & 255, (n >> 8) & 255, n & 255]);
+  }
+  return out;
+}
+
+/** すしらしい形を、透明の上に描く。題材の文字で形と色が決まる（ちがう注文は、ちがう絵になる） */
+export async function mockPicture(brief: string, size = 512): Promise<string> {
+  const r = new Raster(size, size);
+  const h = hash(brief);
+  const cols = hexes(brief);
+  const main = cols[0] ?? [[192, 57, 43], [214, 120, 60], [222, 170, 40]][h % 3] as [number, number, number];
+  const lineCol = cols[1] ?? [40, 34, 30];
+  const thick = /boldly|thick|太/.test(brief) ? 14 : /lightly/.test(brief) ? 6 : 9;
+  const cx = size / 2;
+  const cy = size / 2;
+  const kind = h % 4;
+  const rice: [number, number, number] = [246, 240, 226];
+  const ell = (x: number, y: number, ex: number, ey: number, rx: number, ry: number) => ((x - ex) / rx) ** 2 + ((y - ey) / ry) ** 2 <= 1;
+  const rrect = (x: number, y: number, x0: number, y0: number, x1: number, y1: number, rad: number) => {
+    const qx = Math.max(x0 + rad - x, 0, x - (x1 - rad));
+    const qy = Math.max(y0 + rad - y, 0, y - (y1 - rad));
+    return x >= x0 && x <= x1 && y >= y0 && y <= y1 && qx * qx + qy * qy <= rad * rad;
+  };
+  const s = size / 512;
+  if (kind === 0 || kind === 1) {
+    // にぎり: しゃり + ねた
+    const t = thick * s;
+    r.fill((x, y) => rrect(x, y, cx - 170 * s - t, cy - 10 * s - t, cx + 170 * s + t, cy + 110 * s + t, 60 * s + t), lineCol);
+    r.fill((x, y) => rrect(x, y, cx - 170 * s, cy - 10 * s, cx + 170 * s, cy + 110 * s, 60 * s), rice);
+    const tilt = kind === 0 ? 0.12 : -0.18;
+    const top = (x: number, y: number, grow: number) => ell(x, y + (x - cx) * tilt, cx, cy - 40 * s, 200 * s + grow, 70 * s + grow);
+    r.fill((x, y) => top(x, y, t), lineCol, { x0: cx - 260 * s, y0: cy - 180 * s, x1: cx + 260 * s, y1: cy + 100 * s });
+    r.fill((x, y) => top(x, y, 0), main, { x0: cx - 260 * s, y0: cy - 180 * s, x1: cx + 260 * s, y1: cy + 100 * s });
+    const topBox = { x0: cx - 240 * s, y0: cy - 160 * s, x1: cx + 240 * s, y1: cy + 80 * s };
+    for (let k = -2; k <= 2; k += 1) {
+      r.fill((x, y) => Math.abs(x - (cx + k * 60 * s) - (y - cy) * 0.6) < 5 * s && top(x, y, -16 * s), [255, 255, 255], topBox);
+    }
+  } else if (kind === 2) {
+    // 巻き: のり + しゃり + 具
+    r.fill((x, y) => ell(x, y, cx, cy, 175 * s, 175 * s), lineCol);
+    r.fill((x, y) => ell(x, y, cx, cy, 150 * s, 150 * s), rice);
+    r.fill((x, y) => ell(x, y, cx, cy, 72 * s, 72 * s), main);
+  } else {
+    // 湯のみ
+    const t = thick * s;
+    const cup = (x: number, y: number, g: number) => {
+      const yy = (y - (cy - 150 * s)) / (300 * s);
+      const half = (120 - 25 * yy) * s + g;
+      return yy >= -g / (300 * s) && yy <= 1 + g / (300 * s) && Math.abs(x - cx) <= half;
+    };
+    r.fill((x, y) => cup(x, y, t), lineCol);
+    r.fill((x, y) => cup(x, y, 0), main);
+    r.fill((x, y) => Math.abs(y - (cy - 40 * s)) < 16 * s && cup(x, y, -t), rice);
+  }
+  return bytesToBase64(await encodePng(r));
+}
+
+// ───── にせの fetch ─────
+
+export function createMockFetch(opts: MockOptions = {}): typeof fetch {
+  const speed = opts.speed ?? 1;
+  const f = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const signal = init?.signal ?? null;
+    if (url.startsWith(ANTHROPIC_MODELS_URL)) {
+      await wait(150 * speed, signal);
+      return json({ data: [{ id: READER.model, type: 'model' }], has_more: false });
+    }
+    if (url.startsWith(OPENAI_MODELS_URL)) {
+      await wait(150 * speed, signal);
+      return json({ object: 'list', data: [{ id: PAINTER.model, object: 'model' }] });
+    }
+    const body = JSON.parse(typeof init?.body === 'string' ? init.body : '{}') as Record<string, unknown>;
+    if (url === ANTHROPIC_URL) {
+      const messages = (body.messages ?? []) as { role: string; content: unknown }[];
+      let plan: DirectorPlan;
+      if (messages.length >= 3 && typeof messages[1].content === 'string') {
+        // 見直し: 前の答えをそのまま返す（「もう十分よい」）
+        await wait((700 + (hash(messages[1].content) % 600)) * speed, signal);
+        plan = JSON.parse(messages[1].content) as DirectorPlan;
+      } else {
+        const first = messages[0]?.content as { type: string; text?: string }[];
+        const raw = first?.find((b) => b.type === 'text')?.text ?? '{}';
+        const s = JSON.parse(raw.replace(/\n\nReminder:[\s\S]*$/, '')) as Situation;
+        await wait((1100 + (hash(raw) % 900)) * speed, signal);
+        plan = mockPlan(s);
+      }
+      return json({
+        id: 'msg_mock',
+        type: 'message',
+        role: 'assistant',
+        content: [
+          { type: 'thinking', thinking: '', signature: '' },
+          { type: 'text', text: JSON.stringify(plan) },
+        ],
+        stop_reason: 'end_turn',
+      });
+    }
+    if (url === OPENAI_URL) {
+      const input0 = ((body.input ?? []) as { content: { type: string; text?: string }[] }[])[0];
+      const brief = input0?.content.find((c) => c.type === 'input_text')?.text ?? '';
+      await wait((1500 + (hash(brief) % 1500)) * speed, signal);
+      const result = await mockPicture(brief);
+      return json({ id: 'resp_mock', status: 'completed', output: [{ type: 'image_generation_call', status: 'completed', result }] });
+    }
+    return json({ error: { type: 'not_found_error' } }, 404);
+  };
+  return f as typeof fetch;
+}

@@ -1,0 +1,76 @@
+/* 作品をのこす・ひらく / この端末の控え（進行役の道具と、しあげのパネル） */
+.box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.line {
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.6;
+  color: var(--ui-ink-3);
+}
+.line[data-ok='true'] {
+  color: var(--ui-wasabi);
+  font-weight: 700;
+}
+.line[data-ok='false'] {
+  color: var(--ui-maguro);
+  font-weight: 700;
+}
+/* この端末の控え: 時刻と絵の数を 1 行で */
+.backup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--ui-shari-2);
+}
+.backupHead {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.backupWhen {
+  font-variant-numeric: tabular-nums;
+}
+.backupSub {
+  font-size: var(--ui-fs-12);
+  font-weight: 400;
+  color: var(--ui-ink-3);
+}
+/* 進行役のブラウザの注意（止めない、しずかな札） */
+.browserNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 12px 12px 12px 14px;
+  border-radius: 14px;
+  background: var(--ui-tamago-100);
+  color: var(--ui-tamago-ink);
+}
+.browserBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.browserText {
+  margin: 0;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  line-height: 1.6;
+}

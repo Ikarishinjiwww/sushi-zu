@@ -1,0 +1,18 @@
+/* ロビー: 進行役のリンクを控える小さな札（QR より目立たせない） */
+.nudge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 12px;
+  background: var(--ui-shari-2);
+  box-shadow: 0 0 0 1px var(--ui-line) inset;
+  color: var(--ui-ink-2);
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+}
+.nudgeText {
+  flex: 1 1 auto;
+  min-width: 0;
+}

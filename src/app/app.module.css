@@ -1,0 +1,639 @@
+/*
+ * 画面（src/app）だけの見た目。色・文字・形は src/ui のトークン（--ui-*）だけを使う。
+ * 要素セレクタは書かない（.poster の中に届かないように）。
+ */
+
+.fill {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+
+/* ───── 入口 ───── */
+.landingCorner {
+  position: absolute;
+  top: 30px;
+  right: 16px;
+  z-index: 2;
+  display: flex;
+  gap: 8px;
+}
+.dialogLine {
+  margin-top: 10px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* ───── 待つ・見つからない ───── */
+.centerScreen {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 24px 16px;
+  background: var(--ui-stage);
+  background-image: radial-gradient(ellipse 62% 70% at 50% 38%, rgba(255, 250, 240, 0.7), rgba(255, 250, 240, 0) 70%);
+}
+.waitCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+.waitSushi {
+  display: block;
+  animation: bob 1.6s var(--ui-ease) infinite alternate;
+}
+@keyframes bob {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(calc(-6px * var(--ui-motion)));
+  }
+}
+.waitText {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.waitSlow {
+  max-width: 22em;
+  margin: 0;
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+}
+.missingCard {
+  box-sizing: border-box;
+  width: min(440px, 100%);
+  padding: 28px 24px;
+  border-radius: var(--ui-r-xl);
+  background: var(--ui-shari);
+  box-shadow: var(--ui-shadow-3);
+}
+
+/* ───── こけたところ ───── */
+.oops {
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  height: 100%;
+  min-height: 120px;
+  padding: 20px;
+  text-align: center;
+  background: var(--ui-shari-2);
+  color: var(--ui-ink-2);
+  font-size: var(--ui-fs-13);
+}
+.oopsCompact {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  min-height: 48px;
+  padding: 6px 16px;
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+  background: var(--ui-shari-2);
+}
+.oopsCompact[data-dark='true'] {
+  background: var(--ui-ai-900);
+  color: var(--ui-on-dark-2);
+}
+.oopsIcon {
+  display: inline-flex;
+  color: var(--ui-tamago-ink);
+}
+.oopsText {
+  max-width: 26em;
+}
+
+/* ───── 台 ───── */
+.stageHost {
+  position: absolute;
+  inset: 0;
+}
+.fbBox {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+.fbBox:active {
+  cursor: grabbing;
+}
+.fbSheet {
+  position: absolute;
+  background: #fff;
+  box-shadow: var(--ui-shadow-sheet);
+  overflow: hidden;
+  transition: outline-color var(--ui-d) var(--ui-ease);
+  outline: 2.5px dashed transparent;
+  outline-offset: 7px;
+}
+.fbSheet[data-trying='true'] {
+  outline-color: var(--ui-ai-600);
+}
+.stageNote,
+.stageNoteTop {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 14px;
+  max-width: calc(100% - 32px);
+  border-radius: var(--ui-r-pill);
+  background: rgba(255, 253, 249, 0.92);
+  box-shadow: var(--ui-shadow-1);
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  white-space: nowrap;
+}
+.stageNote {
+  top: 14px;
+}
+/* 舞台の上のふちの流れの中に置く札（お知らせと重ならない） */
+.stageNoteInline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 14px;
+  max-width: 100%;
+  border-radius: var(--ui-r-pill);
+  background: rgba(255, 253, 249, 0.92);
+  box-shadow: var(--ui-shadow-1);
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+}
+.stageNoteTop {
+  top: 14px;
+  white-space: normal;
+}
+.inlineBtn {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-ai-700);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.inlineBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+
+.panelSlot {
+  height: 100%;
+  min-height: 0;
+}
+
+/* ───── 文字（内容） ───── */
+.packCompact {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-tamago-100);
+}
+.packCompact[data-real='true'] {
+  background: var(--ui-wasabi-100);
+}
+.packCompact .packDot {
+  width: 22px;
+  height: 22px;
+  margin-top: 0;
+}
+.packCompact[data-real='true'] .packDot {
+  color: var(--ui-wasabi);
+}
+.packCompactText {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+}
+.packBox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.packLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-tamago-100);
+}
+.packLine[data-real='true'] {
+  background: var(--ui-wasabi-100);
+}
+.packDot {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-top: 1px;
+  border-radius: 50%;
+  background: var(--ui-shari);
+  color: var(--ui-tamago-ink);
+}
+.packLine[data-real='true'] .packDot {
+  color: var(--ui-wasabi);
+}
+.packText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.packMain {
+  font-weight: 700;
+  font-size: var(--ui-fs-15);
+  line-height: 1.4;
+}
+.packSub {
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.packActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.packError,
+.packWarn {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--ui-r-sm);
+  background: var(--ui-maguro-100);
+  color: var(--ui-ink);
+  font-size: var(--ui-fs-13);
+  line-height: 1.55;
+}
+.packWarn {
+  background: var(--ui-tamago-100);
+}
+.packHint,
+.hint {
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.55;
+  color: var(--ui-ink-3);
+}
+
+/* ───── あつまる ───── */
+.meRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 6px 4px 6px 8px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-ai-50);
+}
+.meText {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+}
+.meText {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.meText b {
+  color: var(--ui-ink);
+  font-size: var(--ui-fs-15);
+}
+.meSub {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+}
+.sushiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 14px;
+}
+.sushiPick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-height: 64px;
+  padding: 6px 2px;
+  border: 1.5px solid var(--ui-line);
+  border-radius: var(--ui-r-md);
+  background: var(--ui-shari);
+  font: inherit;
+  color: var(--ui-ink);
+  cursor: pointer;
+  transition: border-color var(--ui-d-fast) var(--ui-ease), background var(--ui-d-fast) var(--ui-ease);
+}
+.sushiPick[aria-checked='true'] {
+  border-color: var(--ui-ai-700);
+  background: var(--ui-ai-100);
+}
+.sushiPick:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sushiPick:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.sushiPickName {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+}
+
+/* ───── 題目 ───── */
+.voteList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.voteItem {
+  position: relative;
+}
+.nowOnSheet {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+  padding: 1px 8px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-shari);
+  box-shadow: 0 0 0 1px var(--ui-line);
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  pointer-events: none;
+}
+.titleSample {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.32;
+  color: var(--ui-ink);
+  font-feature-settings: 'palt';
+  letter-spacing: 0.01em;
+  text-align: left;
+}
+.titleLine {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.softNote {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-hinoki-100);
+  font-size: var(--ui-fs-13);
+  line-height: 1.55;
+  color: var(--ui-ink);
+}
+
+/* ───── 進行役の引き出し ───── */
+.hostSection + .hostSection {
+  margin-top: 22px;
+  padding-top: 18px;
+  border-top: 1px solid var(--ui-line);
+}
+.hostTitle {
+  margin: 0 0 10px;
+  font-size: var(--ui-fs-15);
+  font-weight: 700;
+}
+.hostLead {
+  margin: -4px 0 12px;
+  font-size: var(--ui-fs-12);
+  line-height: 1.55;
+  color: var(--ui-ink-2);
+}
+.hostRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+}
+.hostGap {
+  height: 12px;
+}
+.hostMissions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.hostMission {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 0 4px 0 8px;
+  border-radius: 12px;
+}
+.hostMission[data-now='true'] {
+  background: var(--ui-ai-50);
+}
+.hostMissionName {
+  flex: 1;
+  font-weight: 700;
+  font-size: var(--ui-fs-13);
+}
+.nowTag {
+  padding: 2px 10px;
+  margin-right: 8px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-ai-700);
+  color: #fff;
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+}
+.timerBox {
+  margin: 12px 0 6px;
+  padding: 10px 12px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-shari-2);
+}
+.timerRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.timerRow + .timerRow {
+  margin-top: 8px;
+}
+.timerLabel {
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  margin-right: 4px;
+}
+.grow {
+  flex: 1;
+}
+.muted {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 6px 0 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.55;
+  color: var(--ui-ink-3);
+}
+.hostConn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.6;
+  color: var(--ui-ink-2);
+}
+.connLine {
+  margin: 12px 0 0;
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+}
+.testList {
+  margin: 6px 0 10px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--ui-fs-13);
+  line-height: 1.6;
+}
+.testList > li {
+  padding-left: 18px;
+  position: relative;
+}
+.testList > li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.6em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-maguro);
+}
+.testList > li[data-ok='true']::before {
+  background: var(--ui-wasabi);
+}
+
+/* ───── ファイルを落とす ───── */
+.dropVeil {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: grid;
+  place-items: center;
+  background: rgba(22, 31, 53, 0.35);
+  pointer-events: none;
+}
+.dropCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 24px 32px;
+  border: 2.5px dashed var(--ui-ai-600);
+  border-radius: var(--ui-r-xl);
+  background: var(--ui-shari);
+  box-shadow: var(--ui-shadow-3);
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.dropSub {
+  font-size: var(--ui-fs-12);
+  font-weight: 500;
+  color: var(--ui-ink-2);
+}
+
+/* ───── スマホ ───── */
+.phoneRoot {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+.phoneSheet {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #fff;
+  box-shadow: var(--ui-shadow-2);
+  outline: 2px dashed transparent;
+  outline-offset: 5px;
+}
+.phoneSheet[data-trying='true'] {
+  outline-color: var(--ui-ai-600);
+}
+.phoneHint {
+  margin: 8px 0 0;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+}
+.phoneTry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-ai-50);
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+}
+.phoneTry > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.phoneFallback {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--ui-shari);
+}
+.phoneFallbackBody {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+}
+.packLine[hidden] {
+  display: none;
+}

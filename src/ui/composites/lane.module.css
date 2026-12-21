@@ -1,0 +1,183 @@
+.lane {
+  box-sizing: border-box;
+  position: relative;
+  border-radius: 18px;
+  padding: 10px 0 8px;
+  background: linear-gradient(180deg, #f6efe2, #efe4d0);
+  box-shadow: inset 0 0 0 1px rgba(169, 131, 82, 0.28), inset 0 2px 4px rgba(120, 90, 50, 0.08);
+}
+.track {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-hinoki-400) transparent;
+  padding: 0 10px 6px;
+  overscroll-behavior-x: contain;
+}
+/* ベルト（お皿の下を走る帯） */
+.belt {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 38px;
+  height: 14px;
+  border-radius: 7px;
+  background-color: #d9c4a1;
+  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.35) 0 2px, transparent 2px 22px);
+  box-shadow: inset 0 1px 2px rgba(90, 60, 30, 0.25);
+  pointer-events: none;
+}
+.beltMove {
+  animation: belt 900ms var(--ui-ease) both;
+}
+@keyframes belt {
+  from {
+    background-position: -66px 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+.item {
+  box-sizing: border-box;
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 92px;
+  padding: 0 0 2px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font: inherit;
+  color: var(--ui-ink);
+  cursor: grab;
+  scroll-snap-align: start;
+  touch-action: pan-x;
+  z-index: 1;
+}
+.item:active {
+  cursor: grabbing;
+}
+.item:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.fresh {
+  animation: arrive 900ms var(--ui-spring) both;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(-60px);
+  }
+}
+.dish {
+  position: relative;
+  display: grid;
+  place-items: end center;
+  width: 84px;
+  height: 84px;
+  transition: transform var(--ui-d) var(--ui-spring);
+}
+.item:hover .dish {
+  transform: translateY(-3px);
+}
+.dishPlate {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  height: 24px;
+}
+.art {
+  position: relative;
+  z-index: 1;
+  width: 70px;
+  height: 62px;
+  margin-bottom: 12px;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px rgba(60, 40, 20, 0.2));
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+.artEmpty {
+  border-radius: 8px;
+  background: repeating-linear-gradient(45deg, #f3ede2 0 6px, #ebe2d2 6px 12px);
+}
+.label {
+  max-width: 100%;
+  margin-top: 2px;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.marks {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+}
+.by {
+  position: absolute;
+  top: 0;
+  right: 2px;
+  z-index: 2;
+}
+.placed {
+  position: absolute;
+  right: 4px;
+  bottom: 30px;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ui-wasabi);
+  color: #fff;
+  box-shadow: 0 0 0 2px #fff;
+}
+.locked .dish {
+  outline: 2.5px solid var(--lock);
+  outline-offset: -2px;
+  border-radius: 16px;
+}
+.add {
+  cursor: pointer;
+  color: var(--ui-ai-700);
+}
+.addDish {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  margin: 8px 0 12px;
+  border-radius: 50%;
+  border: 2px dashed var(--ui-ai-300);
+  background: rgba(255, 255, 255, 0.6);
+  transition:
+    background-color var(--ui-d-fast) var(--ui-ease),
+    border-color var(--ui-d-fast) var(--ui-ease);
+}
+.add:hover .addDish {
+  background: #fff;
+  border-color: var(--ui-ai-700);
+}
+.emptyNote {
+  align-self: center;
+  padding: 0 12px;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  line-height: 1.5;
+  max-width: 14em;
+}

@@ -1,0 +1,156 @@
+/*
+ * すしーず ポスター工房 — 部品のトークン。
+ * 決まり: ここに書くのは .ui-root と、ui- で始まるクラスだけ。要素セレクタ（button, * など）は書かない。
+ * （.poster の中に何も届かないようにするため）
+ */
+
+.ui-root {
+  /* ── 色: 夜のすし屋。藍ののれん、白木、しゃりの白、しょうゆの墨 ── */
+  --ui-ai-950: #161f35;
+  --ui-ai-900: #1e2a44; /* のれん（上のバー） */
+  --ui-ai-800: #26365a;
+  --ui-ai-700: #2c3d63; /* いちばん大事なボタン */
+  --ui-ai-600: #3a5082;
+  --ui-ai-300: #8b98b8;
+  --ui-ai-200: #c5cde0;
+  --ui-ai-100: #e7ebf4; /* 選んだものの地 */
+  --ui-ai-50: #f3f5fa;
+
+  --ui-ink: #2a2420; /* しょうゆの墨。文字 */
+  --ui-ink-2: #5e554d; /* 説明の文字 */
+  --ui-ink-3: #776d64; /* 小さな添え書き（白地で 4.9） */
+  --ui-on-dark: #ffffff;
+  --ui-on-dark-2: #b9c3d9;
+
+  --ui-shari: #fffdf9; /* しゃり。面 */
+  --ui-shari-2: #f7f3ec; /* しずんだ面 */
+  --ui-hinoki-100: #f4ecdd;
+  --ui-hinoki-200: #ead9bc;
+  --ui-hinoki-400: #d4b688;
+  --ui-hinoki-600: #a98352;
+
+  /* 白木の木目（動かない。SVG のノイズを横に伸ばしたもの） */
+  --ui-wood-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='420'><filter id='w' x='0' y='0'><feTurbulence type='fractalNoise' baseFrequency='0.0035 0.16' numOctaves='3' seed='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .52  0 0 0 0 .36  0 0 0 0 .17  .9 0 0 0 -.36'/></filter><rect width='100%' height='100%' filter='url(%23w)'/></svg>");
+  --ui-wood: var(--ui-wood-grain), linear-gradient(180deg, #f1e3c7, #e6d2ad 55%, #dcc59c);
+  --ui-stage: #e3e1dd; /* ポスターが置かれる台。ほぼ無彩色 */
+  --ui-stage-lit: #ecebe8;
+  --ui-stage-edge: #d3d0ca;
+
+  --ui-maguro: #b4303f; /* いいね・消す */
+  --ui-maguro-100: #f8e3e4;
+  --ui-tamago: #f2c14e; /* 気をつけて */
+  --ui-tamago-100: #fcf1d2;
+  --ui-tamago-ink: #7a5300;
+  --ui-wasabi: #4a7a2a; /* おさまった */
+  --ui-wasabi-100: #e6efdc;
+  --ui-gari: #f6d5cf;
+
+  --ui-line: rgba(42, 36, 32, 0.13);
+  --ui-line-2: rgba(42, 36, 32, 0.22);
+  --ui-line-dark: rgba(255, 255, 255, 0.14);
+  --ui-scrim: rgba(22, 31, 53, 0.42);
+
+  --ui-focus: #2f6fe0;
+  --ui-focus-ring: 0 0 0 2px var(--ui-shari), 0 0 0 4.5px var(--ui-focus);
+
+  /* ── 文字 ── */
+  --ui-font: 'Zen Maru Gothic', 'BIZ UDPGothic', 'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Hiragino Maru Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
+  --ui-font-display: 'Kaisei Decol', 'Yu Mincho', YuMincho, 'Hiragino Mincho ProN', 'Noto Serif JP', serif;
+
+  --ui-fs-11: 11.5px;
+  --ui-fs-12: 12.5px;
+  --ui-fs-13: 13.5px;
+  --ui-fs-15: 15px;
+  --ui-fs-18: 18px;
+  --ui-fs-22: 22px;
+  --ui-fs-28: 28px;
+  --ui-fs-36: 36px;
+  --ui-fs-48: 48px;
+  --ui-lh: 1.6;
+  --ui-lh-tight: 1.3;
+
+  /* ── 形 ── */
+  --ui-r-xs: 6px;
+  --ui-r-sm: 10px;
+  --ui-r-md: 14px;
+  --ui-r-lg: 20px;
+  --ui-r-xl: 28px;
+  --ui-r-pill: 999px;
+
+  --ui-hit: 40px;
+  --ui-gutter: 16px;
+  --ui-panel-w: 340px;
+  --ui-bar-h: 56px;
+
+  /* 影は暖かい色で。重なりの高さごとに */
+  --ui-shadow-1: 0 1px 0 rgba(70, 48, 24, 0.06), 0 1px 3px rgba(70, 48, 24, 0.08);
+  --ui-shadow-2: 0 1px 1px rgba(70, 48, 24, 0.06), 0 4px 10px -2px rgba(70, 48, 24, 0.12), 0 12px 24px -12px rgba(70, 48, 24, 0.16);
+  --ui-shadow-3: 0 2px 2px rgba(40, 30, 20, 0.05), 0 10px 24px -6px rgba(40, 30, 20, 0.18), 0 28px 56px -20px rgba(30, 30, 50, 0.28);
+  --ui-shadow-sheet: 0 0.5px 0 rgba(0, 0, 0, 0.08), 0 2px 3px rgba(40, 32, 24, 0.08), 0 14px 28px -10px rgba(40, 32, 24, 0.22), 0 40px 80px -30px rgba(40, 32, 24, 0.28);
+
+  /* ── 動き: ばねのように、とちゅうで変えられるように（transition だけで動かす） ── */
+  --ui-motion: 1;
+  --ui-d-fast: 120ms;
+  --ui-d: 220ms;
+  --ui-d-slow: 420ms;
+  --ui-d-spring: 620ms;
+  --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ui-ease-in: cubic-bezier(0.5, 0, 0.75, 0);
+  /* やわらかいばね（少しだけ行きすぎて戻る） */
+  --ui-spring: linear(0, 0.063 3.2%, 0.245 7.1%, 0.512 12.1%, 0.75 17.6%, 0.906 23.4%, 0.994 29.5%, 1.034 35.4%, 1.044 41.6%, 1.036 48.2%, 1.018 56.6%, 1.004 67.5%, 0.999 80%, 1);
+  /* はずむばね（決めた・入ったときだけ） */
+  --ui-bounce: linear(0, 0.105 3%, 0.383 7.2%, 0.782 12.6%, 1.067 18%, 1.19 22.7%, 1.204 25.6%, 1.17 29.5%, 1.024 39%, 0.968 45%, 0.958 49%, 0.979 57.5%, 1.006 68%, 1.003 80%, 1);
+
+  font-family: var(--ui-font);
+  font-size: var(--ui-fs-15);
+  line-height: var(--ui-lh);
+  color: var(--ui-ink);
+  font-weight: 500;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  line-break: strict;
+  word-break: auto-phrase;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-root:not([data-motion='full']) {
+    --ui-motion: 0;
+    --ui-d-fast: 1ms;
+    --ui-d: 1ms;
+    --ui-d-slow: 1ms;
+    --ui-d-spring: 1ms;
+  }
+}
+.ui-root[data-motion='reduce'] {
+  --ui-motion: 0;
+  --ui-d-fast: 1ms;
+  --ui-d: 1ms;
+  --ui-d-slow: 1ms;
+  --ui-d-spring: 1ms;
+}
+
+/* 部品の外では使わない、ごく小さな助け */
+.ui-visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/*
+ * ポスターを入れる箱。ここで継承をすべて切る。
+ * .ui-root の文字・色・行の高さが .poster に流れこまない。
+ */
+.ui-poster-slot {
+  all: initial;
+  display: block;
+  position: relative;
+  box-sizing: border-box;
+}

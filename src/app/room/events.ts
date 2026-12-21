@@ -1,0 +1,213 @@
+/**
+ * 部屋で起きたことを、お知らせとお祝いにする。
+ * - ほかの人が変えた → 「〇〇が △△」を 1 行で 4 秒（〔もどす〕は付けない。人の変更をうっかり消させない。もどすのは上のバー）
+ * - 自分が変えた → 知らせない（自分で分かっている）。ただし、みんなに当てた（ふんいき・ならべ方・題目・案・
+ *   のこした形にもどす・読みこむ）ときだけ「みんなに当てた 〔もどす〕」を 6 秒。その履歴がいちばん新しくなくなったら消える
+ * - ミッションが変わった → 新しいミッションと目当て
+ * - 鍵がかかった・あいた
+ * - 進行役が題目を決めた・だれかがのこした → お祝い（1 回だけ。読みこみ直しても、もう一度は出さない）
+ */
+import { effect, signal } from '@preact/signals';
+import { useEffect } from 'preact/hooks';
+import type { HistoryEntry, Snapshot, SushiAvatar } from '../../contracts/room.ts';
+import { MISSIONS } from '../../contracts/room.ts';
+import type { AppContextX } from '../context.ts';
+import { readJson, writeLocal } from '../boot.ts';
+
+export interface CelebrationEvent {
+  key: string;
+  kind: 'decided' | 'saved';
+  text?: string;
+  /** 題目は、内容包の改行どおりに分けて出す */
+  lines?: string[];
+  kicker?: string;
+  note?: string;
+}
+
+/** いま出ているお祝い（部屋の画面とスマホの画面の両方が見る） */
+export const celebration = signal<CelebrationEvent | null>(null);
+
+/** これより前に起きたことは、知らせない（あとから入った人に昔のことを並べない） */
+export const FRESH_MS = 20_000;
+
+/** 進行役が題目を決めたときの自動保存の名前（みんなの画面がこれを見てお祝いする） */
+export const decidedName = (label: string) => `題目「${label}」`;
+export const DECIDED_RE = /^題目「(.+)」$/;
+const SEEN_KEEP = 120;
+
+function seenKey(roomId: string, uid: string) {
+  return `seen:${roomId}:${uid}`;
+}
+
+function loadSeen(roomId: string, uid: string): Set<string> {
+  const v = readJson(seenKey(roomId, uid));
+  return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(-SEEN_KEEP) : []);
+}
+
+function saveSeen(roomId: string, uid: string, seen: Set<string>) {
+  writeLocal(seenKey(roomId, uid), JSON.stringify([...seen].slice(-SEEN_KEEP)));
+}
+
+export function useRoomEvents(ctx: AppContextX): void {
+  useEffect(() => watchRoomEvents(ctx), [ctx]);
+}
+
+/** 部屋で起きたことの見はりを始める。止める関数を返す（useRoomEvents の中身。テストから直に呼べる） */
+export function watchRoomEvents(ctx: AppContextX): () => void {
+  {
+    const { store } = ctx;
+    const seen = loadSeen(store.roomId, store.uid);
+    const fresh = (at: number) => {
+      try {
+        return Math.abs(store.now() - at) < FRESH_MS;
+      } catch {
+        return false;
+      }
+    };
+    const who = (uid: string): { kind: SushiAvatar; name: string } | undefined => {
+      const m = store.members.peek().find((x) => x.uid === uid);
+      return m ? { kind: m.avatar, name: m.name } : undefined;
+    };
+    const persist = () => saveSeen(store.roomId, store.uid, seen);
+
+    const titleVariantOf = (label: string) => {
+      const vs = ctx.packs.pack.peek().blocks.title.variants;
+      return vs.find((x) => x.label === label) ?? vs.find((x) => x.id === store.design.peek().titleVariant) ?? null;
+    };
+    const titleText = (label: string): string => {
+      const v = titleVariantOf(label);
+      if (!v) return label;
+      const t = v.h1.join('').trim();
+      return t || v.label;
+    };
+
+    /** 履歴 id ごとに、何回知らせたか（続けた操作がまとめられたかを知るため） */
+    const times = new Map<string, number>();
+    const onHistory = (h: HistoryEntry) => {
+      if (h.by === store.uid) {
+        if (!appliedToAll(h, ctx.appliedAt.current, Date.now())) return;
+        // 知らせた「当てた」が 2 回目なら、続けた分がまとめられている
+        const n = (times.get(h.id) ?? 0) + 1;
+        times.set(h.id, n);
+        ctx.toast({
+          text: 'みんなに当てた',
+          tone: 'info',
+          ttl: 6000,
+          key: `mine:${h.id}`,
+          undoOf: h.id,
+          action: {
+            // 続けて当てたものは 1 つにまとめられている。もどす先は、はじめの前
+            label: n > 1 ? 'はじめにもどす' : 'もどす',
+            run: () => {
+              if (store.history.peek()[0]?.id !== h.id) return;
+              if (!store.undo()) ctx.toast({ text: 'いまは、もどせない', tone: 'info', ttl: 3000 });
+            },
+          },
+        });
+        return;
+      }
+      const w = who(h.by);
+      ctx.toast({ text: `${w?.name ?? 'だれか'}が ${h.label}`, who: w, tone: 'info', ttl: 4000, key: `peer:${h.by}` });
+    };
+
+    const offs: (() => void)[] = [];
+
+    offs.push(
+      effect(() => {
+        const list = store.history.value;
+        let changed = false;
+        // 古いものから順に
+        for (const h of [...list].reverse()) {
+          // 同じ人が続けて変えると、履歴は 1 つのまま説明だけ変わる。説明ごとに 1 回知らせる
+          const k = `h:${h.id}:${h.label}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          changed = true;
+          if (fresh(h.at)) onHistory(h);
+        }
+        if (changed) persist();
+      }),
+    );
+
+    offs.push(
+      effect(() => {
+        const list = store.snapshots.value;
+        let changed = false;
+        for (const sn of [...list].reverse()) {
+          const k = `s:${sn.id}`;
+          if (seen.has(k)) continue;
+          seen.add(k);
+          changed = true;
+          if (!fresh(sn.at)) continue;
+          const decided = sn.auto && sn.by === store.meta.peek()?.hostUid ? DECIDED_RE.exec(sn.name) : null;
+          if (decided) {
+            const lines = titleVariantOf(decided[1]!)?.h1.filter((l) => l.trim()) ?? [];
+            celebration.value = { key: k, kind: 'decided', kicker: '題目が決まった', text: titleText(decided[1]!), lines: lines.length > 1 ? lines : undefined };
+            continue;
+          }
+          if (sn.auto) continue;
+          const w = sn.by === store.uid ? null : who(sn.by);
+          celebration.value = { key: k, kind: 'saved', text: 'のこした', note: w ? `${w.name}が「${sn.name}」をのこした` : `「${sn.name}」をのこした` };
+        }
+        if (changed) persist();
+      }),
+    );
+
+    let lastMission = store.meta.peek()?.mission ?? null;
+    let lastLocked = store.meta.peek()?.locked ?? null;
+    offs.push(
+      effect(() => {
+        const m = store.meta.value;
+        if (!m) return;
+        if (lastMission !== null && m.mission !== lastMission) {
+          const i = MISSIONS.findIndex((x) => x.id === m.mission);
+          const def = MISSIONS[i];
+          if (def) ctx.toast({ text: `ミッション ${i + 1}「${def.name}」になった。${def.goal}`, tone: 'good', ttl: 6000, phone: true });
+        }
+        lastMission = m.mission;
+        if (lastLocked !== null && m.locked !== lastLocked) {
+          const host = store.isHost.peek();
+          ctx.toast(
+            m.locked
+              ? { text: host ? '鍵をかけた。進行役のほかは、見るだけになる' : '進行役が鍵をかけた。いまは見るだけ', tone: 'info', ttl: 6000, phone: true }
+              : { text: host ? '鍵をあけた。みんな、また変えられる' : '鍵があいた。また変えられる', tone: 'good', ttl: 6000, phone: true },
+          );
+        }
+        lastLocked = m.locked;
+      }),
+    );
+
+    return () => {
+      for (const off of offs) off();
+    };
+  }
+}
+
+/** 自分の変更が「みんなに当てた」ものか（知らせるか）。それより小さい手直しは知らせない */
+export const APPLIED_WINDOW_MS = 4000;
+export function appliedToAll(h: Pick<HistoryEntry, 'kind' | 'label'>, appliedAt: number, now: number): boolean {
+  // 「みんなに当てる」を押した直後の変更
+  if (appliedAt > 0 && now - appliedAt >= 0 && now - appliedAt < APPLIED_WINDOW_MS) return true;
+  // のこした形にもどした・ファイルから読みこんだ
+  if (h.kind === 'restore' || h.kind === 'title') return true;
+  // 名前のある 1 つを当てた（ふんいき「のれん」・ならべ方「…」）。つまみ・ならべかえ・大きさは小さい手直し
+  if ((h.kind === 'theme' || h.kind === 'layout') && /「.+」/.test(h.label)) return true;
+  return false;
+}
+
+/** 「もどす」の説明: だれの、なにをもどすか（「みつ の『ならべ方を…に変えた』をもどす」） */
+export function undoText(h: HistoryEntry | undefined, members: { uid: string; name: string }[], me: string): string | undefined {
+  if (!h) return undefined;
+  const who = h.by === me ? 'じぶん' : members.find((m) => m.uid === h.by)?.name || 'だれか';
+  return `${who} の『${h.label}』をもどす`;
+}
+
+/** いちばん新しい「題目を決めた」保存（なければ null） */
+export function latestDecision(snaps: Snapshot[], hostUid: string | undefined): { label: string; at: number; by: string } | null {
+  for (const sn of snaps) {
+    if (!sn.auto || sn.by !== hostUid) continue;
+    const m = DECIDED_RE.exec(sn.name);
+    if (m) return { label: m[1]!, at: sn.at, by: sn.by };
+  }
+  return null;
+}

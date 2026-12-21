@@ -1,0 +1,173 @@
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  pointer-events: none; /* 動きが入力をじゃましない */
+  overflow: hidden;
+}
+.fixed {
+  position: fixed;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 26px 40px 24px;
+  border-radius: 28px;
+  background: var(--ui-shari);
+  box-shadow: 0 0 0 1px rgba(42, 36, 32, 0.08), var(--ui-shadow-3);
+  text-align: center;
+  max-width: min(560px, calc(100% - 32px));
+  animation: cardIn var(--ui-d-spring) var(--ui-bounce) both, cardOut 360ms var(--ui-ease-in) 2.3s forwards;
+}
+@keyframes cardIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.9);
+  }
+}
+@keyframes cardOut {
+  to {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+.kicker {
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.bigLine {
+  display: block;
+}
+.big {
+  position: relative;
+  margin: 2px 0 0;
+  font-family: var(--ui-font-display);
+  font-feature-settings: 'palt';
+  font-weight: 700;
+  font-size: var(--ui-fs-28);
+  line-height: 1.35;
+  color: var(--ui-ink);
+}
+.hanamaru {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: calc(100% + 56px);
+  height: calc(100% + 40px);
+  transform: translate(-50%, -50%);
+  overflow: visible;
+}
+.hanamaru path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: draw 900ms var(--ui-ease) 260ms forwards;
+}
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+.sub {
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+}
+/* はんこ */
+.stamp {
+  display: grid;
+  place-items: center;
+  width: 132px;
+  height: 132px;
+  border-radius: 18px;
+  border: 5px solid var(--ui-maguro);
+  color: var(--ui-maguro);
+  font-family: var(--ui-font-display);
+  font-feature-settings: 'palt';
+  font-weight: 700;
+  font-size: 30px;
+  line-height: 1.05;
+  writing-mode: vertical-rl;
+  letter-spacing: 0.1em;
+  background: rgba(255, 253, 249, 0.9);
+  box-shadow: inset 0 0 0 3px rgba(180, 48, 63, 0.18);
+  transform: rotate(-8deg);
+  animation: stampIn 520ms var(--ui-bounce) both, cardOut 360ms var(--ui-ease-in) 2.2s forwards;
+}
+@keyframes stampIn {
+  0% {
+    opacity: 0;
+    transform: rotate(-14deg) scale(2.2);
+  }
+  55% {
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(-8deg) scale(1);
+  }
+}
+.stampWrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.stampNote {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--ui-ai-900);
+  color: #fff;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  animation: cardIn var(--ui-d-slow) var(--ui-spring) 240ms both, cardOut 360ms var(--ui-ease-in) 2.2s forwards;
+}
+/* 紙ふぶき（しゃり・でんぶ・のり・たまご） */
+.bit {
+  position: absolute;
+  left: 50%;
+  top: 46%;
+  width: var(--w);
+  height: var(--h);
+  border-radius: var(--r);
+  background: var(--c);
+  box-shadow: var(--o, none);
+  opacity: 0;
+  animation: fly 1500ms cubic-bezier(0.15, 0.7, 0.3, 1) var(--d) forwards;
+}
+@keyframes fly {
+  0% {
+    opacity: 1;
+    transform: translate(0, 0) rotate(0deg) scale(0.6);
+  }
+  45% {
+    opacity: 1;
+    transform: translate(var(--x), var(--y)) rotate(calc(var(--t) * 0.6)) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(var(--x) * 1.15), calc(var(--y) + 140px)) rotate(var(--t)) scale(1);
+  }
+}
+:global(.ui-root[data-motion='reduce']) .bit,
+:global(.ui-root[data-motion='reduce']) .hanamaru path {
+  animation: none;
+}
+:global(.ui-root[data-motion='reduce']) .bit {
+  display: none;
+}
+:global(.ui-root[data-motion='reduce']) .hanamaru path {
+  stroke-dashoffset: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.ui-root:not([data-motion='full'])) .bit {
+    display: none;
+  }
+  :global(.ui-root:not([data-motion='full'])) .hanamaru path {
+    animation: none;
+    stroke-dashoffset: 0;
+  }
+}

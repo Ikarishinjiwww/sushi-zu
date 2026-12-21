@@ -1,0 +1,1267 @@
+/*
+ * ポスターの見た目。すべて .poster の中に閉じる。単位は px と CSS 変数だけ。
+ * 数字の大もとは theme.ts（themeVars）と contracts/poster.ts（TYPE・BASELINE）。
+ */
+
+/* ───────────── 紙 ───────────── */
+
+.poster {
+  position: relative;
+  box-sizing: border-box;
+  display: block;
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-weight: var(--w-body);
+  font-size: var(--t-body);
+  line-height: var(--l-body);
+  font-synthesis: none;
+  font-kerning: normal;
+  font-optical-sizing: auto;
+  line-break: strict;
+  word-break: normal;
+  overflow-wrap: normal;
+  hyphens: none;
+  text-align: left;
+  letter-spacing: 0;
+  text-transform: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  isolation: isolate;
+  overflow: visible;
+  -webkit-text-size-adjust: none;
+  text-size-adjust: none;
+  /* やわらかい影: ぼかさず、強調の色を少し混ぜた面をずらして置く */
+  --shadow-soft: color-mix(in srgb, var(--accent) 24%, var(--soft));
+}
+.poster *,
+.poster *::before,
+.poster *::after {
+  box-sizing: border-box;
+}
+.poster :where(p, h1, h2, h3, h4, figure, ul, ol) {
+  margin: 0;
+  padding: 0;
+  font-size: inherit;
+  font-weight: inherit;
+}
+.poster :where(b) {
+  font-weight: var(--w-bold);
+}
+.poster :where(i) {
+  font-style: italic;
+}
+.poster img {
+  display: block;
+  max-width: none;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.poster[data-mode='screen'] {
+  box-shadow: 0 0 0 2px rgba(20, 20, 20, 0.16);
+}
+.poster[data-mode='print'] {
+  overflow: hidden;
+}
+.poster[data-mode='thumb'] {
+  overflow: hidden;
+  contain: strict;
+}
+
+.p-paper {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: hidden;
+}
+.p-pat {
+  fill: none;
+}
+.p-pat-grid {
+  stroke: var(--accent);
+}
+.p-pat-dots {
+  color: var(--line);
+}
+.p-pat-stripe {
+  stroke: var(--accent);
+}
+.p-pat-washi {
+  color: var(--ink);
+}
+.poster[data-dark='1'] .p-pat-washi {
+  color: var(--mark);
+}
+
+/* はみ出した分（画面だけ）。紙のはしを赤い点線で示す */
+.p-spill {
+  position: absolute;
+  left: 0;
+  width: 100%;
+  border-top: 8px dashed #d8342c;
+  background-color: rgba(255, 255, 255, 0.82);
+  background-image: repeating-linear-gradient(135deg, rgba(216, 52, 44, 0.13) 0 22px, transparent 22px 44px);
+  z-index: -1;
+}
+
+/* ───────────── 流れ（タイルの木） ───────────── */
+
+.poster-flow {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+}
+.poster-flow > .p-split {
+  flex: 1 0 auto;
+}
+.p-split {
+  display: flex;
+  min-width: 0;
+}
+.p-split[data-dir='col'] {
+  flex-direction: column;
+  justify-content: space-between;
+}
+.p-split[data-dir='row'] {
+  flex-direction: row;
+  align-items: stretch;
+}
+.p-split[data-dir='col'] > * {
+  flex: 0 0 auto;
+}
+.p-split[data-dir='row'] > * {
+  flex-basis: 0px;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.p-rule {
+  position: relative;
+  height: var(--rule);
+  background: var(--line);
+}
+.poster[data-stroke='rough'] .p-rule {
+  background: none;
+}
+.p-rule-svg {
+  position: absolute;
+  left: 0;
+  top: -4px;
+  overflow: visible;
+  fill: none;
+  stroke: var(--line);
+  stroke-linecap: round;
+}
+
+.poster-back,
+.poster-front {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: visible;
+}
+/* 重なりの順: 紙の模様 → back の絵 → 文字と図 → front の絵（z は各層の中だけで効く） */
+.poster-back {
+  z-index: 1;
+}
+.poster-flow {
+  z-index: 2;
+}
+.poster-front {
+  z-index: 3;
+}
+.p-sticker {
+  position: absolute;
+  transform-origin: 50% 50%;
+}
+.p-sticker > .p-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* 線だけの絵: 文字の色で塗った面を、絵の形で切り抜く */
+.p-lineart {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--ink);
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  mask-mode: alpha;
+}
+.p-lineart-fill {
+  -webkit-mask-size: 100% 100%;
+  mask-size: 100% 100%;
+}
+.p-place-art > .p-lineart {
+  -webkit-mask-position: left top;
+  mask-position: left top;
+}
+
+/* ───────────── 1行に収める ───────────── */
+
+[data-fg] {
+  --fit: 1;
+}
+.p-fl {
+  display: block;
+  white-space: nowrap;
+  font-size: calc(var(--fit) * 1em);
+}
+.p-fl[data-fit='broken'] {
+  white-space: normal;
+}
+.p-fi {
+  display: inline;
+}
+.poster[data-measuring] [data-fg] {
+  --fit: 1 !important;
+}
+.poster[data-measuring] [data-card] {
+  --cf: 1 !important;
+}
+.poster[data-measuring] [data-fit] {
+  white-space: nowrap !important;
+}
+
+/* ───────────── 文字のブロック ───────────── */
+
+.p-block {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap-s);
+  min-width: 0;
+}
+.p-block[data-level='3'] {
+  gap: calc(6px * var(--s));
+}
+.p-block[data-level='4'] {
+  gap: calc(10px * var(--s));
+}
+
+/* 囲み（panel） */
+.poster[data-panel='line'] :is(.p-main, .p-figblock) {
+  border-top: calc(var(--lw) + 2px) solid var(--accent);
+  padding-top: calc(26px * var(--d));
+  /* 線はすき間の中ほどに引く（ブロックの文字の位置は、線の無いときとほぼ同じ） */
+  margin-top: calc(-26px * var(--d));
+}
+/* 面のある囲みの中は、行間のすき間を少しつめる（囲みの分の高さを取りもどす） */
+.poster[data-panel='fill'] .p-main[data-level='2'],
+.poster[data-panel='box'] .p-main[data-level='2'] {
+  gap: calc(10px * var(--s));
+}
+.poster[data-panel='box'] :is(.p-main, .p-figblock) {
+  border: var(--lw) solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--paper);
+}
+.poster[data-panel='fill'] :is(.p-main, .p-figblock) {
+  background: var(--soft);
+  border-radius: var(--r-panel);
+}
+.p-main[data-optional='1'] {
+  border: 3px dashed var(--line);
+  border-radius: min(var(--r-panel), 24px);
+}
+.poster[data-panel='box'] .p-main[data-optional='1'] {
+  border: var(--lw) dashed var(--line);
+  border-radius: var(--r-panel);
+}
+.poster[data-panel='line'] .p-main[data-optional='1'] {
+  padding-top: 17px;
+  margin-top: 0;
+}
+.poster[data-panel='fill'] .p-main[data-optional='1'] {
+  border-radius: var(--r-panel);
+}
+.poster[data-stroke='rough'] .p-main[data-optional='1'],
+.poster[data-stroke='rough'][data-panel='box'] :is(.p-main, .p-figblock) {
+  border-color: transparent;
+}
+.p-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--line);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+/* 手がき風のとき、囲みの線と面は SVG（.p-panel-frame）で、文字のうしろに描く */
+.p-panel-frame {
+  left: calc(-1 * var(--pb, 0px));
+  top: calc(-1 * var(--pb, 0px));
+  z-index: -1;
+}
+.poster[data-stroke='rough'] .p-block {
+  isolation: isolate;
+}
+.poster[data-stroke='rough'][data-panel='fill'] :is(.p-main, .p-figblock),
+.poster[data-stroke='rough'][data-panel='box'] :is(.p-main, .p-figblock) {
+  background: none;
+}
+
+/* 小さいラベル */
+.p-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-self: flex-start;
+  max-width: 100%;
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: var(--t-label);
+  line-height: var(--l-label);
+  color: var(--accent);
+}
+.p-label .p-b {
+  font-weight: inherit;
+}
+.p-label-text {
+  min-width: 0;
+}
+.poster[data-label='number'] .p-label[data-has-no='1'] {
+  align-items: baseline;
+  /* 大きな数字は行の高さを増やさず、上下のすき間へ少しはみ出して立つ */
+}
+.poster[data-label='number'] .p-label[data-has-no='1'] .p-no {
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: calc(var(--t-label) * 2.1);
+  line-height: var(--l-label);
+  letter-spacing: -0.02em;
+  font-variant-numeric: lining-nums proportional-nums;
+  color: var(--accent);
+}
+.poster[data-label='number'] .p-label[data-has-no='1'] .p-label-sep {
+  display: inline-block;
+  width: calc(var(--t-label) * 0.55);
+  font-size: 0;
+}
+.poster[data-label='number'] .p-label[data-has-no='1'] .p-label-text {
+  color: var(--ink);
+  letter-spacing: 0.06em;
+}
+.poster[data-label='pill'] .p-label {
+  align-items: center;
+  padding: calc(3px * var(--s)) calc(var(--t-label) * 0.8);
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  letter-spacing: 0.04em;
+}
+.poster[data-label='pill'] .p-label .p-label-sep {
+  display: inline-block;
+  width: calc(var(--t-label) * 0.4);
+  font-size: 0;
+}
+.poster[data-label='pill'] .p-label .p-no {
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+/* 見出し */
+.p-h {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  color: var(--ink);
+  font-feature-settings: 'palt' 1;
+  text-spacing-trim: trim-start;
+}
+.p-h .p-b {
+  font-weight: inherit;
+}
+.p-h2 {
+  font-size: var(--t-h2);
+  line-height: var(--l-h2);
+}
+.p-h3 {
+  font-size: var(--t-h3);
+  line-height: var(--l-h3);
+}
+.p-h4 {
+  font-size: var(--t-h4);
+  line-height: var(--l-h4);
+}
+.p-figblock {
+  gap: 0;
+}
+.p-figblock > .p-h {
+  margin: calc(6px * var(--s)) 0 calc(20px * var(--s));
+}
+
+.poster[data-heading='underline'] .p-h .p-fi {
+  text-decoration-line: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: max(3px, 0.065em);
+  text-underline-offset: 0.2em;
+  text-decoration-skip-ink: none;
+}
+
+.poster[data-heading='band'] .p-h .p-fi {
+  display: inline-block;
+  padding: 0 0.32em;
+  background: var(--accent);
+  color: var(--band-ink);
+  border-radius: min(var(--r), 6px);
+}
+.poster[data-heading='band'] .p-h .p-fl + .p-fl {
+  margin-top: 5px;
+}
+
+.p-h-in {
+  display: block;
+}
+/* 見出し: 左に小さな札（タブ）。強調の色の短い縦の札が、見出しの行の高さで左に立つ。文字のうしろには何も敷かない */
+.poster[data-heading='tab'] .p-h {
+  position: relative;
+  padding-left: 0.62em;
+}
+.poster[data-heading='tab'] .p-h::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.16em;
+  bottom: 0.16em;
+  width: 0.32em;
+  background: var(--accent);
+  border-radius: min(var(--r), 0.16em);
+}
+/* 手がき風: 札のふちも少しゆがませる（ベクターのまま） */
+.poster[data-heading='tab'][data-stroke='rough'] .p-h::before {
+  border-radius: 46% 54% 40% 60% / 4% 6% 5% 7%;
+  transform: rotate(-0.8deg);
+}
+.poster[data-heading='marker'] .p-h .p-fi {
+  display: inline-block;
+  background-image: linear-gradient(180deg, transparent 54%, var(--mark) 54%, var(--mark) 90%, transparent 90%);
+}
+
+/* 本文の項目 */
+.p-p,
+.p-small,
+.p-pair-a,
+.p-pair-b,
+.p-sub,
+.p-caption,
+.p-boxes-note {
+  /* 最後の行に 1〜2 字だけ残る（泣き別れ）のを避ける。Chrome 117+。効かないブラウザでは今までどおり */
+  text-wrap: pretty;
+}
+.p-p {
+  overflow-wrap: break-word;
+}
+.p-small {
+  font-size: var(--t-small);
+  line-height: var(--l-small);
+  overflow-wrap: break-word;
+}
+.p-lines {
+  font-size: var(--t-lines);
+  line-height: var(--l-lines);
+}
+.p-rows-cap {
+  font-size: var(--t-rowsCaption);
+  line-height: var(--l-rowsCaption);
+}
+.p-rows {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  font-size: var(--t-rows);
+  line-height: var(--l-rows);
+}
+.p-row {
+  display: contents;
+}
+.p-key {
+  min-width: calc(64px * var(--s));
+  padding-right: 0.6em;
+  font-weight: var(--w-bold);
+  white-space: nowrap;
+}
+.p-key > .p-mk {
+  margin-right: 0.2em;
+}
+.p-key[data-p='A'] {
+  color: var(--pA-text);
+}
+.p-key[data-p='B'] {
+  color: var(--pB-text);
+}
+.p-key[data-p='C'] {
+  color: var(--pC-text);
+}
+.p-pair {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--s));
+}
+.p-pair-a {
+  font-size: var(--t-pairA);
+  line-height: var(--l-pairA);
+  overflow-wrap: break-word;
+}
+.p-pair-b {
+  overflow-wrap: break-word;
+}
+.p-cols {
+  display: flex;
+  gap: calc(30px * var(--s));
+  font-size: var(--t-lines);
+  line-height: var(--l-lines);
+}
+.p-col {
+  flex: 1 1 0px;
+  min-width: 0;
+}
+.p-cols[data-stacked] {
+  flex-direction: column;
+  gap: calc(10px * var(--s));
+}
+.poster[data-measuring] .p-cols[data-stacked] {
+  flex-direction: row;
+  gap: calc(30px * var(--s));
+}
+.p-boxes-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: calc(10px * var(--s));
+}
+.p-boxes {
+  display: flex;
+  gap: calc(16px * var(--s));
+}
+.p-box {
+  position: relative;
+  flex: 1 1 0px;
+  min-width: 0;
+  height: calc(130px * var(--s));
+  padding: 6px 12px;
+  border: var(--lw) solid var(--line);
+  border-radius: min(var(--r), 16px);
+  background: var(--paper);
+  font-size: var(--t-boxes);
+  line-height: var(--l-boxes);
+}
+.poster[data-stroke='rough'] .p-box {
+  border-color: transparent;
+}
+.p-box > .p-frame {
+  left: calc(-1 * var(--lw));
+  top: calc(-1 * var(--lw));
+}
+.p-box-label {
+  position: relative;
+}
+.p-boxes-note {
+  font-size: var(--t-boxesNote);
+  line-height: var(--l-boxesNote);
+}
+
+/* 引用文献・謝辞 */
+.p-foot {
+  gap: calc(6px * var(--s));
+}
+.p-foot-head {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  color: var(--ink);
+}
+[data-block='refs'] {
+  font-size: var(--t-refs);
+  line-height: var(--l-refs);
+}
+[data-block='refs'] .p-foot-head {
+  font-size: var(--t-refsHead);
+  line-height: var(--l-refsHead);
+}
+.p-refs {
+  column-width: 860px;
+  column-gap: 50px;
+  column-fill: balance;
+}
+.p-ref {
+  break-inside: avoid;
+  padding-left: 1em;
+  text-indent: -1em;
+  margin-bottom: 4px;
+  overflow-wrap: anywhere;
+  line-break: strict;
+}
+.p-ref .p-i {
+  font-style: italic;
+}
+[data-block='shaji'] {
+  font-size: var(--t-shaji);
+  line-height: var(--l-shaji);
+}
+
+/* 協力者の名前・印 */
+.p-who {
+  white-space: nowrap;
+}
+.p-mk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: -0.14em;
+  width: 1.08em;
+  height: 1.08em;
+  margin-top: -0.3em;
+  margin-bottom: -0.3em;
+  flex: none;
+  --mk: var(--ink);
+  --on-mk: var(--paper);
+}
+.p-mk-l {
+  border-radius: 50%;
+  background: var(--mk);
+  color: var(--on-mk);
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: 0.86em;
+  line-height: 1;
+  letter-spacing: 0;
+}
+.p-mk[data-p='A'] {
+  --mk: var(--pA);
+  --on-mk: var(--on-pA);
+}
+.p-mk[data-p='B'] {
+  --mk: var(--pB);
+  --on-mk: var(--on-pB);
+}
+.p-mk[data-p='C'] {
+  --mk: var(--pC);
+  --on-mk: var(--on-pC);
+}
+/* すしの印: 文字の並びに、1 字のようにのる（高さ 1.15em、ベースラインにすわる） */
+.p-mk-s {
+  width: 1.5em;
+  height: 1.05em;
+  vertical-align: -0.16em;
+  margin: -0.3em 0.03em;
+}
+.p-mk-inline {
+  margin-left: 0.06em;
+  margin-right: 0.06em;
+}
+.p-mk-sushi {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.p-sushi-rice {
+  fill: var(--paper);
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.p-sushi-neta {
+  fill: var(--mk);
+  stroke: var(--ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+.p-sushi-detail {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  opacity: 0.8;
+}
+.p-sushi-line {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  opacity: 0.6;
+}
+.p-sushi-nori {
+  fill: var(--ink);
+}
+.p-sushi-grain {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  opacity: 0.35;
+}
+/* 色の無いふんいき: ねたは白抜きにして、線で見分ける */
+.poster[data-mono='1'] .p-sushi-neta {
+  fill: var(--paper);
+}
+.poster[data-mono='1'] .p-sushi-detail {
+  stroke: var(--ink);
+  opacity: 0.7;
+}
+/* 絵文字のすしは、強調の色の線の印に */
+.p-mk-emoji {
+  --mk: var(--accent);
+}
+.p-who-full {
+  white-space: nowrap;
+}
+.p-who-full > .p-mk {
+  margin-right: 0.12em;
+}
+.p-mk-slot {
+  width: 1.3em;
+  height: 1.3em;
+  vertical-align: -0.28em;
+}
+.p-mk-slot > .p-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* ───────────── 題目 ───────────── */
+
+.p-title {
+  position: relative;
+  display: flex;
+  gap: calc(90px * var(--s));
+  color: var(--ink);
+}
+.p-title[data-wide='1'] {
+  flex-direction: row;
+  min-height: var(--title-min, 490px);
+}
+.p-title-main {
+  flex: 1 1 0px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.p-title[data-short='1'] .p-title-main {
+  justify-content: center;
+  gap: calc(30px * var(--s));
+}
+.p-title-side {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+}
+.p-h1 {
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-feature-settings: 'palt' 1;
+  text-spacing-trim: trim-start;
+  color: var(--ink);
+}
+.p-sub {
+  font-size: var(--t-title-sub);
+  line-height: var(--l-title-sub);
+  overflow-wrap: break-word;
+}
+.p-lead {
+  font-size: var(--t-title-lead);
+  line-height: var(--l-title-lead);
+  font-weight: var(--w-bold);
+}
+.p-lead .p-b {
+  font-weight: inherit;
+}
+.p-ident {
+  display: flex;
+  align-items: center;
+  gap: calc(24px * var(--s));
+  font-size: var(--t-title-identity);
+  line-height: var(--l-title-identity);
+}
+.p-ident-lines {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.p-group-mark {
+  flex: none;
+  width: calc(var(--l-title-identity) * 2.2);
+  height: calc(var(--l-title-identity) * 2);
+}
+.p-group-mark > .p-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+/* 狭いとき: 上に題目、下に一句と所属を左右に */
+.p-title[data-wide='0'] {
+  flex-direction: column;
+  gap: calc(44px * var(--s));
+}
+.p-title[data-wide='0'] .p-title-main {
+  gap: calc(24px * var(--s));
+  justify-content: flex-start;
+}
+.p-title[data-wide='0'] .p-title-side {
+  flex-direction: row;
+  align-items: flex-end;
+  gap: calc(80px * var(--s));
+}
+.p-title[data-wide='0'] .p-lead {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.p-title[data-wide='0'] .p-ident {
+  flex: none;
+  max-width: 48%;
+}
+/* 中央ぞろえ */
+.poster[data-title-align='center'] .p-title-main {
+  text-align: center;
+}
+.poster[data-title-align='center'] .p-title[data-wide='1'] .p-title-side {
+  text-align: center;
+}
+.poster[data-title-align='center'] .p-title[data-wide='1'] .p-ident {
+  justify-content: center;
+}
+.poster[data-title-align='center'] .p-title[data-wide='1'] .p-ident-lines {
+  flex: 0 1 auto;
+}
+.poster[data-title-align='center'] .p-title[data-wide='1'] .p-title-side::before {
+  content: '';
+  position: absolute;
+  top: 8%;
+  bottom: 8%;
+  margin-left: calc(-45px * var(--s) - 1px);
+  width: 2px;
+  background: var(--line);
+  opacity: 0.55;
+}
+.poster[data-title-align='center'] .p-title[data-wide='0'] .p-title-side {
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: calc(28px * var(--s));
+}
+.poster[data-title-align='center'] .p-title[data-wide='0'] .p-ident {
+  max-width: none;
+  justify-content: center;
+}
+.poster[data-title-align='center'] .p-title[data-wide='0'] .p-ident-lines {
+  flex: 0 1 auto;
+}
+/* 帯（filled）: 上のふちにあるときは紙のふちまで塗る。題目の枠（490px）の中に収める */
+.poster[data-title-band='filled'] .p-title {
+  background: var(--accent);
+  color: var(--on-accent);
+  padding: calc(32px * var(--s)) calc(44px * var(--s));
+  border-radius: var(--r-panel);
+}
+.poster[data-title-band='filled'] .p-title .p-h1 {
+  color: inherit;
+}
+.poster[data-title-band='filled'] .p-title[data-edge-top='1'] {
+  margin: -100px -110px 0;
+  padding: 100px 110px calc(40px * var(--s));
+  border-radius: 0;
+}
+.poster[data-title-band='filled'] .p-title[data-edge-top='1'][data-wide='1'] {
+  min-height: calc(var(--title-min, 490px) + 100px);
+}
+.poster[data-title-band='filled'] .p-title-side::before {
+  background: currentColor !important;
+}
+/* 枠（boxed）: 上に太い二重線、下に細い線（題字の柱）。高さは題目の枠（490px）と同じ */
+.poster[data-title-band='boxed'] .p-title {
+  border-top: calc(var(--sw) + 7px) double var(--accent);
+  border-bottom: calc(var(--lw) + 1px) solid var(--accent);
+  padding: calc(22px * var(--s)) 0 calc(20px * var(--s));
+}
+
+/* ───────────── 図 ───────────── */
+
+.p-fig-wrap {
+  position: relative;
+  width: 100%;
+}
+.p-fig {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  font-size: var(--tf-base);
+  line-height: var(--lf-base);
+}
+.p-fig-svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  fill: none;
+}
+.p-group-frame {
+  stroke: var(--line);
+}
+.p-rel-line {
+  fill: none;
+  stroke: var(--line);
+  stroke-linejoin: round;
+}
+.p-rel-head {
+  fill: var(--line);
+  stroke: var(--line);
+  stroke-linejoin: round;
+}
+.p-rel[data-strong='1'] .p-rel-line {
+  stroke: var(--accent);
+}
+.p-rel[data-strong='1'] .p-rel-head {
+  fill: var(--accent);
+  stroke: var(--accent);
+}
+.p-caption {
+  margin-top: calc(16px * var(--s));
+  font-size: var(--t-caption);
+  line-height: var(--l-caption);
+  overflow-wrap: break-word;
+}
+
+.p-head {
+  position: absolute;
+  text-align: center;
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: var(--tf-head);
+  line-height: var(--lf-head);
+  font-feature-settings: 'palt' 1;
+}
+.p-head .p-b {
+  font-weight: inherit;
+}
+.p-place {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  font-size: var(--tf-placeSub);
+  line-height: var(--lf-placeSub);
+}
+.p-place-name {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: var(--tf-placeName);
+  line-height: var(--lf-placeName);
+  color: var(--accent);
+  font-feature-settings: 'palt' 1;
+}
+.p-place-who {
+  margin-top: var(--lf-placeSub);
+}
+.p-place-mk {
+  display: flex;
+  gap: 6px;
+  font-size: var(--tf-placeName);
+  line-height: 1;
+  margin: 0 0 8px;
+}
+.p-place-mk > .p-mk {
+  margin: 0;
+}
+.p-place-art {
+  flex: 1 1 auto;
+  min-height: 0;
+  margin-top: 16px;
+  max-height: 200px;
+}
+.p-place-art > .p-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: left top;
+}
+
+.p-card {
+  position: absolute;
+  display: flex;
+  align-items: flex-start;
+  border-style: solid;
+  border-color: var(--line);
+  border-radius: var(--r);
+  background: var(--paper);
+  --cf: 1;
+}
+.p-card[data-emph='strong'] {
+  border-color: var(--accent);
+}
+.p-card[data-emph='dashed'] {
+  border-style: dashed;
+}
+.poster[data-card-fill='soft'] .p-card {
+  background: var(--soft);
+}
+.poster[data-card-fill='none'] .p-card {
+  background: transparent;
+}
+.poster[data-card-shadow='hard'] .p-card {
+  box-shadow: 10px 10px 0 var(--ink);
+}
+.poster[data-card-shadow='hard'] .p-card[data-emph='strong'] {
+  box-shadow: 12px 12px 0 var(--ink);
+}
+.poster[data-card-shadow='soft'] .p-card {
+  box-shadow: 8px 10px 0 var(--shadow-soft);
+}
+/* 手がき風: カードの枠・面・影は SVG で（同じゆれの形で重ねる） */
+.poster[data-stroke='rough'] .p-card {
+  border-color: transparent;
+  background: none !important;
+  box-shadow: none !important;
+  isolation: isolate;
+}
+.poster[data-stroke='rough'] .p-card-frame {
+  z-index: -1;
+}
+.p-card-frame {
+  left: calc(-1 * var(--bw));
+  top: calc(-1 * var(--bw));
+}
+.p-card[data-emph='strong'] > .p-card-frame {
+  stroke: var(--accent);
+}
+.p-card-in {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+}
+.p-tagline {
+  font-size: calc(var(--tf-cardTag) * var(--cf));
+  line-height: calc(var(--lf-cardTag) * var(--cf));
+}
+.p-tag {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+}
+.p-count {
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+.p-count-sep {
+  display: inline-block;
+  width: 0.5em;
+}
+.p-count .p-mk {
+  margin-right: 0.12em;
+}
+.p-count-n {
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--w-bold);
+}
+.p-cname {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: calc(var(--tf-cardName) * var(--cf));
+  line-height: calc(var(--lf-cardName) * var(--cf));
+  font-feature-settings: 'palt' 1;
+}
+.p-cname .p-b {
+  font-weight: inherit;
+}
+.p-pre {
+  font-size: calc(var(--tf-base) * var(--cf));
+  line-height: calc(var(--lf-base) * var(--cf));
+}
+.p-things {
+  font-size: calc(var(--tf-cardThings) * var(--cf));
+  line-height: calc(var(--lf-cardThings) * var(--cf));
+}
+.p-voice {
+  font-family: var(--f-voice);
+  font-weight: var(--w-voice);
+  font-size: calc(var(--tf-cardVoice) * var(--cf));
+  line-height: calc(var(--lf-cardVoice) * var(--cf));
+}
+.p-voice .p-b {
+  font-weight: var(--w-voice-bold);
+}
+.p-voice-in {
+  position: relative;
+}
+.p-attr[data-p='A'] .p-attr-name {
+  color: var(--pA-text);
+}
+.p-attr[data-p='B'] .p-attr-name {
+  color: var(--pB-text);
+}
+.p-attr[data-p='C'] .p-attr-name {
+  color: var(--pC-text);
+}
+
+/* 語り: ふきだし */
+.poster[data-voice='bubble'] .p-voice-in {
+  margin: calc(12px * var(--cf)) -12px 0;
+  padding: calc(3px * var(--cf)) 12px calc(5px * var(--cf));
+  background: var(--mark);
+  border-radius: min(var(--r), 20px);
+}
+.poster[data-voice='bubble'] .p-voice-in::before {
+  content: '';
+  position: absolute;
+  left: 26px;
+  top: -13px;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 7px 14px 13px;
+  border-color: transparent transparent var(--mark) transparent;
+}
+/* うすい面のカードの上では、紙の色のふきだしに細いふちを付けて、面から浮かせる */
+.poster[data-voice='bubble'][data-card-fill='soft'] .p-card .p-voice-in {
+  --bubble-edge: color-mix(in srgb, var(--line) 42%, var(--paper));
+  background: var(--paper);
+  border: 2px solid var(--bubble-edge);
+  padding-top: calc(1px * var(--cf));
+  padding-bottom: calc(3px * var(--cf));
+}
+.poster[data-voice='bubble'][data-card-fill='soft'] .p-card .p-voice-in::before {
+  left: 24px;
+  top: -17px;
+  border-width: 0 9px 17px 15px;
+  border-bottom-color: var(--bubble-edge);
+}
+.poster[data-voice='bubble'][data-card-fill='soft'] .p-card .p-voice-in::after {
+  content: '';
+  position: absolute;
+  left: 26.5px;
+  top: -13px;
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-width: 0 7px 14px 12.5px;
+  border-color: transparent transparent var(--paper) transparent;
+}
+/* 語り: マーカー */
+.poster[data-voice='marker'] .p-voice .p-fi {
+  display: inline-block;
+  padding: 0 0.1em;
+  margin: 0 -0.1em;
+  background-image: linear-gradient(180deg, transparent 50%, var(--mark) 50%, var(--mark) 92%, transparent 92%);
+}
+/* 語り: テープ */
+.poster[data-voice='tape'] .p-voice-in {
+  margin: calc(8px * var(--cf)) -14px 0;
+  padding: calc(2px * var(--cf)) 14px calc(4px * var(--cf));
+}
+.poster[data-voice='tape'] .p-voice-in::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--mark);
+  opacity: 0.9;
+  transform: rotate(-0.6deg);
+  clip-path: polygon(
+    0 0, 100% 0, calc(100% - 7px) 14%, 100% 28%, calc(100% - 6px) 43%, 100% 57%, calc(100% - 7px) 72%, 100% 86%, 100% 100%,
+    0 100%, 7px 86%, 0 72%, 6px 57%, 0 43%, 7px 28%, 0 14%
+  );
+}
+.poster[data-voice='tape'] .p-card-in {
+  isolation: isolate;
+}
+
+.p-rel-label {
+  position: absolute;
+  font-size: var(--tf-relation);
+  line-height: var(--lf-relation);
+}
+.p-rel-label[data-align='center'] {
+  text-align: center;
+}
+.p-rel-l {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+}
+.p-rel-label[data-detail='1'] {
+  font-size: var(--tf-detail);
+  line-height: var(--lf-detail);
+}
+.p-rel-label[data-detail='1'] .p-rel-l {
+  font-size: 1.0714em; /* 素案: ラベル 30px・補足 28px */
+}
+.p-group-note {
+  position: absolute;
+  font-size: var(--tf-detail);
+  line-height: var(--lf-detail);
+}
+.p-legend {
+  position: absolute;
+  font-size: var(--tf-legend);
+  line-height: var(--lf-legend);
+}
+.p-legend-title {
+  font-family: var(--f-heading);
+}
+.p-legend-title .p-b {
+  font-weight: var(--w-heading);
+}
+
+/* ───────────── 手がき風（rough）の仕上げ: まっすぐな線や面を残さない ───────────── */
+/* 見出しの下線: ゆれる線（強調の色の面を、波の形で切り抜く） */
+.poster[data-stroke='rough'][data-heading='underline'] .p-h .p-fi {
+  text-decoration: none;
+  display: inline-block;
+  position: relative;
+}
+.poster[data-stroke='rough'][data-heading='underline'] .p-h .p-fi::after {
+  content: '';
+  position: absolute;
+  left: -0.03em;
+  right: -0.03em;
+  bottom: -0.03em;
+  height: max(5px, 0.11em);
+  background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20240%2012'%20preserveAspectRatio='none'%3E%3Cpath%20d='M0%206.2C22%204.6%2041%207.4%2063%206.1S104%204.2%20128%205.9%20170%207.6%20193%205.8%20226%204.9%20240%206.2'%20fill='none'%20stroke='black'%20stroke-width='5'%20stroke-linecap='round'/%3E%3C/svg%3E") repeat-x left center / 9em 100%;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20240%2012'%20preserveAspectRatio='none'%3E%3Cpath%20d='M0%206.2C22%204.6%2041%207.4%2063%206.1S104%204.2%20128%205.9%20170%207.6%20193%205.8%20226%204.9%20240%206.2'%20fill='none'%20stroke='black'%20stroke-width='5'%20stroke-linecap='round'/%3E%3C/svg%3E") repeat-x left center / 9em 100%;
+}
+/* マーカー（見出し・語り）: 引いた跡の端がゆれる。文字のうしろの面だけを切り抜く */
+.poster[data-stroke='rough'][data-heading='marker'] .p-h .p-fi,
+.poster[data-stroke='rough'][data-voice='marker'] .p-voice .p-fi {
+  background: none;
+  position: relative;
+  isolation: isolate;
+}
+.poster[data-stroke='rough'][data-heading='marker'] .p-h .p-fi::before,
+.poster[data-stroke='rough'][data-voice='marker'] .p-voice .p-fi::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: -0.06em;
+  right: -0.04em;
+  top: 52%;
+  bottom: 8%;
+  background: var(--mark);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20200%2040'%20preserveAspectRatio='none'%3E%3Cpath%20d='M2.5%209.5C40%206.8%2096%208.6%20140%206.4%20166%205.2%20186%206.8%20197.6%208.2c1.8%207.4%201.2%2015.4-.4%2024.6-34%201.8-82%20.4-124%201.6-24%20.6-48%20.4-70.2-.8C1.4%2025.6.6%2017.4%202.5%209.5z'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
+  mask: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20200%2040'%20preserveAspectRatio='none'%3E%3Cpath%20d='M2.5%209.5C40%206.8%2096%208.6%20140%206.4%20166%205.2%20186%206.8%20197.6%208.2c1.8%207.4%201.2%2015.4-.4%2024.6-34%201.8-82%20.4-124%201.6-24%20.6-48%20.4-70.2-.8C1.4%2025.6.6%2017.4%202.5%209.5z'/%3E%3C/svg%3E") no-repeat center / 100% 100%;
+}
+.poster[data-stroke='rough'][data-voice='marker'] .p-voice .p-fi::before {
+  top: 48%;
+  bottom: 6%;
+}
+/* ふきだし・テープ以外の角も、手でなぞったように少しずらす */
+.poster[data-stroke='rough'][data-voice='bubble'] .p-voice-in {
+  border-radius: 20px 26px 18px 24px / 24px 18px 26px 20px;
+}
+
+/* 方眼の紙: 方眼は余白とすき間に見せ、文字のうしろでは引っこめる（紙の色をうすく敷く） */
+.poster[data-bg='grid']:is([data-panel='open'], [data-panel='line']) :is(.p-block, .p-title) {
+  background-color: color-mix(in srgb, var(--paper) 84%, transparent);
+  box-shadow: 0 0 0 16px color-mix(in srgb, var(--paper) 84%, transparent);
+}
+.poster[data-bg='grid']:is([data-panel='open'], [data-panel='line']) .p-fig-wrap {
+  background-color: transparent;
+}

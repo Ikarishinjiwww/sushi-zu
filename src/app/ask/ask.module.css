@@ -1,0 +1,499 @@
+/* ことばでたのむ — 欄と、出てきた案。キットの AskBox / LikeButton / MiniSheet を組み合わせる */
+
+.ask {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.askCompact {
+  gap: 0;
+}
+.lead {
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.offLine {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 8px 12px 8px 10px;
+  border-radius: 14px;
+  background: var(--ui-shari-2);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+}
+.offIcon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ui-ink-3);
+}
+.offHead {
+  display: block;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  line-height: 1.4;
+}
+.offText {
+  display: block;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+  line-height: 1.45;
+}
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+/* 1 段だけ（入りきらないものは、次の段に回って見えなくなる） */
+.examplesRow {
+  box-sizing: border-box;
+  max-height: 44px;
+  overflow: hidden;
+  padding: 2px;
+  margin: -2px;
+}
+
+/* ───── 一覧 ───── */
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.line {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 10px 4px 6px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ui-shari-2);
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--ui-d-fast) var(--ui-ease);
+}
+.line:hover {
+  background: var(--ui-hinoki-100);
+}
+.line:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.lineDot {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--ui-hinoki-200);
+}
+.lineText {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  color: var(--ui-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lineState {
+  flex: none;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+}
+
+.block {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  animation: blockIn var(--ui-d-slow) var(--ui-spring) both;
+}
+@keyframes blockIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.headText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.35;
+}
+.headWho {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+  font-weight: 700;
+}
+.headWords {
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink);
+  overflow-wrap: anywhere;
+}
+.headAbout {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--ui-ai-50);
+  box-shadow: inset 0 0 0 1px var(--ui-ai-200);
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  color: var(--ui-ai-700);
+  vertical-align: 1px;
+}
+.fold {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  margin: -2px -6px 0 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ui-ink-3);
+  cursor: pointer;
+  transform: rotate(180deg);
+}
+.fold:hover {
+  background: var(--ui-shari-2);
+  color: var(--ui-ink);
+}
+.fold:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+
+.state {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--ui-ai-50);
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ai-700);
+}
+.stateQuiet {
+  background: var(--ui-shari-2);
+  color: var(--ui-ink-2);
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.say {
+  margin: 0;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  line-height: 1.5;
+}
+.refused .say {
+  color: var(--ui-ink);
+}
+.refused {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* ───── カード ───── */
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cardsGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.opt {
+  box-sizing: border-box;
+  position: relative;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ui-line), var(--ui-shadow-1);
+  animation: optIn var(--ui-d-spring) var(--ui-spring) both;
+  transition: box-shadow var(--ui-d) var(--ui-ease);
+}
+.opt:nth-child(2) {
+  animation-delay: 70ms;
+}
+.opt:nth-child(3) {
+  animation-delay: 140ms;
+}
+@keyframes optIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+.opt:hover {
+  box-shadow: 0 0 0 1px var(--ui-line-2), var(--ui-shadow-2);
+}
+.optOn,
+.optOn:hover {
+  box-shadow: 0 0 0 2.5px var(--ui-ai-700), var(--ui-shadow-2);
+}
+.optAbout {
+  outline: 2px dashed var(--ui-ai-600);
+  outline-offset: 3px;
+}
+.optHit {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 6px 6px 6px;
+  padding-right: 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font: inherit;
+  color: var(--ui-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform var(--ui-d) var(--ui-spring);
+}
+.optHit:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.optHit:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.optHit:disabled {
+  cursor: default;
+}
+.optMedia {
+  position: relative;
+  flex: none;
+  width: 104px;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.optBusy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 253, 249, 0.6);
+  color: var(--ui-ai-700);
+}
+.optText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding-bottom: 20px;
+}
+.optLabel {
+  font-weight: 700;
+  font-size: var(--ui-fs-15);
+  line-height: 1.35;
+}
+.optHint {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  line-height: 1.45;
+}
+.optFoot {
+  position: absolute;
+  right: 4px;
+  bottom: 2px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.grip {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--ui-ink-3);
+  cursor: grab;
+  opacity: 0.55;
+}
+.opt:hover .grip {
+  opacity: 1;
+}
+
+.thumbImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.sketch {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* 絵の案 */
+.pic {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ui-line), var(--ui-shadow-1);
+  animation: optIn var(--ui-d-spring) var(--ui-spring) both;
+}
+.picHit {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 5px 5px 8px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  font: inherit;
+  color: var(--ui-ink);
+  cursor: pointer;
+}
+.picHit:disabled {
+  cursor: grab;
+}
+.picHit:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.picArt {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+  overflow: hidden;
+}
+.picArt img {
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+}
+.picLabel {
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.picLike {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+}
+
+/* 読みとりの案 */
+.choice {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 10px 8px 14px;
+  border: 0;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ui-line), var(--ui-shadow-1);
+  font: inherit;
+  color: var(--ui-ai-700);
+  text-align: left;
+  cursor: pointer;
+  animation: optIn var(--ui-d-spring) var(--ui-spring) both;
+  transition: box-shadow var(--ui-d) var(--ui-ease);
+}
+.choice:hover:not(:disabled) {
+  box-shadow: 0 0 0 1.5px var(--ui-ai-300), var(--ui-shadow-2);
+}
+.choice:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.choice:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.choiceText {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.choiceLabel {
+  font-weight: 700;
+  font-size: var(--ui-fs-15);
+  color: var(--ui-ink);
+}
+.choiceHint {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .block,
+  .opt,
+  .pic,
+  .choice {
+    animation: none;
+  }
+}
+
+/* 高さ 640px 以下の画面: たのめないときの 1 行を低く（見出しと理由を 1 つの文の流れに） */
+@media (max-height: 640px) {
+  .offLine {
+    align-items: center;
+    padding: 6px 10px 6px 8px;
+  }
+  .offIcon {
+    width: 24px;
+    height: 24px;
+  }
+  .offHead {
+    display: inline;
+    margin-right: 0.5em;
+  }
+  .offText {
+    display: inline;
+  }
+}

@@ -1,0 +1,430 @@
+/* ── Popover ── */
+.popWrap {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  will-change: transform;
+}
+.popWrapGlide {
+  transition: transform var(--ui-d-slow) var(--ui-spring);
+}
+.pop {
+  box-sizing: border-box;
+  position: relative;
+  border-radius: 20px;
+  background: var(--ui-shari);
+  color: var(--ui-ink);
+  box-shadow: 0 0 0 1px rgba(42, 36, 32, 0.1), var(--ui-shadow-3);
+  transform-origin: var(--origin, 0 50%);
+  animation: popIn var(--ui-d-slow) var(--ui-spring) both;
+  outline: none;
+}
+.popExit {
+  animation: popOut var(--ui-d) var(--ui-ease-in) both;
+}
+@keyframes popIn {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+@keyframes popOut {
+  to {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+}
+.popHidden {
+  visibility: hidden;
+}
+.arrow {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  background: var(--ui-shari);
+  transform: rotate(45deg);
+  border-radius: 3px;
+  pointer-events: none;
+}
+.arrow[data-side='right'] {
+  left: -7px;
+  margin-top: -8px;
+  box-shadow: -1px 1px 0 rgba(42, 36, 32, 0.1);
+}
+.arrow[data-side='left'] {
+  right: -7px;
+  margin-top: -8px;
+  box-shadow: 1px -1px 0 rgba(42, 36, 32, 0.1);
+}
+.arrow[data-side='bottom'] {
+  top: -7px;
+  margin-left: -8px;
+  box-shadow: -1px -1px 0 rgba(42, 36, 32, 0.1);
+}
+.arrow[data-side='top'] {
+  bottom: -7px;
+  margin-left: -8px;
+  box-shadow: 1px 1px 0 rgba(42, 36, 32, 0.1);
+}
+.popBody {
+  position: relative;
+  border-radius: inherit;
+  overflow: hidden;
+}
+
+/* ── Tooltip ── */
+.tipHost {
+  display: inline-flex;
+}
+.tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 40;
+  box-sizing: border-box;
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ui-ai-900);
+  color: #fff;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  line-height: 1.45;
+  pointer-events: none;
+  box-shadow: 0 6px 16px -6px rgba(22, 31, 53, 0.5);
+  animation: tipIn var(--ui-d) var(--ui-ease) both;
+}
+@keyframes tipIn {
+  from {
+    opacity: 0;
+    translate: 0 3px;
+  }
+}
+
+/* ── Dialog / Sheet ── */
+.scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--ui-scrim);
+  animation: fadeIn var(--ui-d-slow) var(--ui-ease) both;
+}
+.scrimExit {
+  animation: fadeOut var(--ui-d) var(--ui-ease) both;
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes fadeOut {
+  to {
+    opacity: 0;
+  }
+}
+.dialogPlace {
+  position: fixed;
+  inset: 0;
+  z-index: 51;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  pointer-events: none;
+}
+.dialog {
+  box-sizing: border-box;
+  pointer-events: auto;
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  border-radius: 24px;
+  background: var(--ui-shari);
+  box-shadow: 0 0 0 1px rgba(42, 36, 32, 0.08), var(--ui-shadow-3);
+  padding: 24px 24px 20px;
+  outline: none;
+  animation: dialogIn var(--ui-d-spring) var(--ui-spring) both;
+}
+.dialogExit {
+  animation: dialogOut var(--ui-d) var(--ui-ease-in) both;
+}
+@keyframes dialogIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+@keyframes dialogOut {
+  to {
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+  }
+}
+.dialogTitle {
+  margin: 0 0 6px;
+  font-family: var(--ui-font-display);
+  font-feature-settings: 'palt';
+  font-size: var(--ui-fs-22);
+  font-weight: 700;
+  line-height: 1.35;
+  color: var(--ui-ink);
+}
+.dialogText {
+  margin: 0;
+  color: var(--ui-ink-2);
+  font-size: var(--ui-fs-15);
+}
+.dialogBody {
+  margin-top: 14px;
+}
+.dialogActions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 22px;
+}
+
+.sheet {
+  box-sizing: border-box;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 51;
+  display: flex;
+  flex-direction: column;
+  width: min(400px, 100vw);
+  background: var(--ui-shari);
+  box-shadow: -1px 0 0 var(--ui-line), -30px 0 60px -30px rgba(22, 31, 53, 0.45);
+  outline: none;
+  animation: sheetIn var(--ui-d-spring) var(--ui-spring) both;
+}
+.sheetExit {
+  animation: sheetOut var(--ui-d) var(--ui-ease-in) both;
+}
+@keyframes sheetIn {
+  from {
+    transform: translateX(104%);
+  }
+}
+@keyframes sheetOut {
+  to {
+    transform: translateX(104%);
+  }
+}
+.sheetHead {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 64px;
+  padding: 10px 12px 10px 20px;
+  background: var(--ui-ai-900);
+  color: #fff;
+}
+.sheetTitle {
+  flex: 1;
+  margin: 0;
+  font-family: var(--ui-font-display);
+  font-feature-settings: 'palt';
+  font-size: var(--ui-fs-18);
+  font-weight: 700;
+}
+.sheetBody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 16px 20px 24px;
+}
+.sheetFoot {
+  padding: 12px 20px 16px;
+  border-top: 1px solid var(--ui-line);
+  background: var(--ui-shari);
+}
+
+/* ── Toast ── */
+.toasts {
+  position: absolute;
+  left: 50%;
+  bottom: 80px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column-reverse;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.toastsTop {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  /* 新しいものが上（DOM の順は古い → 新しいのまま） */
+  flex-direction: column-reverse;
+  max-width: 100%;
+}
+.toastsFixed {
+  position: fixed;
+  bottom: 24px;
+  z-index: 60;
+}
+.toast {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  max-width: 100%;
+  padding: 6px 6px 6px 8px;
+  border-radius: 16px;
+  background: var(--ui-ai-900);
+  color: #fff;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  box-shadow: 0 14px 30px -12px rgba(22, 31, 53, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+  pointer-events: auto;
+  animation: toastIn var(--ui-d-spring) var(--ui-spring) both;
+}
+.toastNoWho {
+  padding-left: 16px;
+}
+.toastExit {
+  animation: toastOut var(--ui-d) var(--ui-ease-in) both;
+}
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.94);
+  }
+}
+@keyframes toastOut {
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+.toastText {
+  min-width: 0;
+  line-height: 1.45;
+  padding-right: 6px;
+}
+/* 中身（すし・文・一手）。席の中で入れかわるときは、ここだけがやわらかく切りかわる */
+.toastBody {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.toastSwap {
+  animation: toastSwap var(--ui-d) var(--ui-ease) both;
+}
+@keyframes toastSwap {
+  from {
+    opacity: 0;
+  }
+}
+/* 舞台の左下（道具の列）: 2 つの席を縦に。気をつける知らせが上、ふつうの知らせが下 */
+.toastsDock {
+  position: static;
+  left: auto;
+  bottom: auto;
+  transform: none;
+  flex-direction: column;
+  align-items: flex-start;
+  width: auto;
+  max-width: 100%;
+  gap: 8px;
+}
+.toastDock {
+  min-height: 48px;
+  max-width: 100%;
+  padding: 4px 4px 4px 8px;
+  box-shadow: 0 10px 24px -10px rgba(22, 31, 53, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.06) inset;
+}
+.toastDock.toastNoWho {
+  padding-left: 14px;
+}
+.toastDock .toastText {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+}
+.toastDock .toastClose {
+  width: 36px;
+  height: 36px;
+}
+/* 気をつける知らせ: 左に たまご色の小さな印 */
+.toastWarn {
+  background: var(--ui-ai-900);
+}
+.toastWarn .toastBody::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-tamago);
+  box-shadow: 0 0 0 3px rgba(242, 193, 78, 0.22);
+}
+.toastWarn.toastNoWho {
+  padding-left: 12px;
+}
+.toastWho {
+  display: inline-flex;
+}
+.toastAction {
+  box-sizing: border-box;
+  flex: none;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 11px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ui-tamago);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background-color var(--ui-d-fast) var(--ui-ease);
+}
+.toastAction:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+.toastAction:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ui-ai-900), 0 0 0 4.5px #8fb4ff;
+}
+.toastClose {
+  box-sizing: border-box;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--ui-on-dark-2);
+  cursor: pointer;
+}
+.toastClose:hover {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.1);
+}
+.toastClose:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ui-ai-900), 0 0 0 4.5px #8fb4ff;
+}
+.toastOk {
+  background: #24452c;
+}

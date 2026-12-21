@@ -1,0 +1,294 @@
+/**
+ * 部屋の状態と操作（RoomStore）。画面（src/app, src/editor）と「ことばでたのむ」（src/ai）は、この口だけを使う。
+ * 実装は src/store（SyncAdapter の上に作る）。
+ *
+ * 約束:
+ * - 状態は @preact/signals の signal。読むだけ（書くのは下の操作だけ）。
+ * - design はいつも正しい形（normalizeDesign を通したもの）。読み手は null や欠けを気にしなくてよい。
+ * - 操作はまず手元の状態を変え（すぐ画面に出る）、それから同期する。失敗しても例外を投げず、status で分かるようにする。
+ * - canEdit が false のとき、デザインを変える操作は何もしない。
+ * - transient: true はドラッグの途中。80ms に 1 回までにまとめて送り、履歴に残さない。
+ *   手を離したら transient なしでもう一度呼ぶ（必ず最後の値が残る）。
+ * - デザインを変える操作は、変える前と変えたあとを history に残す。undo() でもどせる。
+ *   残すもの: applyTheme / applyLook / applyFit / applyPreset / restoreSnapshot / importDesign / importProject / setTitleVariant、
+ *   それに、transient でない setLayout / patchTheme / setTypeScale / setFigureMaxScale / setFlag。
+ *   同じ人が同じ種類の操作を 10 秒以内に続けたときは、履歴を増やさない（最初の「変える前」を残し、「変えたあと」を最後の値にする）。
+ *   絵（ステッカー・場所）の操作は履歴に残さない。
+ * - undo() は、3 方向でくらべてもどす（HistoryEntry.after の説明を見る）: その操作が変えた欄のうち、いまもその操作のあとの値のままの欄だけをもどす。
+ *   その操作のあとで、ほかの人が置いた絵・動かした絵は、もどしても消えない。書くのは、もどす欄（絵は 1 枚ずつ）だけで、design を丸ごと書かない。
+ * - 大きくもどす前には、いまの形を自動でのこす（auto の Snapshot）: restoreSnapshot / importDesign / importProject の前、
+ *   それに undo() が kind 'restore' の記録をもどす前。同じ形がいちばん新しくのこっていれば増やさない。
+ * - つながっていない（status が 'online' でない）あいだは、undo() は何もしない（古い見え方のまま、ほかの人の新しい変更を上書きしないため）。
+ */
+import type { ReadonlySignal } from '@preact/signals';
+import type { AiOptions, AiRequest, AiTarget } from './ai.ts';
+import type { AssetData, AssetKind, AssetMeta, CutoutResult } from './assets.ts';
+import type { ContentPack, TitleVariantId } from './content.ts';
+import type { DesignState, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from './design.ts';
+import type {
+  ArtStyle,
+  Cursor,
+  HistoryEntry,
+  Lock,
+  Member,
+  MissionId,
+  RoomMeta,
+  SealedPack,
+  Snapshot,
+  SushiAvatar,
+  VoteTopic,
+  VoteValue,
+} from './room.ts';
+import type { FirebaseConfig, SyncAdapter, SyncStatus } from './sync.ts';
+
+export type DeepPartial<T> = { [K in keyof T]?: T[K] extends object ? DeepPartial<T[K]> : T[K] };
+
+export interface Profile {
+  name: string;
+  avatar: SushiAvatar;
+  device: 'pc' | 'phone';
+}
+
+export type StickerInput = Pick<Sticker, 'assetId' | 'anchor' | 'x' | 'y' | 'w'> & Partial<Pick<Sticker, 'rot' | 'layer'>>;
+export type StickerPatch = Partial<Pick<Sticker, 'anchor' | 'x' | 'y' | 'w' | 'rot' | 'layer'>>;
+
+export interface RoomStore {
+  readonly roomId: string;
+  readonly uid: string;
+
+  // ───── 状態 ─────
+  /** 接続 */
+  readonly status: ReadonlySignal<SyncStatus>;
+  /** loading = 読みこみ中、ready = 使える、missing = その部屋は無い */
+  readonly phase: ReadonlySignal<'loading' | 'ready' | 'missing'>;
+  readonly meta: ReadonlySignal<RoomMeta | null>;
+  readonly isHost: ReadonlySignal<boolean>;
+  /** 入室するまでは null */
+  readonly me: ReadonlySignal<Member | null>;
+  /** 入った順 */
+  readonly members: ReadonlySignal<Member[]>;
+  /** 自分以外のカーソル（10 秒より古いものは入れない） */
+  readonly cursors: ReadonlySignal<Record<string, Cursor>>;
+  /** 生きているロック（期限切れは入れない） */
+  readonly locks: ReadonlySignal<Record<string, Lock>>;
+  readonly design: ReadonlySignal<DesignState>;
+  readonly votes: ReadonlySignal<Record<VoteTopic, Record<string, VoteValue>>>;
+  /** targetId → いいねした人の uid */
+  readonly likes: ReadonlySignal<Record<string, string[]>>;
+  /** 新しい順 */
+  readonly assets: ReadonlySignal<AssetMeta[]>;
+  /** 新しい順（直近 30 件） */
+  readonly requests: ReadonlySignal<AiRequest[]>;
+  readonly options: ReadonlySignal<Record<string, AiOptions>>;
+  readonly artStyle: ReadonlySignal<ArtStyle | null>;
+  /** 新しい順 */
+  readonly snapshots: ReadonlySignal<Snapshot[]>;
+  /** 新しい順 */
+  readonly history: ReadonlySignal<HistoryEntry[]>;
+  readonly sealed: ReadonlySignal<SealedPack | null>;
+  /** デザインを変えてよいか（部屋に鍵がかかっていて、ホストでなければ false。入室前も false） */
+  readonly canEdit: ReadonlySignal<boolean>;
+  /** ホストが「ことばのたのみごと」を受けつけているか */
+  readonly helperAlive: ReadonlySignal<boolean>;
+  /** 書きこみに失敗したときの短い説明（無ければ null）。画面の片すみに出すためのもの */
+  readonly lastError: ReadonlySignal<string | null>;
+  /** いま undo() できるか: つながっていて、変えてよくて、履歴が 1 件以上ある */
+  readonly canUndo: ReadonlySignal<boolean>;
+  /**
+   * サーバーにまだ届いていない書きこみの数（0 なら、ぜんぶ届いた）。
+   * 回線が切れているあいだは 0 にならない。スマホの「おくっています → とどいた」と、閉じる前の注意に使う。
+   */
+  readonly pending: ReadonlySignal<number>;
+  /** サーバーの時刻（ms） */
+  now(): number;
+
+  // ───── 入退室 ─────
+  join(profile: Profile): Promise<void>;
+  updateProfile(patch: Partial<Profile>): void;
+  /** 部屋から抜ける（在室・カーソル・ロックを消す） */
+  leave(): void;
+  /** 購読をすべて止める（画面を閉じるとき） */
+  destroy(): void;
+
+  /**
+   * 進行役を引きつぐ（進行役用のリンクで開いた人が呼ぶ）。合いことばが合えば、自分が進行役になって true。
+   * 手順は rules/PROTOCOL.md の 3 章のとおり。合わない・合いことばの無い部屋・つながっていない → 何も変えずに false。
+   * 合わないのは「失敗」ではないので、status・lastError は動かさない。
+   * 答えが出るまでのあいだ、isHost を true にしない（合わなかったときに、進行役だけの処理が一瞬でも動かないように）。
+   */
+  claimHost(hostKey: string): Promise<boolean>;
+
+  // ───── 進行（ホストだけ。ホストでなければ何もしない） ─────
+  /** ミッションを変える。minutes を省くと MISSIONS の標準の長さ。0 なら時間を計らない。前のミッションの終わりに自動保存する */
+  setMission(id: MissionId, minutes?: number): Promise<void>;
+  /** 残り時間をのばす・ちぢめる */
+  addMinutes(n: number): void;
+  setLocked(locked: boolean): void;
+
+  // ───── 投票・いいね ─────
+  /** null で取り消す */
+  vote(topic: VoteTopic, value: VoteValue | null): void;
+  /** ホストだけ */
+  clearVotes(topic: VoteTopic): void;
+  toggleLike(targetId: string): void;
+
+  // ───── デザイン ─────
+  setTitleVariant(id: TitleVariantId): void;
+  /** たて・よこ、ならべ方、（あれば）文字と図の大きさをまとめて変える */
+  applyPreset(preset: LayoutPreset): void;
+  setLayout(layout: LayoutNode, opts?: { transient?: boolean }): void;
+  setTypeScale(scale: number): void;
+  setFigureMaxScale(scale: number): void;
+  setFlag<K extends keyof DesignState['flags']>(key: K, value: DesignState['flags'][K]): void;
+  /** テーマを丸ごと変える。label は履歴に出す名前（省くと theme.name） */
+  applyTheme(theme: ThemeTokens, label?: string): void;
+  /** 見た目の案を当てる: テーマと、（あれば）文字・図の大きさを、ひとまとめに変える。履歴は 1 件 */
+  applyLook(look: { theme: ThemeTokens; typeScale?: number; figureMaxScale?: number }, label?: string): void;
+  /**
+   * 紙におさめる: 文字の大きさ・すき間（theme.density）・図の大きさを、ひとまとめに変える。履歴は 1 件で、説明は「紙におさめた」（kind は 'size'）。
+   * 省いた欄は変えない。値は normalizeDesign / sanitizeTheme の範囲に収める。すき間を変えても、ふんいきの id は変えない（'custom' にしない。見た目の案ではなく、おさめるための目もりだから）。
+   */
+  applyFit(fit: { typeScale?: number; density?: number; figureMaxScale?: number }): void;
+  /** テーマの一部だけ変える（つまみ）。sanitizeTheme を通し、id を 'custom' にする */
+  patchTheme(patch: DeepPartial<ThemeTokens>, opts?: { transient?: boolean }): void;
+  setSlot(slot: SlotId, assetId: string | null): void;
+  /** 置いたステッカーの id を返す。上限をこえたら null */
+  addSticker(input: StickerInput): string | null;
+  updateSticker(id: string, patch: StickerPatch, opts?: { transient?: boolean }): void;
+  removeSticker(id: string): void;
+  /** いちばん手前に出す */
+  raiseSticker(id: string): void;
+
+  // ───── ロック・カーソル ─────
+  /**
+   * 取れたら true（このタブがすでに持っていても true）。ほかの人が持っていたら false。
+   * 同じ人の別のタブ（uid が同じ）が持っているときも false（2 つのタブで同じ絵を同時につかまない）。
+   */
+  lock(id: string): boolean;
+  unlock(id: string): void;
+  /** ほかの人（か、同じ人の別のタブ）が持っていればその uid。空いているか、このタブのものなら null */
+  lockOwner(id: string): string | null;
+  /** ポスター座標。中で間引く（1 秒に 12 回まで） */
+  moveCursor(x: number, y: number): void;
+  hideCursor(): void;
+
+  // ───── 素材 ─────
+  /** 素材だなに入れる。入れた素材の id を返す。上限をこえたら例外（message は日本語） */
+  addAsset(info: { kind: AssetKind; label: string; mock: boolean; reqId?: string; lineArt?: boolean }, images: CutoutResult): Promise<string>;
+  renameAsset(id: string, label: string): void;
+  /** 素材を消す。それを使っている場所（slots）とステッカーも外す */
+  removeAsset(id: string): void;
+  /** 画面用の画像（data URL）。読めるまでは小さい見本を返す。知らない id なら null。同じ id には同じ signal を返す */
+  assetSrc(id: string): ReadonlySignal<string | null>;
+  /** 印刷用の画像（data URL）。無ければ画面用を返す */
+  loadOrig(id: string): Promise<string | null>;
+
+  // ───── ことばでたのむ ─────
+  /** たのみごとを出す。id を返す。text が空なら「おまかせ」 */
+  request(text: string, target: AiTarget, opts?: Pick<AiRequest, 'follow' | 'about'>): string;
+  /** 絵のふんいきを決める・外す（だれでも。最初に絵を使った人の画面が呼ぶ） */
+  setArtStyle(style: { label: string; promptEn: string; anchorAssetId?: string } | null): void;
+  // ここから下はホストの処理役（src/ai）だけが使う
+  updateRequest(id: string, patch: Partial<Pick<AiRequest, 'status' | 'note' | 'error'>>): void;
+  publishOptions(options: AiOptions): void;
+  /** 受けつけ中の印を書く（alive = false で消す）。10 秒ごとに呼ぶ */
+  beatHelper(alive: boolean): void;
+
+  // ───── 保存・もどす ─────
+  saveSnapshot(name: string, auto?: boolean): string;
+  /** のこした形にもどす。その前に、いまの形を自動でのこす（「もどす前の形」） */
+  restoreSnapshot(id: string): void;
+  removeSnapshot(id: string): void;
+  /**
+   * いちばん新しい履歴をもどし、その履歴を消す（3 方向でくらべる。上の約束を見る）。
+   * もどすものが無い・変えてはいけない・つながっていない → 何もしないで false（canUndo と同じ条件）。
+   */
+  undo(): boolean;
+  /**
+   * 書き出したファイルから読みこむ（normalizeDesign を通す）。使っている素材が部屋に無ければ、その場所とステッカーは外す。
+   * その前に、いまの形を自動でのこす（「読みこむ前の形」）
+   */
+  importDesign(design: unknown): void;
+  /** いまのデザインを書き出す用の形にする（絵は入らない。絵ごとのこすのは exportProject） */
+  exportDesign(): { v: 1; app: 'sushi-studio'; at: number; design: DesignState };
+  /**
+   * 作品をまるごと書き出す用の形にする: いまのデザイン、絵のふんいき、部屋にある素材ぜんぶ（一覧・画面用・印刷用）。
+   * 印刷用の画像まで読むので時間がかかる。onProgress は素材 1 つごと。読めなかった大きさは null で入る。
+   * 内容包（文字）は入らない。
+   */
+  exportProject(onProgress?: (done: number, total: number) => void): Promise<ProjectFile>;
+  /**
+   * まるごとのファイルから読みこむ。部屋に無い素材を、同じ id で入れ直し（addAsset と同じ検査を通す）、
+   * 届いたのを待ってから、デザインを importDesign と同じように当てる。
+   * デザインだけの古いファイル（exportDesign の形）も受けつける（assets は 0）。
+   * assets = 入れ直した素材の数、skipped = 検査を通らなかった・上限をこえた素材の数。
+   * 変えてはいけない・つながっていない・形がおかしい・絵を入れきれなかった → ok: false と理由（日本語）。例外は出さない。
+   */
+  importProject(
+    file: unknown,
+    onProgress?: (done: number, total: number) => void,
+  ): Promise<{ ok: true; assets: number; skipped: number } | { ok: false; reason: string }>;
+
+  // ───── 内容包を配る（暗号化したものだけ。ホストだけ） ─────
+  setSealed(pack: SealedPack | null): void;
+}
+
+/** 作品をまるごと書き出したファイルの形（デザイン + 絵。文字は入らない） */
+export interface ProjectFile {
+  v: 1;
+  app: 'sushi-studio';
+  kind: 'project';
+  at: number;
+  design: DesignState;
+  artStyle: ArtStyle | null;
+  /** 部屋にあった素材ぜんぶ（ポスターに置いていないものも）。読めなかった大きさは null */
+  assets: { meta: AssetMeta; screen: AssetData | null; orig: AssetData | null }[];
+}
+
+export interface OpenRoomOptions {
+  adapter: SyncAdapter;
+  roomId: string;
+  uid: string;
+  /** 部屋を作る人だけ渡す。部屋がまだ無ければ、これで作ってホストになる。hostKey があれば、合いことばとして 1 回だけ書く */
+  create?: { design: DesignState; hostKey?: string };
+}
+
+/** src/store が実装して export する関数の形 */
+export type OpenRoom = (opts: OpenRoomOptions) => RoomStore;
+
+// ───── 招待リンク ─────
+
+/**
+ * リンクの # より後ろ（サーバーには送られない）:
+ *   r=<roomId>            部屋
+ *   f=<base64url>         Firebase の設定（JSON の [apiKey, databaseURL, projectId] を base64url にしたもの）。無ければ単機モード
+ *   k=<base64url 32byte>  内容包を配るときの鍵（配らなければ無い）
+ *   m=cam                 スマホで絵を撮る画面から始める（任意）
+ *   h=<英数字 32 文字>     進行役の合いことば（進行役用のリンクにだけ入る。組員に配るリンクには入れない）
+ */
+export interface RoomLink {
+  roomId: string;
+  firebase: FirebaseConfig | null;
+  key: string | null;
+  mode: 'cam' | null;
+  /** 進行役の合いことば。無ければ省く */
+  host?: string | null;
+}
+
+// ───── 内容包の置き場（その端末の中だけ） ─────
+
+export type PackSource = 'dummy' | 'file' | 'shared';
+
+export interface PackStore {
+  /** いま使っている内容包（最初はダミー） */
+  readonly pack: ReadonlySignal<ContentPack>;
+  readonly source: ReadonlySignal<PackSource>;
+  /** ダミーを読みこむ（./packs/dummy.json）。この端末に保存した本物があれば、それを使う */
+  init(): Promise<void>;
+  /** ファイルから読みこんで、この端末に保存する。形がおかしければ ok: false と理由（日本語） */
+  loadFile(file: Blob): Promise<{ ok: true } | { ok: false; reason: string }>;
+  /** 配られた内容包を使う（保存はしない） */
+  useShared(pack: ContentPack): void;
+  /** この端末に保存した本物を消して、ダミーにもどす */
+  forget(): Promise<void>;
+}

@@ -1,0 +1,452 @@
+/**
+ * 1 つのたのみごとを、カード（AiOptions）にするまで。
+ *
+ *   よみとる（読みとり役）→ 見た目の案なら: 色の手直し → 安全弁 → 大きさ → 紙におさまるか → 見直し
+ *                          → 絵なら: 描き役に描かせる → 切り抜きの道具で 3 つの大きさ → 素材だな
+ *                          → 読みとりの案・ことわりなら: そのままカード
+ *
+ * 内容包には触れない（このファイルからは読めない）。外へ出す絵は、部屋の絵と、ダミーで描いたポスターだけ。
+ */
+import type { AiCard, AiOptions, AiRequest } from '../contracts/ai.ts';
+import type { CutoutApi } from '../contracts/assets.ts';
+import type { DesignState, ThemeTokens } from '../contracts/design.ts';
+import { FIGURE_SCALE, TYPE_SCALE, clampNum, sanitizeTheme } from '../contracts/design.ts';
+import type { PosterAssets, PosterMetrics, PosterProbe } from '../contracts/poster.ts';
+import { PART_TOKENS } from '../contracts/poster.ts';
+import type { RoomStore } from '../contracts/store.ts';
+import { AiFailure, codeOf } from './errors.ts';
+import type { FailureCode } from './errors.ts';
+import type { CallTuning } from './http.ts';
+import { cut, checkPlan } from './plan.ts';
+import type { CheckedPlan } from './plan.ts';
+import { base64ToBytes, blobToBase64 } from './png.ts';
+import type { ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
+import { IMAGE_LABELS, TEXT_LIMITS } from './prompts.ts';
+import { repairColors } from './repair.ts';
+import type { ImageBlock, LabelledImage, ReaderMessage } from './services.ts';
+import { callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBlock, readerBody, reviewMessages } from './services.ts';
+
+export const NOTE = {
+  reading: 'よみとっている',
+  thinking: '3つ考えている',
+  checking: 'たしかめている',
+  drawing: (done: number, all: number) => `かいている ${done}/${all}`,
+} as const;
+
+export const SAY_DEFAULT = { themes: '3つの案', art: 'かいてみた', choices: 'どれのこと？', refuse: '文字はここでは変えられない' } as const;
+
+/** 一部の絵だけかけたとき */
+export const sayPartial = (n: number) => `いまは${n}つだけかけた`;
+
+export interface WorkContext {
+  store: RoomStore;
+  cutout: CutoutApi;
+  probe: PosterProbe | null;
+  themes: ThemeTokens[];
+  readerFetch: typeof fetch;
+  painterFetch: typeof fetch;
+  anthropicKey: string;
+  openaiKey: string;
+  reader: CallTuning;
+  painter: CallTuning;
+  /** 描き役を同時に呼ぶ数の上限（部屋全体で共有） */
+  painterSlot: <T>(fn: () => Promise<T>, signal: AbortSignal) => Promise<T>;
+  /** 進んでいることを書く */
+  note: (text: string) => void;
+  signal: AbortSignal;
+  /** ポスターを描いて測る 1 回の上限（ms） */
+  probeTimeoutMs: number;
+  /** 絵を素材だなに入れた（カードにする前）。止まったあとに届いたものは、呼ぶ側が片づける */
+  onSaved: (card: Extract<AiCard, { kind: 'image' }>) => void;
+  /** 指さした絵の画面用の画像が届くまで待つ上限（ms） */
+  pointedWaitMs: number;
+}
+
+const alive = (ctx: WorkContext) => {
+  if (ctx.signal.aborted) throw new AiFailure('stopped');
+};
+
+// ───── デザインの要約（内容包の文字は入れない） ─────
+
+type Tokens = Omit<ThemeTokens, 'v' | 'id' | 'name'>;
+const tokensOf = (t: ThemeTokens): Tokens => {
+  const { v: _v, id: _id, name: _name, ...rest } = t;
+  return rest;
+};
+
+export interface Basis {
+  /** 続きの元になる見た目（部屋の今の見た目か、引きもどした案） */
+  theme: ThemeTokens;
+  typeScale: number;
+  figureMaxScale: number;
+  /** 引きもどした絵（あれば） */
+  assetId: string | null;
+}
+
+export function basisOf(store: RoomStore, req: AiRequest): Basis {
+  const d = store.design.peek();
+  const basis: Basis = { theme: d.theme, typeScale: d.type.scale, figureMaxScale: d.figure.maxScale, assetId: req.about?.assetId ?? null };
+  const ref = req.about?.card;
+  if (ref) {
+    const card = store.options.peek()[ref.reqId]?.cards?.[ref.index];
+    if (card?.kind === 'theme') {
+      basis.theme = sanitizeTheme(card.tokens, d.theme);
+      if (typeof card.typeScale === 'number') basis.typeScale = card.typeScale;
+      if (typeof card.figureMaxScale === 'number') basis.figureMaxScale = card.figureMaxScale;
+    } else if (card?.kind === 'image' && !basis.assetId) {
+      basis.assetId = card.assetId;
+    }
+  }
+  return basis;
+}
+
+function posterAssets(store: RoomStore): PosterAssets {
+  return {
+    src: (id) => {
+      try {
+        return store.assetSrc(id).peek();
+      } catch {
+        return null;
+      }
+    },
+    meta: (id) => store.assets.peek().find((a) => a.id === id) ?? null,
+  };
+}
+
+export function withLook(d: DesignState, theme: ThemeTokens, typeScale: number, figureMaxScale: number): DesignState {
+  return { ...d, theme, type: { scale: typeScale }, figure: { maxScale: figureMaxScale } };
+}
+
+/** 描いて測る。こけても・止まっても、null を返す（測れなかったものとして進む） */
+async function render(ctx: WorkContext, design: DesignState, png: boolean): Promise<{ metrics: PosterMetrics | null; png: Blob | null }> {
+  if (!ctx.probe) return { metrics: null, png: null };
+  alive(ctx);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    const out = await Promise.race([
+      // pack を渡さない = ダミーの内容包で描く（外へ出す絵に本物の文字を入れない）
+      ctx.probe.render(design, { assets: posterAssets(ctx.store), png }),
+      new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), ctx.probeTimeoutMs);
+      }),
+    ]);
+    alive(ctx);
+    if (!out) return { metrics: null, png: null };
+    return { metrics: out.metrics ?? null, png: out.png instanceof Blob ? out.png : null };
+  } catch (e) {
+    if (e instanceof AiFailure) throw e;
+    return { metrics: null, png: null };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function pngImage(b: Blob | null): Promise<ImageBlock | null> {
+  if (!b) return null;
+  try {
+    const data = await blobToBase64(b);
+    return data.length > 100 ? pngBlock(data) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metrics: PosterMetrics | null) {
+  const d = store.design.peek();
+  const assets = store.assets.peek();
+  const labelOf = (id: string) => assets.find((a) => a.id === id)?.label ?? '絵';
+  const slots: Record<string, string> = {};
+  for (const [slot, id] of Object.entries(d.slots)) if (id) slots[slot] = labelOf(id);
+  const style = store.artStyle.peek();
+  const about = req.about ? { ...req.about } : null;
+  if (about && basis.assetId && !about.assetId) about.assetId = basis.assetId;
+  return {
+    request: { text: req.text, target: req.target, about },
+    partTokens: req.about?.part ? (PART_TOKENS[req.about.part] ?? null) : null,
+    design: {
+      orientation: d.orientation,
+      themeName: basis.theme.name,
+      theme: tokensOf(basis.theme),
+      artStyle: style ? { label: style.label, promptEn: style.promptEn } : null,
+      slots,
+      assetLabels: assets.slice(0, 40).map((a) => a.label),
+      typeScale: basis.typeScale,
+      figureMaxScale: basis.figureMaxScale,
+      metrics: metrics
+        ? { overflowY: Math.round(metrics.overflowY), minBodyMm: Math.round(metrics.minBodyMm * 10) / 10, fitShrunk: metrics.fit?.shrunk ?? 0 }
+        : null,
+    },
+  };
+}
+
+/** 指さした絵の、画面用の画像（届くまで少し待つ。届かなければ小さい見本） */
+async function pointedImage(ctx: WorkContext, assetId: string | null): Promise<ImageBlock | null> {
+  if (!assetId) return null;
+  const meta = ctx.store.assets.peek().find((a) => a.id === assetId);
+  if (!meta) return null;
+  let url: string | null = null;
+  try {
+    const sig = ctx.store.assetSrc(assetId);
+    const t0 = Date.now();
+    for (;;) {
+      alive(ctx);
+      url = sig.peek();
+      if ((url && url !== meta.thumb) || Date.now() - t0 > ctx.pointedWaitMs) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  } catch (e) {
+    if (e instanceof AiFailure) throw e;
+    url = null;
+  }
+  return dataUrlBlock(url || meta.thumb);
+}
+
+// ───── 読みとり ─────
+
+async function ask(ctx: WorkContext, messages: ReaderMessage[]): Promise<{ text: string; checked: CheckedPlan | null } | null> {
+  alive(ctx);
+  try {
+    const text = await callReader(ctx.readerFetch, ctx.anthropicKey, readerBody(ctx.themes, messages), ctx.reader, ctx.signal);
+    return { text, checked: checkPlan(text) };
+  } catch (e) {
+    // 形のおかしい返事（途中で切れた等）は、もう一度たのむ側で扱う
+    if (e instanceof AiFailure && e.code === 'bad-answer') return null;
+    throw e;
+  }
+}
+
+// ───── 見た目の案 ─────
+
+const snapType = (v: number) => clampNum(Math.round(v / TYPE_SCALE.step) * TYPE_SCALE.step, TYPE_SCALE.min, TYPE_SCALE.max, 1);
+const round2 = (v: number) => Math.round(v * 100) / 100;
+
+interface Look {
+  label: string;
+  hint: string;
+  theme: ThemeTokens;
+  typeScale: number;
+  figureMaxScale: number;
+  png: Blob | null;
+}
+
+/**
+ * 案を形にする。紙からのはみ出しは、ダミーの内容包で測る。本物の文字とは長さがちがうので、
+ * 「いまの見た目よりはみ出しが増えた分」だけを直す（いまの見た目のはみ出しは allowance として見のがす）。
+ */
+async function shapeLook(
+  ctx: WorkContext,
+  req: AiRequest,
+  basis: Basis,
+  p: LookProposal,
+  index: number,
+  wantPng: boolean,
+  allowance: number,
+): Promise<Look> {
+  const label = cut(p.label, TEXT_LIMITS.label);
+  const raw = { ...p.tokens, v: 1, id: `x-${req.id}-${index}`, name: cut(p.label, 12) };
+  const theme = sanitizeTheme(repairColors(raw, basis.theme), basis.theme);
+  let typeScale = p.typeScale > 0 ? round2(snapType(p.typeScale)) : basis.typeScale;
+  const figureMaxScale = p.figureMaxScale > 0 ? round2(clampNum(p.figureMaxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, basis.figureMaxScale)) : basis.figureMaxScale;
+  const d = ctx.store.design.peek();
+  let r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng);
+  const over = (m: PosterMetrics | null) => !!m && m.overflowY > allowance;
+  if (over(r.metrics)) {
+    if (typeScale > basis.typeScale) {
+      typeScale = basis.typeScale;
+      r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng);
+    }
+    for (let k = 0; k < 8 && over(r.metrics) && typeScale > TYPE_SCALE.min + 1e-9; k += 1) {
+      typeScale = round2(snapType(typeScale - TYPE_SCALE.step));
+      r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng);
+    }
+  }
+  return { label, hint: cut(p.hint, TEXT_LIMITS.hint), theme, typeScale, figureMaxScale, png: r.png };
+}
+
+function lookCards(looks: Look[], d: DesignState): AiCard[] {
+  return looks.map((l) => {
+    const card: Extract<AiCard, { kind: 'theme' }> = { kind: 'theme', label: l.label || l.theme.name, tokens: l.theme };
+    if (l.hint) card.hint = l.hint;
+    if (Math.abs(l.typeScale - d.type.scale) > 1e-6) card.typeScale = l.typeScale;
+    if (Math.abs(l.figureMaxScale - d.figure.maxScale) > 1e-6) card.figureMaxScale = l.figureMaxScale;
+    return card;
+  });
+}
+
+async function doLooks(
+  ctx: WorkContext,
+  req: AiRequest,
+  basis: Basis,
+  plan: DirectorPlan,
+  first: { message: ReaderMessage; answer: string },
+  baseline: PosterMetrics | null,
+): Promise<AiOptions> {
+  // いまの見た目のはみ出し（少しの測りの揺れも見のがす）
+  const allowance = Math.max(0, baseline?.overflowY ?? 0) + 8;
+  ctx.note(NOTE.thinking);
+  const wantPng = !!ctx.probe;
+  let looks: Look[] = [];
+  for (let i = 0; i < plan.themes.length; i += 1) looks.push(await shapeLook(ctx, req, basis, plan.themes[i], i, wantPng, allowance));
+  let say = plan.say;
+  const pngs = (await Promise.all(looks.map((l) => pngImage(l.png)))).filter((b): b is ImageBlock => b !== null);
+  if (looks.length === 3 && pngs.length === 3) {
+    ctx.note(NOTE.checking);
+    let review: { text: string; checked: CheckedPlan | null } | null = null;
+    try {
+      review = await ask(ctx, reviewMessages(first.message, first.answer, pngs));
+    } catch (e) {
+      // 見直しがこけたら、最初の答えを使う（止められたときだけは止まる）
+      if (codeOf(e) === 'stopped' || ctx.signal.aborted) throw new AiFailure('stopped');
+      review = null;
+    }
+    const rp = review?.checked;
+    if (rp && rp.plan.kind === 'themes' && rp.complete) {
+      const next: Look[] = [];
+      for (let i = 0; i < rp.plan.themes.length; i += 1) next.push(await shapeLook(ctx, req, basis, rp.plan.themes[i], i, false, allowance));
+      looks = next;
+      if (rp.plan.say) say = rp.plan.say;
+    }
+  }
+  return { reqId: req.id, say: cut(say || SAY_DEFAULT.themes, TEXT_LIMITS.say), cards: lookCards(looks, ctx.store.design.peek()), at: ctx.store.now() };
+}
+
+// ───── 絵 ─────
+
+async function refsFor(ctx: WorkContext, job: ArtJob, basis: Basis): Promise<string[]> {
+  const exists = (id: string | null | undefined): id is string => !!id && ctx.store.assets.peek().some((a) => a.id === id);
+  const load = async (id: string): Promise<string | null> => {
+    alive(ctx);
+    const url = await ctx.store.loadOrig(id);
+    alive(ctx);
+    return typeof url === 'string' && url.startsWith('data:image/') ? url : null;
+  };
+  const anchorId = ctx.store.artStyle.peek()?.anchorAssetId;
+  const anchor = async () => (exists(anchorId) ? await load(anchorId) : null);
+  const about = async () => (exists(basis.assetId) ? await load(basis.assetId) : null);
+  switch (job.job) {
+    case 'NEW':
+      return [];
+    case 'COMPANION': {
+      const a = await anchor();
+      return a ? [a] : [];
+    }
+    case 'EDIT': {
+      const a = await about();
+      if (!a) throw new AiFailure('no-asset');
+      return [a];
+    }
+    case 'FINISH': {
+      const a = await about();
+      if (!a) throw new AiFailure('no-asset');
+      const b = anchorId !== basis.assetId ? await anchor() : null;
+      return b ? [a, b] : [a];
+    }
+  }
+}
+
+async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: DirectorPlan): Promise<AiOptions> {
+  // 絵を引きもどしてたのんだ（about.assetId）のに、読みとり役が NEW / COMPANION にしてきたときは、
+  // その絵をもとに直す（EDIT）。そうしないと、直したい絵が描き役に渡らない（見本の絵だけが渡る）
+  const fromAsset = !!basis.assetId && ctx.store.assets.peek().some((a) => a.id === basis.assetId);
+  const jobs = plan.art.map((j) => (fromAsset && (j.job === 'NEW' || j.job === 'COMPANION') ? { ...j, job: 'EDIT' as const } : j));
+  let settled = 0;
+  ctx.note(NOTE.drawing(0, jobs.length));
+  const results = await Promise.allSettled(
+    jobs.map(async (job): Promise<AiCard> => {
+      try {
+        const refs = await refsFor(ctx, job, basis);
+        const b64 = await ctx.painterSlot(
+          () => callPainter(ctx.painterFetch, ctx.openaiKey, painterBody(job, refs), ctx.painter, ctx.signal),
+          ctx.signal,
+        );
+        alive(ctx);
+        let bytes: Uint8Array;
+        try {
+          bytes = base64ToBytes(b64);
+        } catch {
+          throw new AiFailure('bad-answer');
+        }
+        let images;
+        try {
+          images = await ctx.cutout.fromImage(new Blob([bytes as BlobPart], { type: 'image/png' }));
+        } catch {
+          throw new AiFailure('bad-answer');
+        }
+        alive(ctx);
+        const label = cut(job.label, TEXT_LIMITS.label) || 'え';
+        const assetId = await ctx.store.addAsset({ kind: 'request', label: cut(job.label, 12) || 'え', mock: true, reqId: req.id }, images);
+        const card: Extract<AiCard, { kind: 'image' }> = { kind: 'image', label, assetId };
+        if (job.styleLabel && job.style) card.style = { label: cut(job.styleLabel, 24), promptEn: cut(job.style, 600) };
+        ctx.onSaved(card);
+        return card;
+      } finally {
+        settled += 1;
+        if (!ctx.signal.aborted) ctx.note(NOTE.drawing(settled, jobs.length));
+      }
+    }),
+  );
+  alive(ctx);
+  const cards = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+  if (cards.length === 0) {
+    const codes = new Set<FailureCode>(results.map((r) => (r.status === 'rejected' ? codeOf(r.reason) : 'bad-answer')));
+    if (codes.has('stopped')) throw new AiFailure('stopped');
+    throw new AiFailure(codes.size === 1 ? [...codes][0] : 'no-picture');
+  }
+  const say = cards.length === jobs.length ? cut(plan.say || SAY_DEFAULT.art, TEXT_LIMITS.say) : sayPartial(cards.length);
+  return { reqId: req.id, say, cards, at: ctx.store.now() };
+}
+
+// ───── 読みとりの案・ことわり ─────
+
+function choiceOptions(req: AiRequest, plan: DirectorPlan, now: number): AiOptions {
+  const cards: AiCard[] = plan.choices.map((c) => {
+    const card: AiCard = { kind: 'choice', label: cut(c.label, TEXT_LIMITS.choiceLabel), followText: cut(c.followText, TEXT_LIMITS.followText) };
+    if (c.hint) card.hint = cut(c.hint, TEXT_LIMITS.choiceHint);
+    return card;
+  });
+  const out: AiOptions = { reqId: req.id, say: cut(plan.say || SAY_DEFAULT[plan.kind === 'refuse' ? 'refuse' : 'choices'], TEXT_LIMITS.say), cards, at: now };
+  if (plan.kind === 'refuse') out.refused = true;
+  return out;
+}
+
+// ───── ひとまとめ ─────
+
+export async function processRequest(ctx: WorkContext, req: AiRequest): Promise<AiOptions> {
+  // 「よみとっている」は受けたとき（working にするとき）に書いてある
+  alive(ctx);
+  const basis = basisOf(ctx.store, req);
+  const now = withLook(ctx.store.design.peek(), basis.theme, basis.typeScale, basis.figureMaxScale);
+  // いまのポスター（見た目のたのみごとだけ。ダミーの内容包で描く）
+  const shot = req.target === 'theme' ? await render(ctx, now, true) : { metrics: null, png: null };
+  const poster = await pngImage(shot.png);
+  const situation = situationOf(ctx.store, req, basis, shot.metrics);
+  const images: LabelledImage[] = [];
+  if (poster) images.push({ label: IMAGE_LABELS.poster, image: poster });
+  // 指さした絵（引きもどした絵）があれば、それも見せる
+  const pointed = await pointedImage(ctx, basis.assetId);
+  if (pointed) images.push({ label: IMAGE_LABELS.pointed, image: pointed });
+
+  let message = firstMessage(situation, images);
+  let got = await ask(ctx, [message]);
+  if (!got?.checked?.complete) {
+    const again = firstMessage(situation, images, true);
+    const retry = await ask(ctx, [again]);
+    if (retry?.checked?.usable) {
+      got = retry;
+      message = again;
+    }
+  }
+  const checked = got?.checked;
+  if (!got || !checked || !checked.usable) throw new AiFailure('bad-answer');
+  alive(ctx);
+  const plan = checked.plan;
+  switch (plan.kind) {
+    case 'themes':
+      return doLooks(ctx, req, basis, plan, { message, answer: got.text }, shot.metrics);
+    case 'art':
+      return doArt(ctx, req, basis, plan);
+    case 'choices':
+    case 'refuse':
+      return choiceOptions(req, plan, ctx.store.now());
+  }
+}

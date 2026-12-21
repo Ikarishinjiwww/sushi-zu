@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>ことばでたのむ の確認</title>
+    <style>
+      :root { color-scheme: light; --ink: #1d1f24; --sub: #5b616e; --line: #d9dce3; --bg: #f5f6f8; --card: #fff; --navy: #14213d; }
+      * { box-sizing: border-box; }
+      body { margin: 0; padding: 16px; font: 14px/1.6 system-ui, "Hiragino Sans", "Noto Sans JP", sans-serif; background: var(--bg); color: var(--ink); }
+      h1 { font-size: 17px; margin: 0 0 12px; }
+      h2 { font-size: 14px; margin: 0 0 8px; color: var(--sub); font-weight: 600; }
+      section { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin-bottom: 12px; }
+      label { display: block; font-size: 12px; color: var(--sub); margin: 6px 0 2px; }
+      input, select, button { font: inherit; }
+      input[type=text], input[type=password], select { width: 100%; max-width: 420px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+      button { padding: 6px 12px; border: 1px solid #b8bdc8; border-radius: 6px; background: #fff; cursor: pointer; min-height: 34px; }
+      button.main { background: var(--navy); color: #fff; border-color: var(--navy); }
+      button:disabled { opacity: .5; cursor: default; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+      .row > div { flex: 1 1 200px; }
+      .muted { color: var(--sub); font-size: 12px; }
+      .req { border-top: 1px solid var(--line); padding: 8px 0; }
+      .req:first-child { border-top: 0; }
+      .badge { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 9px; border: 1px solid var(--line); margin-right: 6px; }
+      .badge.done { background: #e6f4ea; border-color: #b7dfc2; }
+      .badge.error { background: #fdecea; border-color: #f3b8b1; }
+      .badge.working { background: #fff6dc; border-color: #f0d68a; }
+      .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+      .tcard { width: 200px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+      .tcard .paper { padding: 10px; height: 92px; position: relative; }
+      .tcard .sw { display: flex; gap: 3px; margin-top: 6px; }
+      .tcard .sw span { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.12); }
+      .tcard .meta { padding: 6px 10px; font-size: 12px; }
+      .icard { width: 220px; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #fff; }
+      .icard .pair { display: grid; grid-template-columns: 1fr 1fr; }
+      .icard .pair div { aspect-ratio: 1; display: grid; place-items: center; padding: 6px; }
+      .icard img { max-width: 100%; max-height: 100%; }
+      .icard .meta { padding: 6px 10px; font-size: 12px; }
+      .say { font-weight: 600; }
+      .ok { color: #1d7a3a; }
+      .ng { color: #b3261e; }
+      @media (max-width: 520px) { body { padding: 12px; } .tcard, .icard { width: 100%; } }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module" src="/src/ai/demo.tsx"></script>
+  </body>
+</html>

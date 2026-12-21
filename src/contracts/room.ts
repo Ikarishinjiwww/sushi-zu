@@ -1,0 +1,225 @@
+/**
+ * 部屋のデータの形（Realtime Database の rooms/{roomId}/ の下）。
+ *
+ * ここに入るのはデザインと進行だけ。内容包（文字）は平文では入れない。
+ * 絵（素材）は入る。大きさの段階は assets.ts を見る。
+ *
+ * rooms/{roomId}/
+ *   meta                       RoomMeta
+ *   members/{uid}              Member            切断で消える
+ *   cursors/{uid}              Cursor            切断で消える
+ *   locks/{id}                 Lock              切断で消える（id = 'layout' / 'theme' / ステッカーの id）
+ *   design/                    DesignState を次の形で持つ
+ *     orientation, titleVariant, type, figure, flags, slots   … そのまま
+ *     layout                   文字列（LayoutNode を JSON.stringify したもの。丸ごと置きかえる）
+ *     theme                    ThemeTokens（丸ごと置きかえる）
+ *     stickers/{id}            Sticker（1 枚ずつ）
+ *   votes/{topic}/{uid}        VoteValue         題目・たてよこの投票
+ *   likes/{targetId}/{uid}     true              テーマ・絵への「いいね」
+ *   assets/{assetId}           AssetMeta         絵の一覧（小さい見本つき）
+ *   assetData/{assetId}        AssetData         画面用の画像（使うときに読む）
+ *   assetOrig/{assetId}        AssetData         印刷用の画像（書き出すときだけ読む）
+ *   requests/{reqId}           AiRequest         ことばのたのみごと（ホストが読む）
+ *   options/{reqId}            AiOptions         返ってきた案
+ *   artStyle                   ArtStyle          絵のふんいき（そろえるため）
+ *   snapshots/{snapId}         Snapshot          保存したデザイン
+ *   history/{histId}           HistoryEntry      大きく変えた記録（もどすため。新しい 20 件だけ残す）
+ *   sealed                     SealedPack        暗号化した内容包（ホストが「みんなに配る」を選んだときだけ）
+ *   secret/hostKey             文字列            進行役の合いことば。部屋を作るときに 1 回だけ書く（新しい決まりでは、だれも読めない）
+ *   secret/claim               文字列            進行役を引きつぐあいだだけ書く合いことば（すぐ消す）
+ *
+ * 進行役の引きつぎ（進行役のブラウザがなくなっても、進行役用のリンクがあれば続けられる）:
+ *   進行役用のリンクは、合いことば（h=）を持つ。引きつぐ人は
+ *     1. secret/claim に合いことばを書く
+ *     2. meta/hostUid を自分の uid にし、同じ書きこみで secret/claim を消す
+ *   新しい決まり（docs/firebase-rules.json）では、2 は claim と hostKey が同じときだけ通る。
+ *   古い決まりでは secret/hostKey が読めるので、手元でくらべて、ちがえば何も書かない。
+ *   くわしい手順と、エミュレーターで 1 つずつ確かめた結果は rules/PROTOCOL.md（実装はこれに従う）。
+ *   合いことばは、部屋を作る書きこみ（meta を作るのと同じ update）で 1 回だけ書く。あとからは足せない。
+ *
+ * 注意: rooms/{roomId} の根を丸ごと読まない（画像まで全部落ちてくる）。必ず上の枝ごとに読む。
+ */
+import type { DesignState } from './design.ts';
+import type { TitleVariantId } from './content.ts';
+
+/** すしの種類（アバターとカーソル）。部屋の中で重ならないように選ぶ */
+export const SUSHI_AVATARS = ['maguro', 'ebi', 'tamago', 'ikura', 'kappa', 'salmon', 'ika', 'anago'] as const;
+export type SushiAvatar = (typeof SUSHI_AVATARS)[number];
+
+export const SUSHI_LABEL: Record<SushiAvatar, string> = {
+  maguro: 'まぐろ',
+  ebi: 'えび',
+  tamago: 'たまご',
+  ikura: 'いくら',
+  kappa: 'かっぱ巻き',
+  salmon: 'サーモン',
+  ika: 'いか',
+  anago: 'あなご',
+};
+
+export type MissionId = 'lobby' | 'daimoku' | 'narabe' | 'funiki' | 'sushi' | 'shiage';
+
+export const MISSIONS: { id: MissionId; name: string; minutes: number; goal: string }[] = [
+  { id: 'lobby', name: 'あつまる', minutes: 2, goal: 'みんながそろうのを待つ' },
+  { id: 'daimoku', name: '題目', minutes: 4, goal: '題目を3つから1つ選ぶ' },
+  { id: 'narabe', name: 'ならべる', minutes: 8, goal: 'たて・よこと、ならべ方を決める' },
+  { id: 'funiki', name: 'ふんいき', minutes: 10, goal: '色・文字・線のふんいきを決める' },
+  { id: 'sushi', name: 'すしと絵', minutes: 10, goal: 'すしの絵をのせて、呼び名を決める' },
+  { id: 'shiage', name: 'しあげ', minutes: 5, goal: '遠くから見て確かめ、保存する' },
+];
+
+export interface RoomMeta {
+  v: 1;
+  createdAt: number;
+  /** 部屋を作った人の uid（ホスト） */
+  hostUid: string;
+  mission: MissionId;
+  /** そのミッションの終わりの時刻（ms）。計っていなければ 0 */
+  missionEndsAt: number;
+  /** ホストが「ことばのたのみごと」を受けつけている印。ホストが 10 秒ごとに書く時刻。30 秒より古ければ受けつけていない */
+  helperAliveAt: number;
+  /** しあげで鍵をかけたら true（ホスト以外は変えられない） */
+  locked: boolean;
+}
+
+export interface Member {
+  uid: string;
+  /** 呼び名（8字以内。本名でなくてよい） */
+  name: string;
+  avatar: SushiAvatar;
+  /** 'pc' か 'phone'（画面の幅で決める） */
+  device: 'pc' | 'phone';
+  joinedAt: number;
+}
+
+export interface Cursor {
+  /** ポスター座標 */
+  x: number;
+  y: number;
+  at: number;
+}
+
+export interface Lock {
+  uid: string;
+  at: number;
+}
+/** これより古いロックは無いものとして扱う（持ち主が落ちたときの保険） */
+export const LOCK_TTL_MS = 15_000;
+
+export type VoteTopic = 'title' | 'orientation';
+/** votes/title/{uid} = TitleVariantId, votes/orientation/{uid} = 'landscape' | 'portrait' */
+export type VoteValue = TitleVariantId | 'landscape' | 'portrait';
+
+export interface Snapshot {
+  id: string;
+  /** 名前（12字以内） */
+  name: string;
+  by: string;
+  at: number;
+  /** 自動で保存したものは true（ミッションの終わり・大きく変える前） */
+  auto?: boolean;
+  /** design（layout は文字列のまま）を JSON.stringify したもの */
+  design: string;
+}
+
+export interface HistoryEntry {
+  id: string;
+  kind: 'theme' | 'layout' | 'restore' | 'title' | 'size' | 'flag';
+  /** 表示用の短い説明（「ふんいきを のれん に変えた」など） */
+  label: string;
+  by: string;
+  at: number;
+  /** 変える前のデザイン（JSON.stringify したもの）。これに戻せる */
+  before: string;
+  /**
+   * もどすときに書きもどす欄（DesignState のキー）。その操作が変えた欄だけをもどし、
+   * あとからほかの人が置いた絵などは消さない。無ければ kind から決める。
+   */
+  scope?: string[];
+  /**
+   * 変えたあとの、scope の欄だけの値（部屋に入っている形のまま JSON.stringify したもの。layout は文字列のまま）。
+   * もどすとき、**いまの値がこれと同じ欄だけ** を before にもどす。絵（stickers）と場所（slots）は 1 つずつくらべる:
+   *   いまの値が after と同じ（どちらにも無い、も同じ）→ before の値にする（before に無ければ消す）
+   *   ちがう（その操作のあとで、だれかが置いた・動かした・消した）→ いまのまま残す
+   * 続けた操作をまとめたとき（同じ人・同じ種類・10 秒以内）は、最後の値に書きかえる。
+   * 無い記録（古い形）は、ふつうの欄だけをもどし、絵と場所にはさわらない。
+   */
+  after?: string;
+}
+export const HISTORY_KEEP = 20;
+
+/** 絵のふんいき。最初に選ばれた絵のふんいきを部屋のふんいきにして、あとの絵をそろえる */
+export interface ArtStyle {
+  /** 日本語の短い名前（「太い線の絵」など） */
+  label: string;
+  /** 絵を描く側へ渡す説明（英語） */
+  promptEn: string;
+  /** このふんいきを決めた絵（あとの絵を、これにそろえて描く）。消されていたら無いものとして扱う */
+  anchorAssetId?: string;
+  at: number;
+}
+
+/** 暗号化した内容包。鍵は招待リンクの # より後ろにだけある（サーバーには送られない） */
+export interface SealedPack {
+  v: 1;
+  /** AES-GCM の iv（base64url） */
+  iv: string;
+  /** 暗号文（base64url） */
+  data: string;
+  at: number;
+}
+
+/** 部屋の中のパス。文字列の組み立てをここに集める */
+export const P = {
+  meta: 'meta',
+  members: 'members',
+  member: (uid: string) => `members/${uid}`,
+  cursors: 'cursors',
+  cursor: (uid: string) => `cursors/${uid}`,
+  locks: 'locks',
+  lock: (id: string) => `locks/${id}`,
+  design: 'design',
+  layout: 'design/layout',
+  theme: 'design/theme',
+  flags: 'design/flags',
+  slots: 'design/slots',
+  stickers: 'design/stickers',
+  sticker: (id: string) => `design/stickers/${id}`,
+  votes: 'votes',
+  vote: (topic: VoteTopic, uid: string) => `votes/${topic}/${uid}`,
+  likes: 'likes',
+  like: (targetId: string, uid: string) => `likes/${targetId}/${uid}`,
+  assets: 'assets',
+  asset: (id: string) => `assets/${id}`,
+  assetData: (id: string) => `assetData/${id}`,
+  assetOrig: (id: string) => `assetOrig/${id}`,
+  requests: 'requests',
+  request: (id: string) => `requests/${id}`,
+  options: 'options',
+  option: (id: string) => `options/${id}`,
+  artStyle: 'artStyle',
+  snapshots: 'snapshots',
+  snapshot: (id: string) => `snapshots/${id}`,
+  history: 'history',
+  sealed: 'sealed',
+  hostKey: 'secret/hostKey',
+  hostClaim: 'secret/claim',
+} as const;
+
+/** 進行役の合いことばの長さ（英数字） */
+export const HOST_KEY_LEN = 32;
+
+/** 部屋の ID: 20 文字の英小文字と数字 */
+export function newRoomId(): string {
+  const chars = 'abcdefghijkmnpqrstuvwxyz23456789';
+  const bytes = new Uint8Array(20);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join('');
+}
+
+export function isRoomId(s: unknown): s is string {
+  return typeof s === 'string' && /^[a-z0-9]{16,40}$/.test(s);
+}
+
+/** 型のためだけの再輸出（DesignState を部屋の文脈で使う側のため） */
+export type { DesignState };

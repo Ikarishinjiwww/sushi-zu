@@ -1,0 +1,225 @@
+/* さわって変える — 部分の選択肢（キットの PartChoices と同じ見た目に、ページの切りかえを足したもの） */
+.body {
+  box-sizing: border-box;
+  width: 344px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 14px 12px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding-left: 4px;
+}
+.title {
+  margin: 0;
+  font-family: var(--ui-font-display);
+  font-feature-settings: 'palt';
+  font-weight: 700;
+  font-size: var(--ui-fs-18);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.headNote {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tabs {
+  display: flex;
+  gap: 4px;
+  margin: 6px 0 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--ui-shari-2);
+}
+.tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ui-d-fast) var(--ui-ease), box-shadow var(--ui-d-fast) var(--ui-ease);
+}
+.tab:hover {
+  color: var(--ui-ink);
+}
+.tab[aria-selected='true'] {
+  background: #fff;
+  color: var(--ui-ai-700);
+  box-shadow: 0 1px 2px rgba(40, 30, 20, 0.12), 0 0 0 1px var(--ui-line);
+}
+.tab:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.rows {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  animation: rowsIn var(--ui-d) var(--ui-ease) both;
+}
+@keyframes rowsIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+.row {
+  min-width: 0;
+}
+.rowLabel {
+  display: flex;
+  align-items: center;
+  min-height: 20px;
+  margin: 0 0 2px 6px;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.tiles {
+  display: flex;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-hinoki-200) transparent;
+  margin: 0 -4px;
+  padding: 2px 4px 4px;
+}
+.swatches {
+  gap: 0;
+  padding: 2px 0 4px;
+}
+.sw {
+  display: inline-flex;
+  flex: none;
+}
+/* そのままでは読めない色（選ぶと直される）は、少しうすく */
+.swWeak {
+  opacity: 0.5;
+}
+.roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: -4px;
+}
+.role {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 9px 0 6px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  cursor: pointer;
+}
+.role:hover {
+  background: var(--ui-shari-2);
+}
+.role[aria-selected='true'] {
+  background: var(--ui-ai-100);
+  color: var(--ui-ai-700);
+}
+.role:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.roleDot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.18);
+}
+.note {
+  position: absolute;
+  bottom: -18px;
+  right: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 3px 10px 3px 8px;
+  border-radius: 999px;
+  background: var(--ui-wasabi-100);
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-wasabi);
+  opacity: 0;
+  transform: translateY(-4px);
+  pointer-events: none;
+  transition: opacity var(--ui-d) var(--ui-ease), transform var(--ui-d) var(--ui-spring);
+}
+.noteOn {
+  opacity: 1;
+  transform: none;
+}
+.trail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 4px;
+  margin: -6px 0 2px 4px;
+  font-size: var(--ui-fs-12);
+}
+.trailLabel {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+  font-weight: 700;
+  margin-right: 2px;
+}
+.trailSep {
+  color: var(--ui-ink-3);
+}
+.trailLink {
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  color: var(--ui-ai-700);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--ui-ai-200);
+  text-underline-offset: 3px;
+}
+.trailLink:hover {
+  background: var(--ui-ai-50);
+  text-decoration-color: currentColor;
+}
+.trailLink:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.ask {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--ui-line-2);
+}

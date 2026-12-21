@@ -1,0 +1,489 @@
+/* ── 舞台: ポスターが置かれる台 ── */
+.stage {
+  box-sizing: border-box;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  background-color: var(--ui-stage);
+  /* 上から照らす、あたたかい灯り（動かない） */
+  background-image:
+    radial-gradient(ellipse 62% 70% at 50% 38%, rgba(255, 250, 240, 0.55), rgba(255, 250, 240, 0) 70%),
+    radial-gradient(ellipse 120% 90% at 50% 110%, rgba(60, 50, 40, 0.09), rgba(60, 50, 40, 0) 60%);
+  isolation: isolate;
+}
+.grain {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.35;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .3  0 0 0 0 .25  0 0 0 .09 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+.layer {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+.chrome {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+.chrome > * {
+  pointer-events: auto;
+}
+/* 上のふち: お知らせと札を、まんなかに縦に積む */
+.top {
+  position: absolute;
+  top: 12px;
+  left: 16px;
+  right: 16px;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.top > * {
+  pointer-events: auto;
+}
+/* 下のふちの列: 右に見え方の道具、左にためし中の帯。入りきらなければ帯が上の段へ（重ならない） */
+.dock {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 16px;
+  z-index: 6;
+  display: flex;
+  flex-direction: row-reverse;
+  flex-wrap: wrap-reverse;
+  /* wrap-reverse では、下のふちが cross-start。下でそろえる */
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+.dock > * {
+  pointer-events: auto;
+}
+.dock > .controls {
+  position: relative;
+  right: auto;
+  bottom: auto;
+  flex: none;
+}
+.dock > .try {
+  position: relative;
+  left: auto;
+  bottom: auto;
+  flex: 1 1 360px;
+  max-width: max-content;
+  margin-right: auto;
+}
+
+/* お知らせ: 列の左下（ためし中の帯があれば、その上）。列の高さには入らない */
+.notices {
+  position: absolute;
+  left: 0;
+  bottom: var(--ui-notice-bottom, 0px);
+  max-width: var(--ui-notice-w, 50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  pointer-events: none;
+}
+.notices > * {
+  pointer-events: auto;
+}
+
+/* 紙（見本用の箱。本番では src/editor が置く） */
+.sheetArea {
+  position: absolute;
+  inset: 28px 28px 80px;
+  display: grid;
+  place-items: center;
+  container-type: size;
+}
+.sheet {
+  position: relative;
+  max-width: 100%;
+  max-height: 100%;
+  background: #fff;
+  box-shadow: var(--ui-shadow-sheet);
+  transition: box-shadow var(--ui-d) var(--ui-ease);
+}
+.sheet[data-orientation='landscape'] {
+  aspect-ratio: 4494 / 3179;
+  width: min(100cqw, 100cqh * 1.4137);
+}
+.sheet[data-orientation='portrait'] {
+  aspect-ratio: 3179 / 4494;
+  width: min(100cqw, 100cqh * 0.7074);
+}
+.sheetOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+}
+.sheetTrying {
+  outline: 2.5px dashed var(--ui-ai-600);
+  outline-offset: 7px;
+}
+.sheetInner {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+/* みんなに当てたときに、紙の上をひと筋の光が通る */
+.sweep {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 2;
+}
+.sweep::before {
+  content: '';
+  position: absolute;
+  top: -20%;
+  bottom: -20%;
+  left: 0;
+  width: 38%;
+  background: linear-gradient(100deg, transparent, rgba(255, 248, 225, 0.65) 45%, rgba(255, 255, 255, 0.85) 50%, rgba(255, 248, 225, 0.65) 55%, transparent);
+  transform: translateX(-120%) skewX(-12deg);
+  animation: sweep 900ms var(--ui-ease) 1 both;
+  mix-blend-mode: soft-light;
+}
+@keyframes sweep {
+  to {
+    transform: translateX(360%) skewX(-12deg);
+  }
+}
+:global(.ui-root[data-motion='reduce']) .sweep {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.ui-root:not([data-motion='full'])) .sweep {
+    display: none;
+  }
+}
+
+/* ── 舞台の上の道具（右下） ── */
+.controls {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pill {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 48px;
+  padding: 4px;
+  border-radius: 16px;
+  background: rgba(255, 253, 249, 0.96);
+  box-shadow: 0 0 0 1px rgba(42, 36, 32, 0.1), var(--ui-shadow-2);
+}
+.zoomText {
+  box-sizing: border-box;
+  min-width: 56px;
+  height: 40px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-ink);
+  cursor: pointer;
+}
+.zoomText:hover {
+  background: var(--ui-hinoki-100);
+}
+.zoomText:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.farBtn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color var(--ui-d-fast) var(--ui-ease);
+}
+.farBtn:hover {
+  background: var(--ui-hinoki-100);
+}
+.farBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.farOn {
+  background: var(--ui-ai-700);
+  color: #fff;
+}
+.farOn:hover {
+  background: var(--ui-ai-600);
+}
+.dist {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  animation: distIn var(--ui-d-slow) var(--ui-spring) both;
+}
+@keyframes distIn {
+  from {
+    opacity: 0;
+    transform: translateX(8px);
+  }
+}
+.distBtn {
+  box-sizing: border-box;
+  height: 40px;
+  min-width: 52px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.distBtn:hover {
+  background: var(--ui-hinoki-100);
+  color: var(--ui-ink);
+}
+.distBtn[aria-checked='true'] {
+  background: var(--ui-ai-100);
+  color: var(--ui-ai-700);
+}
+.distBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.vline {
+  width: 1px;
+  height: 24px;
+  margin: 0 4px;
+  background: var(--ui-line);
+}
+
+/* ── ためし中（舞台の左下。紙の題目をかくさない） ── */
+.try {
+  position: absolute;
+  left: 16px;
+  bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 32px);
+  min-height: 48px;
+  padding: 4px 4px 4px 8px;
+  border-radius: 16px;
+  background: var(--ui-shari);
+  box-shadow: 0 0 0 2px var(--ui-ai-600), var(--ui-shadow-3);
+  animation: tryIn var(--ui-d-spring) var(--ui-spring) both;
+}
+@keyframes tryIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.96);
+  }
+}
+.tryIcon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--ui-ai-100);
+  color: var(--ui-ai-700);
+  flex: none;
+}
+.tryText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.35;
+  padding-right: 2px;
+}
+.tryMain {
+  font-weight: 700;
+  font-size: var(--ui-fs-13);
+}
+.trySub {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.tryActions {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+/* 前・次: 帯の左に、小さな丸い台。位置（3 / 11）は、せまいと先に消える */
+.tryStepped {
+  padding-left: 4px;
+}
+.trySteps {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--ui-ai-50);
+  box-shadow: 0 0 0 1px var(--ui-ai-100) inset;
+}
+.stepBtn {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ui-ai-700);
+  cursor: pointer;
+  transition: background-color var(--ui-d-fast) var(--ui-ease), color var(--ui-d-fast) var(--ui-ease);
+}
+.stepBtn:hover:not(:disabled) {
+  background: var(--ui-ai-100);
+}
+.stepBtn:active:not(:disabled) {
+  transform: scale(0.94);
+}
+.stepBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.stepBtn:disabled {
+  color: var(--ui-ai-200);
+  cursor: default;
+}
+.stepAt {
+  min-width: 34px;
+  padding: 0 2px;
+  text-align: center;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-ai-700);
+  white-space: nowrap;
+}
+/* ── おさまり ── */
+.fit {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 4px 14px;
+  padding: 14px 14px 14px 12px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ui-line);
+  transition: box-shadow var(--ui-d) var(--ui-ease), background-color var(--ui-d) var(--ui-ease);
+}
+.fit[data-state='over'] {
+  background: #fff8f6;
+  box-shadow: 0 0 0 1.5px rgba(180, 48, 63, 0.45);
+}
+.gauge {
+  grid-row: span 2;
+  display: block;
+}
+.fitMain {
+  font-weight: 700;
+  font-size: var(--ui-fs-15);
+  line-height: 1.4;
+}
+.fit[data-state='over'] .fitMain {
+  color: var(--ui-maguro);
+}
+.fit[data-state='exact'] .fitMain,
+.fit[data-state='room'] .fitMain {
+  color: var(--ui-wasabi);
+}
+.fitSub {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  line-height: 1.5;
+}
+.fitFix {
+  grid-column: 1 / -1;
+  margin-top: 8px;
+}
+.num {
+  font-variant-numeric: tabular-nums;
+  font-size: 1.15em;
+  margin: 0 0.15em;
+}
+.gaugeFill {
+  transition:
+    transform var(--ui-d-slow) var(--ui-spring),
+    fill var(--ui-d) var(--ui-ease);
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+
+.nw {
+  display: inline-block;
+  white-space: nowrap;
+}
+/* 舞台がせまいとき: ためし中の帯は 2 行に、右下の道具はことばを省く */
+.stage {
+  container-type: size;
+  container-name: stage;
+}
+@container stage (max-width: 900px) {
+  .stepAt {
+    display: none;
+  }
+  .farLabel {
+    display: none;
+  }
+  .farBtn {
+    padding: 0 10px;
+  }
+}
+@container stage (max-width: 560px) {
+  .chrome > .try {
+    right: 16px;
+    bottom: 76px;
+  }
+  .tryText {
+    flex: 1;
+  }
+  .tryMain {
+    max-width: none;
+  }
+}

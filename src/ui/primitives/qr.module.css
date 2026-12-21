@@ -1,0 +1,65 @@
+.qr {
+  box-sizing: border-box;
+  /* 縦にならべた親の中でも、まんなかに置く（横に広がらない） */
+  align-self: center;
+  max-width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 16px 16px 12px;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ui-line), var(--ui-shadow-2);
+}
+.code {
+  position: relative;
+  padding: 10px;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: inset 0 0 0 1.5px var(--ui-hinoki-200);
+}
+.code svg {
+  display: block;
+}
+.center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: #fff;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 3px #fff;
+}
+.caption {
+  margin: 0;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink);
+  text-align: center;
+}
+.linkRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 2px 2px 12px;
+  border-radius: 12px;
+  background: var(--ui-shari-2);
+}
+.link {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  direction: ltr;
+}
+.copied {
+  color: var(--ui-wasabi);
+}

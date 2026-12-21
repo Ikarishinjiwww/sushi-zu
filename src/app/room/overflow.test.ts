@@ -1,0 +1,122 @@
+/**
+ * 1 つの操作で紙からはみ出したら、その人に、はみ出しの量と直し方の一手を知らせる（結合で見つかったこと:
+ * 呼び名をすしにすると、いくつかの文が長くなって、だまってはみ出していた）。
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import type { CutoutApi } from '../../contracts/assets.ts';
+import type { ContentPack } from '../../contracts/content.ts';
+import type { PosterMetrics } from '../../contracts/poster.ts';
+import { createPackStore } from '../../content/index.ts';
+import { party, sleep, type Party } from '../../store/testkit.ts';
+import { createAppContext, type AppContextX } from '../context.ts';
+import { actionPhrase, nudgeText, watchOverflow } from './overflow.ts';
+import { fakeProbe } from '../../ai/testing.ts';
+
+async function until(fn: () => boolean, ms = 3000): Promise<boolean> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (fn()) return true;
+    await sleep(10);
+  }
+  return fn();
+}
+import { readFileSync } from 'node:fs';
+
+const DUMMY: ContentPack = JSON.parse(readFileSync(new URL('../../../public/packs/dummy.json', import.meta.url), 'utf8'));
+const packStore = () =>
+  createPackStore({ kv: null, fetch: (async () => new Response(JSON.stringify(DUMMY), { status: 200 })) as unknown as typeof fetch, dummyUrl: 'http://x/packs/dummy.json' });
+const metrics = (overflowY: number): PosterMetrics => ({ blocks: {}, splits: {}, overflowY, tooNarrow: [], figureScale: 1, fit: { shrunk: 0, broken: 0 }, minBodyMm: 10.6, minTextMm: 9.5, minTextAt: 'block', fontsReady: true });
+
+describe('はみ出しの知らせ', () => {
+  let p: Party | null = null;
+  const stops: (() => void)[] = [];
+  const ctxs: AppContextX[] = [];
+  afterEach(() => {
+    for (const s of stops.splice(0)) s();
+    for (const c of ctxs.splice(0)) c.dispose();
+    p?.destroy();
+    p = null;
+  });
+
+  async function setup() {
+    p = await party(1);
+    const link = { roomId: p.roomId, firebase: null, key: null, mode: null };
+    const host = createAppContext({ store: p.host, packs: packStore(), link, cutout: {} as CutoutApi });
+    const guest = createAppContext({ store: p.guests[0]!, packs: packStore(), link, cutout: {} as CutoutApi });
+    ctxs.push(host, guest);
+    stops.push(watchOverflow(host), watchOverflow(guest));
+    await sleep(20);
+    return { host, guest };
+  }
+
+  it('ことば', () => {
+    expect(actionPhrase('呼び名をすしにした')).toBe('すしの名前にしたら');
+    expect(actionPhrase('文字の大きさを変えた')).toBe('文字の大きさを変えたら');
+    expect(nudgeText('呼び名をすしにした', 79.4)).toBe('すしの名前にしたら 2.1cm はみ出した');
+  });
+
+  it('すしの名前にしてはみ出したら、した本人に〔紙におさめる〕つきで知らせ、押すと測った答えを 1 回で当てる', async () => {
+    const { host, guest } = await setup();
+    // 測る係の代わり: 文字の倍率 0.9 より大きいと はみ出す
+    (host.probe as unknown as { value: unknown }).value = fakeProbe({ overflow: (d) => (d.type.scale > 0.9 + 1e-6 ? 120 : -30) });
+    host.setMetrics(metrics(-20));
+    guest.setMetrics(metrics(-20));
+    host.store.setFlag('participantNames', 'sushi');
+    await sleep(20);
+    host.setMetrics(metrics(79.4));
+    guest.setMetrics(metrics(79.4));
+    const t = host.toasts.value.find((x) => x.text.includes('はみ出した'));
+    expect(t?.text).toBe('すしの名前にしたら 2.1cm はみ出した');
+    expect(t?.action?.label).toBe('紙におさめる');
+    expect(guest.toasts.value.some((x) => x.text.includes('はみ出した'))).toBe(false);
+    const hist = host.store.history.value.length;
+    t!.action!.run();
+    expect(await until(() => host.store.design.value.type.scale === 0.9)).toBe(true);
+    // 1 回で当たる（履歴は 1 件だけ増える）
+    expect(host.store.history.value.length).toBe(hist + 1);
+  });
+
+  it('目もりでは道がないときは、押すと「ならべる」が開く', async () => {
+    const { host } = await setup();
+    (host.probe as unknown as { value: unknown }).value = fakeProbe({ overflow: () => 500 });
+    host.setMetrics(metrics(-20));
+    host.store.setTypeScale(1.05);
+    await sleep(20);
+    host.setMetrics(metrics(500));
+    const t = host.toasts.value.find((x) => x.text.includes('はみ出した'));
+    expect(t?.action?.label).toBe('紙におさめる');
+    const before = JSON.stringify(host.store.design.value);
+    t!.action!.run();
+    expect(await until(() => host.panel.value === 'narabe')).toBe(true);
+    expect(JSON.stringify(host.store.design.value)).toBe(before);
+  });
+
+  it('同じ操作で 2 回は言わない。もともとはみ出していたら言わない。ためし中は見ない', async () => {
+    const { host } = await setup();
+    host.setMetrics(metrics(-20));
+    host.store.setTypeScale(1.05);
+    await sleep(20);
+    host.setMetrics(metrics(30));
+    host.setMetrics(metrics(-5));
+    host.setMetrics(metrics(40));
+    expect(host.toasts.value.filter((x) => x.text.includes('はみ出した')).length).toBe(1);
+    // ためし中
+    host.setMetrics(metrics(-5));
+    host.tryOut({ label: 'x', patch: { type: { scale: 1.1 } }, apply: () => undefined });
+    host.store.setFigureMaxScale(1.0);
+    await sleep(20);
+    host.setMetrics(metrics(90));
+    expect(host.toasts.value.filter((x) => x.text.includes('図の大きさ')).some((x) => x.text.includes('はみ出した'))).toBe(false);
+  });
+});
+
+import { undoText } from './events.ts';
+describe('もどすの説明（結合で見つかったこと: 小さな変更も履歴に入るので、いちばん新しいのが人のものになりやすい）', () => {
+  const h = { id: 'h1', kind: 'layout' as const, label: 'ならべかえた', by: 'u2', at: 0, before: '{}' };
+  it('だれの、なにをもどすか', () => {
+    expect(undoText(h, [{ uid: 'u2', name: 'みつ' }], 'u1')).toBe('みつ の『ならべかえた』をもどす');
+    expect(undoText(h, [], 'u2')).toBe('じぶん の『ならべかえた』をもどす');
+    expect(undoText(h, [], 'u1')).toBe('だれか の『ならべかえた』をもどす');
+    expect(undoText(undefined, [], 'u1')).toBeUndefined();
+  });
+});

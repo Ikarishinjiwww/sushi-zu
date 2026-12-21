@@ -1,0 +1,18 @@
+/* ページの外枠だけ。部品の見た目は src/ui のトークンと、各 .module.css */
+html,
+body,
+#app {
+  height: 100%;
+  margin: 0;
+}
+body {
+  background: #1e2a44;
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.app-root {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: var(--ui-shari);
+}

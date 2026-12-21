@@ -1,0 +1,372 @@
+/**
+ * 内容包（ContentPack）の検査。描く側（src/poster）がさわる場所は、ぜんぶ型と範囲を確かめる。
+ * 通ったら、知っている欄だけを写した新しいもの（pack）を返す。知らない欄は落とす。
+ * 通らなければ、やさしい日本語の 1 文（どこがおかしいかの場所つき）を返す。例外は投げない。
+ */
+import { BLOCK_IDS } from '../contracts/content.ts';
+import type {
+  Block,
+  BlockId,
+  ContentPack,
+  FigureBlock,
+  FigureCard,
+  FigureGroup,
+  FigureHead,
+  FigurePlace,
+  FigureRelation,
+  ParticipantKey,
+  PlaceId,
+  Pt2,
+  Rect,
+  TextBlock,
+  TextBlockId,
+  TextItem,
+  TitleBlock,
+  TitleVariant,
+  TitleVariantId,
+} from '../contracts/content.ts';
+
+export type ValidateResult = { ok: true; pack: ContentPack } | { ok: false; reason: string };
+
+/** 文字列 1 つの長さの上限 */
+export const PACK_STRING_MAX = 2000;
+/** 内容包ぜんたいの大きさの上限（UTF-8 のバイト） */
+export const PACK_BYTES_MAX = 1_000_000;
+const ARRAY_MAX = 400;
+
+class Bad extends Error {}
+
+function bad(path: string, what: string): never {
+  throw new Bad(`内容のファイルの形がちがう（${path || 'ぜんたい'} ${what}）。`);
+}
+
+type Obj = Record<string, unknown>;
+
+function obj(v: unknown, path: string): Obj {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) bad(path, 'がまとまり（{ }）になっていない');
+  return v as Obj;
+}
+
+function arr(v: unknown, path: string, min = 0, max = ARRAY_MAX): unknown[] {
+  if (!Array.isArray(v)) bad(path, 'がならび（[ ]）になっていない');
+  if (v.length < min) bad(path, `に ${min} つ以上いる`);
+  if (v.length > max) bad(path, `が多すぎる（${max} まで）`);
+  return v;
+}
+
+function str(v: unknown, path: string, opts: { min?: number; max?: number } = {}): string {
+  if (typeof v !== 'string') bad(path, 'が文字になっていない');
+  const max = opts.max ?? PACK_STRING_MAX;
+  if (v.length > max) bad(path, `が長すぎる（${max} 字まで）`);
+  if (v.length < (opts.min ?? 0)) bad(path, 'が空になっている');
+  return v;
+}
+
+function optStr(o: Obj, key: string, path: string, max?: number): string | undefined {
+  return o[key] === undefined ? undefined : str(o[key], `${path}.${key}`, { max });
+}
+
+function strs(v: unknown, path: string, min = 0, max = ARRAY_MAX): string[] {
+  return arr(v, path, min, max).map((x, i) => str(x, `${path}[${i}]`));
+}
+
+function num(v: unknown, path: string, lo = -Infinity, hi = Infinity): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) bad(path, 'が数になっていない');
+  if (v < lo || v > hi) bad(path, `が範囲（${lo}〜${hi}）の外`);
+  return v;
+}
+
+function bool(v: unknown, path: string): boolean {
+  if (typeof v !== 'boolean') bad(path, 'が true / false になっていない');
+  return v;
+}
+
+function oneOf<T extends string | number>(v: unknown, list: readonly T[], path: string): T {
+  if (!(list as readonly unknown[]).includes(v)) bad(path, `が ${list.join(' / ')} のどれでもない`);
+  return v as T;
+}
+
+const COORD_MAX = 100_000;
+
+function rect(v: unknown, path: string): Rect {
+  const o = obj(v, path);
+  return {
+    x: num(o.x, `${path}.x`, 0, COORD_MAX),
+    y: num(o.y, `${path}.y`, 0, COORD_MAX),
+    w: num(o.w, `${path}.w`, 0, COORD_MAX),
+    h: num(o.h, `${path}.h`, 0, COORD_MAX),
+  };
+}
+
+function pt(v: unknown, path: string): Pt2 {
+  const a = arr(v, path, 2, 2);
+  return [num(a[0], `${path}[0]`, -COORD_MAX, COORD_MAX), num(a[1], `${path}[1]`, -COORD_MAX, COORD_MAX)];
+}
+
+const PKEYS: ParticipantKey[] = ['A', 'B', 'C'];
+const TITLE_IDS: TitleVariantId[] = ['toi', 'ketsuron', 'katari'];
+const PLACE_IDS: PlaceId[] = ['self', 'screen', 'beyond'];
+
+function titleVariant(v: unknown, path: string): TitleVariant {
+  const o = obj(v, path);
+  return {
+    id: oneOf(o.id, TITLE_IDS, `${path}.id`),
+    label: str(o.label, `${path}.label`, { min: 1, max: 40 }),
+    h1: strs(o.h1, `${path}.h1`, 1, 8),
+    h1Scale: num(o.h1Scale, `${path}.h1Scale`, 0.3, 3),
+    sub: str(o.sub, `${path}.sub`),
+    lead: strs(o.lead, `${path}.lead`, 0, 12),
+  };
+}
+
+function titleBlock(v: unknown, path: string): TitleBlock {
+  const o = obj(v, path);
+  if (o.kind !== 'title') bad(`${path}.kind`, 'が title になっていない');
+  if (o.id !== 'title') bad(`${path}.id`, 'が title になっていない');
+  const variants = arr(o.variants, `${path}.variants`, 1, 3).map((x, i) => titleVariant(x, `${path}.variants[${i}]`));
+  const ids = new Set(variants.map((x) => x.id));
+  if (ids.size !== variants.length) bad(`${path}.variants`, 'の id が重なっている');
+  return { kind: 'title', id: 'title', variants, identity: strs(o.identity, `${path}.identity`, 0, 12) };
+}
+
+function labelText(v: unknown, path: string): { label: string; text: string } {
+  const o = obj(v, path);
+  return { label: str(o.label, `${path}.label`), text: str(o.text, `${path}.text`) };
+}
+
+function textItem(v: unknown, path: string): TextItem {
+  const o = obj(v, path);
+  switch (o.t) {
+    case 'p':
+      return { t: 'p', text: str(o.text, `${path}.text`) };
+    case 'small':
+      return { t: 'small', text: str(o.text, `${path}.text`) };
+    case 'lines':
+      return { t: 'lines', lines: strs(o.lines, `${path}.lines`) };
+    case 'rows': {
+      const rows = arr(o.rows, `${path}.rows`).map((r, i) => {
+        const ro = obj(r, `${path}.rows[${i}]`);
+        return { key: str(ro.key, `${path}.rows[${i}].key`), text: str(ro.text, `${path}.rows[${i}].text`) };
+      });
+      const caption = optStr(o, 'caption', path);
+      return caption === undefined ? { t: 'rows', rows } : { t: 'rows', caption, rows };
+    }
+    case 'pair':
+      return { t: 'pair', a: labelText(o.a, `${path}.a`), b: labelText(o.b, `${path}.b`) };
+    case 'cols':
+      return {
+        t: 'cols',
+        cols: arr(o.cols, `${path}.cols`, 1, 12).map((c, i) => {
+          const co = obj(c, `${path}.cols[${i}]`);
+          return { label: str(co.label, `${path}.cols[${i}].label`), lines: strs(co.lines, `${path}.cols[${i}].lines`) };
+        }),
+      };
+    case 'boxes': {
+      const labels = strs(o.labels, `${path}.labels`, 1, 12);
+      const note = optStr(o, 'note', path);
+      return note === undefined ? { t: 'boxes', labels } : { t: 'boxes', labels, note };
+    }
+    case 'refs':
+      return { t: 'refs', cols: arr(o.cols, `${path}.cols`, 0, 12).map((c, i) => strs(c, `${path}.cols[${i}]`)) };
+    default:
+      return bad(`${path}.t`, `の種類「${String(o.t).slice(0, 20)}」を知らない`);
+  }
+}
+
+function textBlock(v: unknown, id: TextBlockId, path: string): TextBlock {
+  const o = obj(v, path);
+  if (o.kind !== 'text') bad(`${path}.kind`, 'が text になっていない');
+  if (o.id !== id) bad(`${path}.id`, `が ${id} になっていない`);
+  const b: TextBlock = {
+    kind: 'text',
+    id,
+    label: str(o.label, `${path}.label`, { max: 80 }),
+    heading: strs(o.heading, `${path}.heading`, 0, 8),
+    headingLevel: oneOf(o.headingLevel, [2, 3, 4] as const, `${path}.headingLevel`),
+    items: arr(o.items, `${path}.items`, 0, 60).map((x, i) => textItem(x, `${path}.items[${i}]`)),
+  };
+  const no = optStr(o, 'no', path, 8);
+  if (no !== undefined) b.no = no;
+  if (o.optional !== undefined) b.optional = bool(o.optional, `${path}.optional`);
+  return b;
+}
+
+function figureBlock(v: unknown, path: string): FigureBlock {
+  const o = obj(v, path);
+  if (o.kind !== 'figure') bad(`${path}.kind`, 'が figure になっていない');
+  if (o.id !== 'kekka') bad(`${path}.id`, 'が kekka になっていない');
+  const so = obj(o.size, `${path}.size`);
+  const size = { w: num(so.w, `${path}.size.w`, 1, COORD_MAX), h: num(so.h, `${path}.size.h`, 1, COORD_MAX) };
+
+  const heads: FigureHead[] = arr(o.heads, `${path}.heads`, 0, 20).map((x, i) => {
+    const p = `${path}.heads[${i}]`;
+    const ho = obj(x, p);
+    return { text: str(ho.text, `${p}.text`), rect: rect(ho.rect, `${p}.rect`) };
+  });
+
+  const placeSeen = new Set<string>();
+  const places: FigurePlace[] = arr(o.places, `${path}.places`, 0, 3).map((x, i) => {
+    const p = `${path}.places[${i}]`;
+    const po = obj(x, p);
+    const id = oneOf(po.id, PLACE_IDS, `${p}.id`);
+    if (placeSeen.has(id)) bad(`${p}.id`, 'が重なっている');
+    placeSeen.add(id);
+    return { id, name: strs(po.name, `${p}.name`, 0, 6), sub: strs(po.sub, `${p}.sub`, 0, 6), who: strs(po.who, `${p}.who`, 0, 6), rect: rect(po.rect, `${p}.rect`) };
+  });
+
+  const cardSeen = new Set<string>();
+  const cards: FigureCard[] = arr(o.cards, `${path}.cards`, 0, 60).map((x, i) => {
+    const p = `${path}.cards[${i}]`;
+    const co = obj(x, p);
+    const id = str(co.id, `${p}.id`, { min: 1, max: 40 });
+    if (cardSeen.has(id)) bad(`${p}.id`, `「${id}」が重なっている`);
+    cardSeen.add(id);
+    const vo = obj(co.voice, `${p}.voice`);
+    const card: FigureCard = {
+      id,
+      place: oneOf(co.place, PLACE_IDS, `${p}.place`),
+      rect: rect(co.rect, `${p}.rect`),
+      name: strs(co.name, `${p}.name`, 0, 6),
+      things: strs(co.things, `${p}.things`, 0, 20),
+      voice: { lines: strs(vo.lines, `${p}.voice.lines`, 0, 12), by: oneOf(vo.by, PKEYS, `${p}.voice.by`) },
+      emphasis: oneOf(co.emphasis, ['normal', 'strong', 'dashed'] as const, `${p}.emphasis`),
+    };
+    const tag = optStr(co, 'tag', p, 200);
+    if (tag !== undefined) card.tag = tag;
+    const pre = optStr(co, 'pre', p, 200);
+    if (pre !== undefined) card.pre = pre;
+    if (co.counts !== undefined) {
+      const cn = obj(co.counts, `${p}.counts`);
+      const counts: Partial<Record<ParticipantKey, number>> = {};
+      for (const k of Object.keys(cn)) {
+        const key = oneOf(k, PKEYS, `${p}.counts のキー`);
+        const n = num(cn[k], `${p}.counts.${k}`, 0, 9999);
+        if (!Number.isInteger(n)) bad(`${p}.counts.${k}`, 'が整数になっていない');
+        counts[key] = n;
+      }
+      card.counts = counts;
+    }
+    return card;
+  });
+
+  const relSeen = new Set<string>();
+  const relations: FigureRelation[] = arr(o.relations, `${path}.relations`, 0, 80).map((x, i) => {
+    const p = `${path}.relations[${i}]`;
+    const ro = obj(x, p);
+    const id = str(ro.id, `${p}.id`, { min: 1, max: 40 });
+    if (relSeen.has(id)) bad(`${p}.id`, `「${id}」が重なっている`);
+    relSeen.add(id);
+    const from = str(ro.from, `${p}.from`, { min: 1, max: 40 });
+    const to = str(ro.to, `${p}.to`, { min: 1, max: 40 });
+    if (!cardSeen.has(from)) bad(`${p}.from`, `のカード「${from}」が無い`);
+    if (!cardSeen.has(to)) bad(`${p}.to`, `のカード「${to}」が無い`);
+    const lo = obj(ro.labelRect, `${p}.labelRect`);
+    const rel: FigureRelation = {
+      id,
+      from,
+      to,
+      points: arr(ro.points, `${p}.points`, 1, 40).map((q, j) => pt(q, `${p}.points[${j}]`)),
+      label: str(ro.label, `${p}.label`),
+      labelRect: {
+        x: num(lo.x, `${p}.labelRect.x`, -COORD_MAX, COORD_MAX),
+        y: num(lo.y, `${p}.labelRect.y`, -COORD_MAX, COORD_MAX),
+        w: num(lo.w, `${p}.labelRect.w`, 0, COORD_MAX),
+        align: oneOf(lo.align, ['left', 'center'] as const, `${p}.labelRect.align`),
+      },
+      line: oneOf(ro.line, ['solid', 'dashed'] as const, `${p}.line`),
+      arrow: bool(ro.arrow, `${p}.arrow`),
+    };
+    const detail = optStr(ro, 'detail', p);
+    if (detail !== undefined) rel.detail = detail;
+    if (ro.strong !== undefined) rel.strong = bool(ro.strong, `${p}.strong`);
+    const alt = optStr(ro, 'alt', p);
+    if (alt !== undefined) rel.alt = alt;
+    return rel;
+  });
+
+  const groups: FigureGroup[] = arr(o.groups, `${path}.groups`, 0, 20).map((x, i) => {
+    const p = `${path}.groups[${i}]`;
+    const go = obj(x, p);
+    const g: FigureGroup = { id: str(go.id, `${p}.id`, { min: 1, max: 40 }), rect: rect(go.rect, `${p}.rect`) };
+    if (go.note !== undefined) {
+      const no = obj(go.note, `${p}.note`);
+      g.note = { text: str(no.text, `${p}.note.text`), at: pt(no.at, `${p}.note.at`), w: num(no.w, `${p}.note.w`, 0, COORD_MAX) };
+    }
+    return g;
+  });
+
+  const lg = obj(o.legend, `${path}.legend`);
+  const fig: FigureBlock = {
+    kind: 'figure',
+    id: 'kekka',
+    label: str(o.label, `${path}.label`, { max: 80 }),
+    heading: strs(o.heading, `${path}.heading`, 0, 8),
+    size,
+    heads,
+    places,
+    cards,
+    relations,
+    groups,
+    legend: { title: str(lg.title, `${path}.legend.title`), lines: strs(lg.lines, `${path}.legend.lines`, 0, 30), rect: rect(lg.rect, `${path}.legend.rect`) },
+    caption: str(o.caption, `${path}.caption`),
+  };
+  const no = optStr(o, 'no', path, 8);
+  if (no !== undefined) fig.no = no;
+  return fig;
+}
+
+function utf8Length(s: string): number {
+  let n = 0;
+  for (let i = 0; i < s.length; i += 1) {
+    const c = s.charCodeAt(i);
+    if (c < 0x80) n += 1;
+    else if (c < 0x800) n += 2;
+    else if (c >= 0xd800 && c <= 0xdbff) {
+      n += 4;
+      i += 1;
+    } else n += 3;
+  }
+  return n;
+}
+
+export function validatePack(json: unknown): ValidateResult {
+  try {
+    let text: string;
+    try {
+      text = JSON.stringify(json) ?? '';
+    } catch {
+      return { ok: false, reason: '内容のファイルが読めなかった。' };
+    }
+    if (utf8Length(text) > PACK_BYTES_MAX) return { ok: false, reason: '内容のファイルが大きすぎる（1MB まで）。' };
+    const o = obj(json, '');
+    if (o.v !== 1) bad('v', 'が 1 になっていない');
+    const kind = oneOf(o.kind, ['dummy', 'real'] as const, 'kind');
+    const name = str(o.name, 'name', { min: 1, max: 60 });
+    const po = obj(o.participants, 'participants');
+    const participants = {} as ContentPack['participants'];
+    for (const k of PKEYS) {
+      const p = obj(po[k], `participants.${k}`);
+      participants[k] = { letter: str(p.letter, `participants.${k}.letter`, { min: 1, max: 12 }), sushi: str(p.sushi, `participants.${k}.sushi`, { min: 1, max: 12 }) };
+    }
+    const bo = obj(o.blocks, 'blocks');
+    for (const k of Object.keys(bo)) {
+      if (!(BLOCK_IDS as string[]).includes(k)) bad(`blocks.${k.slice(0, 20)}`, 'は知らないブロック');
+    }
+    if (bo.title === undefined) bad('blocks.title', 'が無い');
+    const blocks = {} as ContentPack['blocks'];
+    for (const id of BLOCK_IDS as BlockId[]) {
+      const v = bo[id];
+      if (v === undefined) continue;
+      const path = `blocks.${id}`;
+      let b: Block;
+      if (id === 'title') b = titleBlock(v, path);
+      else if (id === 'kekka') b = figureBlock(v, path);
+      else b = textBlock(v, id, path);
+      (blocks as Record<string, Block>)[id] = b;
+    }
+    return { ok: true, pack: { v: 1, kind, name, participants, blocks } };
+  } catch (e) {
+    if (e instanceof Bad) return { ok: false, reason: e.message };
+    return { ok: false, reason: '内容のファイルが読めなかった。' };
+  }
+}

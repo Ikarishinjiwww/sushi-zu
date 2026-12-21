@@ -1,0 +1,365 @@
+/* ── のれん（上のバー） ── */
+.bar {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--ui-bar-h);
+  padding: 0 10px 0 14px;
+  background: var(--ui-ai-900);
+  color: var(--ui-on-dark);
+  container-type: inline-size;
+  container-name: bar;
+  /* のれんの織り目（ごく薄く） */
+  background-image:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 60%);
+}
+.bar::after {
+  /* 下のふち: 白木の細い線 */
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -2px;
+  height: 2px;
+  background: linear-gradient(90deg, var(--ui-hinoki-400), var(--ui-hinoki-200) 40%, var(--ui-hinoki-400));
+  opacity: 0.9;
+  pointer-events: none;
+  z-index: 1;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding-right: 6px;
+}
+.brandName {
+  font-family: var(--ui-font-display);
+  font-feature-settings: 'palt';
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: 0.04em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.sep {
+  width: 1px;
+  height: 26px;
+  background: var(--ui-line-dark);
+  flex: none;
+}
+.spacer {
+  flex: 1;
+  min-width: 4px;
+}
+.status {
+  max-width: 22em;
+  margin-right: 6px;
+  padding: 4px 10px;
+  border-radius: var(--ui-r-pill);
+  background: rgba(255, 253, 249, 0.12);
+  color: rgba(255, 253, 249, 0.86);
+  font-size: var(--ui-fs-12);
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.right {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+@container bar (max-width: 1380px) {
+  .brandName {
+    display: none;
+  }
+}
+
+/* ── ミッション ── */
+.missions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+  flex: none;
+}
+.step {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 44px;
+  padding: 0 10px 0 7px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ui-on-dark-2);
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color var(--ui-d-fast) var(--ui-ease),
+    color var(--ui-d-fast) var(--ui-ease);
+}
+.step:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.step:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ui-ai-900), 0 0 0 4.5px #8fb4ff;
+}
+.step[data-state='done'] {
+  color: #dfe5f2;
+}
+.step[data-state='current'] {
+  color: #fff;
+}
+.plateWrap {
+  display: block;
+  transition: transform var(--ui-d-spring) var(--ui-bounce);
+}
+.step[data-state='current'] .plateWrap {
+  transform: translateY(-3px) scale(1.12);
+}
+.step:active .plateWrap {
+  transform: scale(0.9);
+}
+.stepName {
+  position: relative;
+}
+/* 自分が見ているところ（いまのミッションとちがうとき）に下線 */
+.step[data-viewing='true']::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.8;
+}
+.link {
+  width: 10px;
+  height: 2px;
+  flex: none;
+  border-radius: 2px;
+  background: rgba(185, 195, 217, 0.25);
+}
+.linkDone {
+  background: rgba(185, 195, 217, 0.6);
+}
+@container bar (max-width: 1240px) {
+  .step:not([data-state='current']) .stepName {
+    display: none;
+  }
+  .step:not([data-state='current']) {
+    padding: 0 6px;
+  }
+}
+@container bar (max-width: 900px) {
+  .step[data-state='current'] .stepName {
+    display: none;
+  }
+  .link {
+    width: 4px;
+  }
+}
+
+/* ── 時間 ── */
+.timer {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px 0 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: #fff;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex: none;
+}
+.timerLight {
+  background: var(--ui-shari-2);
+  color: var(--ui-ink);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+}
+.timerWord {
+  font-weight: 500;
+  opacity: 0.8;
+  font-size: var(--ui-fs-12);
+}
+.timerOver {
+  background: rgba(242, 193, 78, 0.16);
+  color: var(--ui-tamago);
+}
+.timerLight.timerOver {
+  background: var(--ui-tamago-100);
+  color: var(--ui-tamago-ink);
+}
+.ring {
+  display: block;
+  transform: rotate(-90deg);
+}
+.ringTrack {
+  stroke: currentColor;
+  opacity: 0.25;
+}
+.ringFill {
+  stroke: currentColor;
+  transition: stroke-dashoffset 1s linear;
+}
+@container bar (max-width: 980px) {
+  .timerWord {
+    display: none;
+  }
+}
+
+/* ── つながり ── */
+.conn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.connDot {
+  position: relative;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--dot);
+  box-shadow: 0 0 0 2px var(--dot-ring, transparent);
+}
+.connDot[data-state='syncing']::after,
+.connDot[data-state='offline']::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 2px solid var(--dot);
+  opacity: 0;
+  animation: ping 1.6s var(--ui-ease) infinite;
+}
+@keyframes ping {
+  0% {
+    opacity: 0.7;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+:global(.ui-root[data-motion='reduce']) .connDot::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.ui-root:not([data-motion='full'])) .connDot::after {
+    animation: none;
+  }
+}
+
+/* ── 組員 ── */
+.membersBtn {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.membersBtn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+.membersBtn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ui-ai-900), 0 0 0 4.5px #8fb4ff;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.member {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 8px;
+  border-radius: 12px;
+}
+.memberNew {
+  animation: memberIn var(--ui-d-spring) var(--ui-spring) both;
+}
+@keyframes memberIn {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+}
+.memberText {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.memberName {
+  font-weight: 700;
+  font-size: var(--ui-fs-15);
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.memberSub {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  line-height: 1.4;
+}
+.memberIcons {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-ink-3);
+}
+.waitingSlot {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 8px;
+  color: var(--ui-ink-3);
+  font-size: var(--ui-fs-13);
+}
+.waitingPlate {
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 2px dashed var(--ui-line-2);
+  flex: none;
+}

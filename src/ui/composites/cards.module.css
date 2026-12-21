@@ -1,0 +1,168 @@
+.thumb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  padding: 8px;
+  background: var(--ui-stage);
+  background-image: radial-gradient(ellipse 70% 70% at 50% 40%, rgba(255, 250, 240, 0.6), transparent 70%);
+}
+.thumbSheet {
+  position: relative;
+  width: 100%;
+  background: #fff;
+  box-shadow: 0 1px 1px rgba(40, 32, 24, 0.1), 0 6px 12px -6px rgba(40, 32, 24, 0.3);
+  overflow: hidden;
+}
+.thumbSheet[data-orientation='landscape'] {
+  aspect-ratio: 4494 / 3179;
+}
+.thumbSheet[data-orientation='portrait'] {
+  aspect-ratio: 3179 / 4494;
+  width: 62%;
+}
+.grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.grid1 {
+  display: grid;
+  gap: 10px;
+}
+.hint {
+  display: block;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  line-height: 1.45;
+}
+.vote {
+  box-sizing: border-box;
+}
+.votePreview {
+  box-sizing: border-box;
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 78px;
+  padding: 40px 14px 12px;
+  background: #fff;
+}
+.voteKind {
+  position: absolute;
+  top: 8px;
+  left: 10px;
+}
+.voters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+}
+.voteCount {
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.voteBar {
+  position: relative;
+  height: 6px;
+  margin: 0 12px 2px;
+  border-radius: 6px;
+  background: var(--ui-shari-2);
+  overflow: hidden;
+}
+.voteBarFill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--ui-ai-700);
+  transform-origin: 0 50%;
+  transition: transform var(--ui-d-slow) var(--ui-spring);
+}
+.decided {
+  box-shadow: 0 0 0 2.5px var(--ui-wasabi), var(--ui-shadow-2) !important;
+}
+.sketch {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* ふんいきのカード: 合わせている途中 */
+.themeBusy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 253, 249, 0.55);
+  color: var(--ui-ai-700);
+  pointer-events: none;
+}
+/* ふんいきのカード: 小さな形（低い画面で 2 段そっくり見えるように）
+ * Card（primitives）の中身の形: 根 > button（絵 + 名前） / div（いいねの段）。
+ * 名前は 1 行。いいねの段は、絵の右下に重ねる（押せる大きさ 44px は残す）。 */
+.themeCompact {
+  font-size: var(--ui-fs-12);
+}
+.themeCompact .thumb {
+  padding: 4px;
+}
+.themeCompact > button > div:last-child:not(:first-child) {
+  padding: 4px 10px 5px;
+}
+.themeCompact > button > div:last-child:not(:first-child) > span:first-child {
+  font-size: var(--ui-fs-13);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.themeCompact > div:last-child:not(:first-child) {
+  position: absolute;
+  right: 8px;
+  /* 名前の 1 行（4 + 18 + 5）の上、絵の右下 */
+  bottom: 31px;
+  min-height: 0;
+  gap: 2px;
+  padding: 0 0 0 4px;
+  border-radius: 999px;
+  background: rgba(255, 253, 249, 0.92);
+  box-shadow: 0 1px 4px rgba(40, 32, 24, 0.18);
+  pointer-events: none;
+}
+.themeCompact > div:last-child:not(:first-child) > * {
+  pointer-events: auto;
+}
+.themeCompact > div:last-child:not(:first-child) button {
+  min-width: 44px;
+  height: 44px;
+  margin: -6px -4px -6px 0;
+}
+.themeCompact > div:last-child:not(:first-child) > :first-child:not(button) {
+  padding-left: 4px;
+}
+
+/* 題目の札: 小さな形（低い画面で 3 枚が見えるように）。票の数は、ボタンと同じ段の左に */
+.voteCompact .votePreview {
+  min-height: 0;
+  padding: 32px 12px 6px;
+}
+.votersInline {
+  min-height: 0;
+  white-space: nowrap;
+  margin-right: auto;
+  gap: 6px;
+}
+.voteCompact > div:last-child:not(:first-child) {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  min-height: 44px;
+  padding-left: 12px;
+}
+.voteCompact > div:last-child:not(:first-child) button {
+  min-height: 44px;
+}
+.votersRow {
+  flex-basis: 100%;
+  min-height: 28px;
+  padding-top: 2px;
+}

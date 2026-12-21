@@ -1,0 +1,77 @@
+/**
+ * 題目。幅が広いとき（3600px 以上）は、左に題目と副題、右に結論の一句と所属（素案の組み方）。
+ * 狭いときは、題目・副題を上に、その下に一句と所属を左右にならべる。
+ */
+import { useContext } from 'preact/hooks';
+import type { TitleBlock as TB } from '../contracts/content.ts';
+import { TYPE, BASELINE } from '../contracts/poster.ts';
+import { Art } from './Art.tsx';
+import { Ctx } from './ctx.ts';
+import { FitLine, R } from './Rich.tsx';
+import { startsWithOpenBracket } from './rich.ts';
+
+export const TITLE_WIDE_MIN = 3600;
+
+export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; grow?: number }) {
+  const ctx = useContext(Ctx)!;
+  const variants = Array.isArray(block.variants) ? block.variants : [];
+  const v = variants.find((x) => x && x.id === ctx.design.titleVariant) ?? variants[0];
+  const width = ctx.widths.title ?? 0;
+  const wide = width >= TITLE_WIDE_MIN;
+  const s = ctx.scale;
+  const h1Scale = v && typeof v.h1Scale === 'number' && Number.isFinite(v.h1Scale) ? Math.min(2, Math.max(0.5, v.h1Scale)) : 1;
+  const h1 = Array.isArray(v?.h1) ? v!.h1 : [];
+  const lead = Array.isArray(v?.lead) ? v!.lead : [];
+  const identity = Array.isArray(block.identity) ? block.identity : [];
+  const groupAsset = ctx.design.slots?.group;
+  const groupSrc = groupAsset ? ctx.assets.src(groupAsset) : null;
+  const fs = TYPE.title.h1[0] * h1Scale * s;
+  const lh = TYPE.title.h1[1] * h1Scale * s;
+  return (
+    <section
+      data-block="title"
+      class="p-title"
+      data-part="title"
+      data-wide={wide ? '1' : '0'}
+      data-edge-top={edgeTop ? '1' : '0'}
+      data-short={h1.length <= 1 ? '1' : '0'}
+      style={{ '--title-min': `${BASELINE.titleH * s}px`, flexGrow: grow != null ? String(grow) : undefined }}
+    >
+      <div class="p-title-main">
+        <h1 class="p-h1" data-fg="" data-fit-min="0.6" style={{ fontSize: `${fs}px`, lineHeight: `${lh}px` }}>
+          {h1.map((line, i) => (
+            <FitLine key={i} text={line} hang={startsWithOpenBracket(line)} />
+          ))}
+        </h1>
+        {v?.sub ? (
+          <p class="p-sub">
+            <R text={v.sub} />
+          </p>
+        ) : null}
+      </div>
+      <div class="p-title-side" style={{ width: wide ? `${1480 * s}px` : undefined }}>
+        {lead.length ? (
+          <p class="p-lead" data-fg="">
+            {lead.map((line, i) => (
+              <FitLine key={i} text={line} />
+            ))}
+          </p>
+        ) : null}
+        {identity.length || groupAsset ? (
+          <div class="p-ident">
+            {groupAsset ? (
+              <span class="p-group-mark" data-slot="group">
+                {groupSrc && groupAsset ? <Art assetId={groupAsset} /> : null}
+              </span>
+            ) : null}
+            <div class="p-ident-lines" data-fg="">
+              {identity.map((line, i) => (
+                <FitLine key={i} text={line} />
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </div>
+    </section>
+  );
+}

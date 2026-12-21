@@ -1,0 +1,226 @@
+/* レーンと、引っぱるときの影 */
+.strip {
+  position: relative;
+  -webkit-touch-callout: none;
+}
+.strip [data-dragging] {
+  opacity: 0.35;
+  transition: opacity var(--ui-d) var(--ui-ease);
+}
+
+/* ── 引っぱっている絵（ポインターについてくる） ── */
+.ghost {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 2147483200;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 96px;
+  margin: -58px 0 0 -48px;
+  pointer-events: none;
+  will-change: transform;
+  animation: ghostLift 260ms var(--ui-spring, ease-out) both;
+}
+.ghost img {
+  width: 88px;
+  height: 78px;
+  object-fit: contain;
+  border-radius: 10px;
+  filter: drop-shadow(0 10px 14px rgba(40, 30, 20, 0.28)) drop-shadow(0 2px 3px rgba(40, 30, 20, 0.2));
+  transform: rotate(-4deg);
+  transition: transform 180ms ease, opacity 180ms ease;
+}
+.ghost[data-over='slot'] img,
+.ghost[data-over='ask'] img {
+  transform: rotate(0deg) scale(0.82);
+}
+.ghost[data-over='stage'] img {
+  opacity: 0.55;
+  transform: rotate(0deg) scale(0.9);
+}
+.ghostLabel {
+  max-width: 96px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: rgba(30, 42, 68, 0.88);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ghostDrop {
+  transition: opacity 200ms ease, transform 200ms ease;
+  opacity: 0;
+}
+.ghostBack {
+  transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 240ms ease;
+  opacity: 0;
+}
+@keyframes ghostLift {
+  from {
+    opacity: 0.4;
+    scale: 0.8;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ghost,
+  .ghostDrop,
+  .ghostBack,
+  .ghost img {
+    animation: none;
+    transition: none;
+  }
+}
+
+/* ── メニュー ── */
+.menuHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 2px 10px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.menuThumb {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+}
+.menuThumb img {
+  max-width: 38px;
+  max-height: 38px;
+  object-fit: contain;
+}
+.menuTitle {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.3;
+}
+.menuTitle b {
+  font-size: var(--ui-fs-15);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menuWho {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+}
+.menuList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.menuRow {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--ui-r-sm);
+  background: transparent;
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: var(--ui-fs-15);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.menuRow > span:first-of-type,
+.menuRow > .slotText {
+  flex: 1;
+  min-width: 0;
+}
+.menuRow:hover:not(:disabled) {
+  background: var(--ui-ai-50);
+}
+.menuRow:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.menuRow:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.menuRow[data-danger] {
+  color: var(--ui-maguro);
+}
+.menuRow[data-danger]:hover:not(:disabled) {
+  background: var(--ui-maguro-100);
+}
+.sub {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  min-height: 34px;
+  padding: 0 8px 0 2px;
+  border: 0;
+  border-radius: var(--ui-r-sm);
+  background: transparent;
+  color: var(--ui-ink-2);
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  cursor: pointer;
+}
+.back:hover {
+  color: var(--ui-ink);
+}
+.back:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.subActions {
+  display: flex;
+  justify-content: flex-end;
+}
+.slotDot {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ui-line-2);
+  color: #fff;
+}
+.slotDot[data-on] {
+  background: var(--ui-wasabi);
+  box-shadow: none;
+}
+.slotText {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.slotText small {
+  font-size: var(--ui-fs-12);
+  font-weight: 500;
+  color: var(--ui-ink-3);
+}

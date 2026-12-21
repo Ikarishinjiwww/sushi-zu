@@ -1,0 +1,595 @@
+/*
+ * 編集の舞台。.poster の中には何も届かせない（ここに書くのは、この部品の箱と、上に重ねる印だけ）。
+ * 色・角・動きは src/ui の tokens（--ui-*）を使う。
+ */
+
+.stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  outline: none;
+  contain: strict;
+  --ed-ink: var(--ui-ai-700, #2c3d63);
+  --ed-ink-soft: rgba(44, 61, 99, 0.5);
+  --ed-halo: rgba(255, 255, 255, 0.92);
+  --ed-focus: var(--ui-focus, #2f6fe0);
+}
+.stage:focus-visible:not([data-pf])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--ed-focus);
+  z-index: 30;
+}
+
+/* 紙の影（画面の大きさで一定。紙の後ろ） */
+.shadow {
+  position: absolute;
+  left: var(--ed-sx, 0);
+  top: var(--ed-sy, 0);
+  width: var(--ed-sw, 0);
+  height: var(--ed-sh, 0);
+  box-shadow: var(--ui-shadow-sheet, 0 10px 30px rgba(0, 0, 0, 0.2));
+  pointer-events: none;
+}
+
+.world {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+.slot {
+  pointer-events: none;
+}
+
+/* 上に重ねる印（当たりは舞台が計算する。印そのものはポインターを受けない） */
+.overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.ui {
+  pointer-events: auto;
+}
+
+/* 紙のふち: 白い紙が白っぽい台でも見えるように */
+.edge {
+  position: absolute;
+  left: var(--ed-sx, 0);
+  top: var(--ed-sy, 0);
+  width: var(--ed-sw, 0);
+  height: var(--ed-sh, 0);
+  box-shadow: 0 0 0 1px rgba(40, 32, 24, 0.14);
+  pointer-events: none;
+}
+
+/* ───── はみ出し ───── */
+.spillLine {
+  position: absolute;
+  height: 0;
+  border-top: 2px dashed var(--ui-maguro, #b4303f);
+  pointer-events: none;
+}
+.spillTag {
+  position: absolute;
+  /* 浮いている部品と重なるときは、PosterEditor の SpillTag が上へずらす（--ed-spill-dy） */
+  transform: translate(calc(-50% + var(--ed-spill-dx, 0px)), var(--ed-spill-dy, 0px));
+  transition: transform 180ms var(--ui-ease, ease);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-maguro, #b4303f);
+  color: #fff;
+  font-size: var(--ui-fs-13, 13.5px);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--ui-shadow-2);
+}
+
+/* ───── ならべかえ ───── */
+.blockHover {
+  position: absolute;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 3px var(--ed-ink-soft);
+  pointer-events: none;
+  transition: opacity var(--ui-d-fast, 120ms) var(--ui-ease);
+}
+.blockTouch {
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 3px var(--ed-ink);
+}
+.grip {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  min-width: 44px;
+  padding: 0 10px;
+  box-sizing: border-box;
+  justify-content: center;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ed-ink);
+  color: #fff;
+  font-size: var(--ui-fs-12, 12.5px);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 0 0 2px var(--ed-halo), var(--ui-shadow-2);
+  animation: pop var(--ui-d, 220ms) var(--ui-spring, ease-out) both;
+}
+@keyframes pop {
+  from {
+    transform: translate(-50%, -50%) scale(0.6);
+    opacity: 0;
+  }
+}
+
+.divider {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 6px;
+  border-radius: 3px;
+  background: var(--ed-ink);
+  opacity: 0.28;
+  box-shadow: 0 0 0 1.5px var(--ed-halo);
+  transition:
+    opacity var(--ui-d-fast) var(--ui-ease),
+    width var(--ui-d-fast) var(--ui-ease),
+    background-color var(--ui-d-fast) var(--ui-ease);
+}
+.dividerOn {
+  opacity: 1;
+  width: 8px;
+}
+.dividerLimit {
+  background: var(--ui-tamago, #f2c14e);
+  opacity: 1;
+}
+.dividerLine {
+  position: absolute;
+  width: 0;
+  border-left: 2px solid var(--ed-ink);
+  transform: translateX(-1px);
+  opacity: 0.55;
+}
+.dividerLineLimit {
+  border-left-color: var(--ui-tamago, #f2c14e);
+  opacity: 1;
+}
+
+.preview {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 6px;
+  border: 1.5px dashed rgba(44, 61, 99, 0.6);
+  background: rgba(231, 235, 244, 0.2);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
+  transition:
+    left 160ms var(--ui-ease),
+    top 160ms var(--ui-ease),
+    width 160ms var(--ui-ease),
+    height 160ms var(--ui-ease);
+}
+.previewMe {
+  border: 2px solid var(--ed-ink);
+  background: rgba(197, 205, 224, 0.62);
+}
+.bar {
+  position: absolute;
+  border-radius: 3px;
+  background: var(--ed-ink);
+  box-shadow: 0 0 0 2px var(--ed-halo), 0 4px 14px rgba(44, 61, 99, 0.35);
+  transition:
+    left 110ms var(--ui-ease),
+    top 110ms var(--ui-ease),
+    width 110ms var(--ui-ease),
+    height 110ms var(--ui-ease);
+}
+.bar::before,
+.bar::after {
+  content: '';
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--ed-ink);
+  box-shadow: 0 0 0 2px var(--ed-halo);
+}
+.barV::before {
+  left: 50%;
+  top: 0;
+  transform: translate(-50%, -50%);
+}
+.barV::after {
+  left: 50%;
+  bottom: 0;
+  transform: translate(-50%, 50%);
+}
+.barH::before {
+  top: 50%;
+  left: 0;
+  transform: translate(-50%, -50%);
+}
+.barH::after {
+  top: 50%;
+  right: 0;
+  transform: translate(50%, -50%);
+}
+.near {
+  position: absolute;
+  border-radius: 2px;
+  background: var(--ed-ink);
+  opacity: 0.32;
+  box-shadow: 0 0 0 1.5px var(--ed-halo);
+  animation: fadeIn var(--ui-d) var(--ui-ease) both;
+}
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+  }
+}
+.ghostRing {
+  position: absolute;
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--ed-ink);
+}
+.ghostNo {
+  box-shadow: 0 0 0 2px var(--ui-ink-3, #776d64);
+}
+.tag {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-shari, #fffdf9);
+  color: var(--ui-ink, #2a2420);
+  font-size: var(--ui-fs-13, 13.5px);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--ui-shadow-2);
+}
+.tagDim {
+  color: var(--ui-ink-2, #5e554d);
+}
+.lockPill {
+  position: absolute;
+  transform: translate(-50%, 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 14px 0 4px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-shari, #fffdf9);
+  color: var(--ui-ink, #2a2420);
+  font-size: var(--ui-fs-13, 13.5px);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--ui-shadow-2);
+  animation: drop var(--ui-d-slow, 420ms) var(--ui-spring) both;
+}
+@keyframes drop {
+  from {
+    transform: translate(-50%, -8px);
+    opacity: 0;
+  }
+}
+
+/* ───── 絵 ───── */
+.lifted {
+  position: absolute;
+  transform-origin: 50% 50%;
+}
+.lifted > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  filter: drop-shadow(0 10px 14px rgba(40, 30, 20, 0.28));
+  -webkit-user-drag: none;
+}
+.frame {
+  position: absolute;
+  transform-origin: 50% 50%;
+  box-sizing: border-box;
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 2.5px var(--ed-ink);
+}
+.frameHover {
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 2px var(--ed-ink-soft);
+}
+.handle {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: #fff;
+  border: 2.5px solid var(--ed-ink);
+  transform: translate(-50%, -50%);
+  box-shadow: 0 1px 3px rgba(30, 20, 10, 0.3);
+  transition: transform var(--ui-d-fast) var(--ui-ease);
+}
+.handleOn {
+  transform: translate(-50%, -50%) scale(1.25);
+  background: var(--ui-ai-100, #e7ebf4);
+}
+.handleNw {
+  left: 0;
+  top: 0;
+}
+.handleNe {
+  left: 100%;
+  top: 0;
+}
+.handleSe {
+  left: 100%;
+  top: 100%;
+}
+.handleSw {
+  left: 0;
+  top: 100%;
+}
+.stem {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  width: 0;
+  height: 28px;
+  border-left: 2px solid var(--ed-ink);
+  transform: translateX(-1px);
+}
+.rotate {
+  position: absolute;
+  left: 50%;
+  top: -28px;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--ed-ink);
+  color: #fff;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 0 2px var(--ed-halo), 0 2px 5px rgba(30, 20, 10, 0.3);
+}
+.rotateOn {
+  background: var(--ui-ai-600, #3a5082);
+}
+.angle {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--ui-ai-900, #1e2a44);
+  color: #fff;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  line-height: 24px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.tools {
+  position: absolute;
+  transform: translate(-50%, 0);
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-shari, #fffdf9);
+  box-shadow: var(--ui-shadow-2), 0 0 0 1px var(--ui-line);
+  pointer-events: auto;
+  animation: pop2 var(--ui-d) var(--ui-spring) both;
+}
+@keyframes pop2 {
+  from {
+    transform: translate(-50%, -4px) scale(0.9);
+    opacity: 0;
+  }
+}
+.toolBtn {
+  all: unset;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 34px;
+  min-width: 40px;
+  padding: 0 11px;
+  border-radius: var(--ui-r-pill, 999px);
+  color: var(--ui-ink, #2a2420);
+  font-size: var(--ui-fs-12, 12.5px);
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--ui-d-fast) var(--ui-ease);
+}
+.toolBtn:hover {
+  background: var(--ui-shari-2, #f7f3ec);
+}
+.toolBtn:focus-visible {
+  box-shadow: var(--ui-focus-ring);
+}
+.toolDanger {
+  color: var(--ui-maguro, #b4303f);
+}
+.lockAvatar {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  box-shadow: var(--ui-shadow-2);
+}
+/* 同じ人の別の窓が持っている絵: すしではなく、小さな札で（絵の上のふちのまんなか） */
+.lockWindow {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-shari, #fffdf9);
+  color: var(--ui-ink-2, #5e554d);
+  font-size: var(--ui-fs-12, 12.5px);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--ui-shadow-2);
+  pointer-events: none;
+}
+
+/* 素材を引っぱってきたときの影 */
+.dropGhost {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  border-radius: 6px;
+  outline: 2px dashed var(--ed-ink);
+  outline-offset: 4px;
+  opacity: 0.85;
+}
+.dropGhost > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* ───── 部分を指さす ───── */
+.part {
+  position: absolute;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 3px var(--ed-focus);
+  background: rgba(47, 111, 224, 0.06);
+  transition:
+    left 90ms var(--ui-ease),
+    top 90ms var(--ui-ease),
+    width 90ms var(--ui-ease),
+    height 90ms var(--ui-ease);
+}
+.partSame {
+  position: absolute;
+  border-radius: 4px;
+  outline: 1.5px dashed rgba(47, 111, 224, 0.75);
+  outline-offset: 1px;
+  background: rgba(47, 111, 224, 0.07);
+}
+.partKey {
+  outline: 2.5px solid var(--ed-focus);
+  background: rgba(47, 111, 224, 0.1);
+}
+.partTag {
+  position: absolute;
+  transform: translate(0, -100%);
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px 6px 6px 2px;
+  background: var(--ed-focus);
+  color: #fff;
+  font-size: var(--ui-fs-12, 12.5px);
+  font-weight: 700;
+  line-height: 24px;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1.5px var(--ed-halo);
+}
+
+/* ───── お知らせ・説明 ───── */
+.notice {
+  position: absolute;
+  transform: translate(-50%, 0);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 3px 6px 3px 14px;
+  box-sizing: border-box;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-ai-900, #1e2a44);
+  color: #fff;
+  font-size: var(--ui-fs-13, 13.5px);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--ui-shadow-3);
+  animation: drop var(--ui-d) var(--ui-spring) both;
+  z-index: 20;
+}
+.noticeAvatar {
+  padding-left: 4px;
+}
+.noticePlain {
+  padding-right: 14px;
+}
+.noticeBtn {
+  all: unset;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 12px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.noticeBtn:hover {
+  background: rgba(255, 255, 255, 0.24);
+}
+.noticeBtn:focus-visible {
+  box-shadow: 0 0 0 2px #fff;
+}
+.caption {
+  position: absolute;
+  left: 16px;
+  bottom: 14px;
+  max-width: calc(100% - 32px);
+  padding: 4px 10px;
+  border-radius: var(--ui-r-sm, 10px);
+  background: rgba(255, 253, 249, 0.82);
+  color: var(--ui-ink-2, #5e554d);
+  font-size: var(--ui-fs-12, 12.5px);
+  font-weight: 500;
+  line-height: 1.5;
+  box-shadow: 0 0 0 1px var(--ui-line);
+}
+
+/* ───── みんなのカーソル ───── */
+.cursors {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+  overflow: hidden;
+}
+.cursorWrap {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  transition: opacity var(--ui-d) var(--ui-ease);
+}
+.cursorGone {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview,
+  .bar,
+  .part {
+    transition: none;
+  }
+}

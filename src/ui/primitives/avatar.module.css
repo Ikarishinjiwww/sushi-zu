@@ -1,0 +1,125 @@
+.avatar {
+  box-sizing: border-box;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: inset 0 0 0 2px var(--av-ring, var(--ui-line-2));
+}
+.avatar > svg:first-child {
+  transform: translateY(2%);
+}
+.away {
+  opacity: 0.5;
+  filter: grayscale(0.7);
+}
+.appear {
+  animation: pop var(--ui-d-spring) var(--ui-bounce) both;
+}
+@keyframes pop {
+  from {
+    transform: scale(0.3);
+    opacity: 0;
+  }
+}
+.hostMark {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  display: grid;
+  place-items: center;
+  width: 44%;
+  height: 44%;
+  min-width: 14px;
+  min-height: 14px;
+  border-radius: 50%;
+  background: var(--ui-ai-700);
+  color: #fff;
+  box-shadow: 0 0 0 2px #fff;
+}
+
+.stack {
+  display: inline-flex;
+  align-items: center;
+  flex-direction: row;
+}
+.stackItem {
+  display: inline-flex;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--stack-bg, #fff);
+}
+.stackItem + .stackItem {
+  margin-left: calc(var(--stack-size) * -0.28);
+}
+.more {
+  box-sizing: border-box;
+  display: inline-grid;
+  place-items: center;
+  margin-left: calc(var(--stack-size) * -0.28);
+  border-radius: 50%;
+  background: var(--ui-shari-2);
+  color: var(--ui-ink-2);
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  box-shadow: 0 0 0 2px var(--stack-bg, #fff), inset 0 0 0 1px var(--ui-line);
+}
+
+/* ── すしのカーソル ── */
+.cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+  will-change: transform;
+  /* 先っぽが (0,0)。位置は親が transform でわたす */
+}
+.cursorArrow {
+  display: block;
+  filter: drop-shadow(0 2px 2px rgba(30, 20, 10, 0.3));
+}
+.cursorRider {
+  position: absolute;
+  left: 13px;
+  top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.cursorSushi {
+  filter: drop-shadow(0 2px 2px rgba(30, 20, 10, 0.25));
+  animation: ride 2.4s ease-in-out infinite;
+}
+@keyframes ride {
+  50% {
+    transform: translateY(-1.5px) rotate(-4deg);
+  }
+}
+:global(.ui-root[data-motion='reduce']) .cursorSushi {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.ui-root:not([data-motion='full'])) .cursorSushi {
+    animation: none;
+  }
+}
+.tag {
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 7px 7px 7px 2px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 22px;
+  white-space: nowrap;
+  box-shadow: 0 2px 6px -1px rgba(30, 20, 10, 0.3);
+  max-width: 9em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tagNote {
+  font-weight: 500;
+  opacity: 0.85;
+  margin-left: 4px;
+}

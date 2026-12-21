@@ -1,0 +1,236 @@
+/* ならべる */
+.peek {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.quiet {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 2px 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-3);
+}
+.readOnly {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--ui-shari-2);
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+
+.presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  align-items: stretch;
+}
+.preset {
+  min-width: 0;
+  display: flex;
+}
+.preset > * {
+  flex: 1;
+  min-width: 0;
+}
+.presetMedia {
+  position: relative;
+}
+.voters {
+  position: absolute;
+  left: 14px;
+  bottom: 12px;
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: var(--ui-shadow-1);
+}
+.busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(255, 253, 249, 0.55);
+  color: var(--ui-ai-700);
+}
+
+.hint {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.hintArt {
+  flex: none;
+  width: 84px;
+  height: 56px;
+}
+.hintText {
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.55;
+  color: var(--ui-ink-2);
+}
+
+/* ブロックが右へ動いて、もどる。まんなかの枠がそれに合わせて動く（transform だけ。止めると止まる） */
+.hintBlock {
+  animation: hintMove 3.6s var(--ui-ease) infinite;
+}
+.hintDivider {
+  transform-origin: 60px 48px;
+  animation: hintGap 3.6s var(--ui-ease) infinite;
+}
+@keyframes hintMove {
+  0%,
+  12% {
+    transform: translate(0, 0);
+  }
+  42%,
+  62% {
+    transform: translate(37px, 24px);
+  }
+  90%,
+  100% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes hintGap {
+  0%,
+  12% {
+    transform: none;
+  }
+  42%,
+  62% {
+    transform: scaleY(0.98);
+  }
+  100% {
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hintBlock,
+  .hintDivider {
+    animation: none;
+  }
+}
+:global(.ui-root[data-motion='reduce']) .hintBlock,
+:global(.ui-root[data-motion='reduce']) .hintDivider {
+  animation: none;
+}
+
+.fine {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* ── おさまり: 紙におさめる ── */
+.changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 2px 2px 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.change {
+  display: inline-block;
+  padding: 1px 9px;
+  border-radius: 999px;
+  background: var(--ui-shari-2);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.plan {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.planHead {
+  margin: 2px 2px 0;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ui-ink);
+}
+.options {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.option {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 12px 7px 14px;
+  border: 0;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ui-line-2), 0 1px 0 rgba(42, 36, 32, 0.06);
+  font: inherit;
+  color: var(--ui-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--ui-d, 0.16s) ease, background-color var(--ui-d, 0.16s) ease, transform 0.12s ease;
+}
+.option:hover:not([aria-disabled='true']) {
+  background: var(--ui-ai-50);
+  box-shadow: 0 0 0 1.5px var(--ui-ai-300);
+}
+.option:active:not([aria-disabled='true']) {
+  transform: scale(0.985);
+}
+.option:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.option[aria-disabled='true'] {
+  cursor: default;
+  background: var(--ui-shari-2);
+  box-shadow: 0 0 0 1px var(--ui-line);
+  color: var(--ui-ink-3);
+}
+.optionLabel {
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.optionResult {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  max-width: 55%;
+  font-size: var(--ui-fs-12);
+  line-height: 1.35;
+  text-align: right;
+  color: var(--ui-ink-3);
+}
+.option[data-fits='1'][data-readable='1'] .optionResult {
+  color: var(--ui-wasabi);
+  font-weight: 700;
+}
+.option[data-fits='then'] .optionResult {
+  color: var(--ui-ai-700);
+}
+.option[data-fits='1'][data-readable='0'] .optionResult {
+  color: var(--ui-tamago-ink);
+}

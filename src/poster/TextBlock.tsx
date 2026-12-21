@@ -1,0 +1,261 @@
+/**
+ * 文字のブロック（問い・方法・まとめ・考察・限界・シールの欄・引用文献・謝辞）。
+ */
+import { useContext } from 'preact/hooks';
+import type { ParticipantKey, Rich, TextBlock as TBlock, TextItem } from '../contracts/content.ts';
+import { Ctx } from './ctx.ts';
+import type { RenderCtx } from './ctx.ts';
+import { Frame } from './Frame.tsx';
+import { FitLine, Marker, R } from './Rich.tsx';
+import { parseRich, whoText } from './rich.ts';
+import { panelInset } from './theme.ts';
+
+const arr = <T,>(v: T[] | undefined | null): T[] => (Array.isArray(v) ? v : []);
+
+/** "{A}" だけのキーなら、その協力者 */
+function soleWho(key: Rich): ParticipantKey | null {
+  const sp = parseRich(key);
+  return sp.length === 1 && sp[0].kind === 'who' ? sp[0].key : null;
+}
+
+export function Label({ no, label }: { no?: string; label: Rich }) {
+  return (
+    <div class="p-label" data-part="label" data-has-no={no ? '1' : '0'}>
+      {no ? <span class="p-no">{no}</span> : null}
+      {no ? <span class="p-label-sep">{'\u3000'}</span> : null}
+      <span class="p-label-text">
+        <R text={label} />
+      </span>
+    </div>
+  );
+}
+
+export function Heading({ lines, level }: { lines: string[]; level: 2 | 3 | 4 }) {
+  if (!lines.length) return null;
+  const Tag = (level === 2 ? 'h2' : level === 3 ? 'h3' : 'h4') as 'h2';
+  return (
+    <Tag class={`p-h p-h${level}`} data-part="heading">
+      <span class="p-h-in" data-fg="">
+        {lines.map((l, i) => (
+          <FitLine key={i} text={l} />
+        ))}
+      </span>
+    </Tag>
+  );
+}
+
+function Item({ it, idx }: { it: TextItem; idx: number }) {
+  const ctx = useContext(Ctx)!;
+  switch (it?.t) {
+    case 'p':
+      return (
+        <p class="p-p" data-part="body" data-minbody="body">
+          <R text={it.text} />
+        </p>
+      );
+    case 'small':
+      return (
+        <p class="p-small" data-part="body">
+          <R text={it.text} />
+        </p>
+      );
+    case 'lines':
+      return (
+        <div class="p-lines" data-part="body" data-fg="" data-minbody="small">
+          {arr(it.lines).map((l, i) => (
+            <FitLine key={i} text={l} />
+          ))}
+        </div>
+      );
+    case 'rows':
+      return (
+        <div class="p-rows-wrap" data-part="body">
+          {it.caption ? (
+            <div class="p-rows-cap">
+              <R text={it.caption} />
+            </div>
+          ) : null}
+          <div class="p-rows" data-fg="" data-minbody="body">
+            {arr(it.rows).map((r, i) => {
+              const who = soleWho(r?.key ?? '');
+              return (
+                <div class="p-row" key={i}>
+                  <span class="p-key" data-p={who ?? undefined}>
+                    {who && ctx.names === 'sushi' ? (
+                      <>
+                        <Marker k={who} />
+                        <span class="p-key-name">{whoText(ctx.pack, who, false, 'sushi')}</span>
+                      </>
+                    ) : (
+                      <R text={r?.key ?? ''} />
+                    )}
+                  </span>
+                  <FitLine text={r?.text ?? ''} />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    case 'pair':
+      return (
+        <div class="p-pair" data-part="body">
+          {/* a は、わざと小さくした脇の声。読む文字の下限（minBodyMm・minTextMm）には数えない */}
+          <p class="p-pair-a">
+            {it.a?.label ? (
+              <b class="p-b p-pair-label">
+                <R text={it.a.label} />
+              </b>
+            ) : null}
+            {it.a?.label ? '\u3000' : null}
+            <R text={it.a?.text ?? ''} />
+          </p>
+          <p class="p-pair-b" data-minbody="body">
+            {it.b?.label ? (
+              <b class="p-b p-pair-label">
+                <R text={it.b.label} />
+              </b>
+            ) : null}
+            {it.b?.label ? '\u3000' : null}
+            <R text={it.b?.text ?? ''} />
+          </p>
+        </div>
+      );
+    case 'cols':
+      return (
+        <div class="p-cols" data-part="body" data-minbody="small" data-stack="">
+          {arr(it.cols).map((c, i) => (
+            <div class="p-col" key={i} data-fg="">
+              {c?.label ? (
+                <FitLine cls="p-col-label">
+                  <b class="p-b">
+                    <R text={c.label} />
+                  </b>
+                </FitLine>
+              ) : null}
+              {arr(c?.lines).map((l, j) => (
+                <FitLine key={j} text={l} />
+              ))}
+            </div>
+          ))}
+        </div>
+      );
+    case 'boxes':
+      return <Boxes labels={arr(it.labels)} note={it.note} idx={idx} />;
+    case 'refs':
+      return (
+        <div class="p-refs" data-part="body">
+          {arr(it.cols)
+            .flatMap((c) => arr(c))
+            .map((e, i) => (
+              <p class="p-ref" key={i}>
+                <R text={e} />
+              </p>
+            ))}
+        </div>
+      );
+    default:
+      return null;
+  }
+}
+
+function Boxes({ labels, note, idx }: { labels: Rich[]; note?: Rich; idx: number }) {
+  const ctx = useContext(Ctx)!;
+  const rough = ctx.theme.shape.stroke === 'rough';
+  return (
+    <div class="p-boxes-wrap" data-part="body">
+      <div class="p-boxes">
+        {labels.map((l, i) => {
+          const fid = `box-${idx}-${i}`;
+          const fr = ctx.frames[fid];
+          return (
+            <div class="p-box" key={i} data-frame={rough ? fid : undefined}>
+              {rough && fr ? <Frame w={fr.w} h={fr.h} radius={Math.min(ctx.theme.shape.radius, 16)} id={fid} sw={ctx.theme.shape.line} rough /> : null}
+              <span class="p-box-label">
+                <R text={l} />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+      {note ? (
+        <p class="p-boxes-note">
+          <R text={note} />
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * 手がき風のふんいきでは、ブロックの囲み（枠・面）も SVG のゆれる線と面で描く（CSS の枠と面は消す）。
+ * 大きさは測った値（ctx.frames）を使う。測る前は何も描かない（レイアウトには効かない）。
+ */
+export function panelFrame(ctx: RenderCtx, frameId: string, main: boolean, optional: boolean) {
+  const t = ctx.theme;
+  const rough = t.shape.stroke === 'rough';
+  const panel = t.panel;
+  const strokeOn = panel === 'box' || optional;
+  const fill = panel === 'fill' ? 'var(--soft)' : panel === 'box' ? 'var(--paper)' : undefined;
+  const border = panel === 'box' ? t.shape.line : optional ? 3 : 0;
+  if (!rough || !main || (!strokeOn && !fill)) return { frameAttr: undefined, node: null, border };
+  const fr = ctx.frames[frameId];
+  const radius = panel === 'box' || panel === 'fill' ? Math.round(t.shape.radius * 1.35) : Math.min(Math.round(t.shape.radius * 1.35), 24);
+  return {
+    frameAttr: frameId,
+    border,
+    node: fr ? (
+      <Frame
+        w={fr.w}
+        h={fr.h}
+        radius={radius}
+        id={frameId}
+        sw={border || 2}
+        rough
+        fill={fill}
+        stroke={strokeOn}
+        dash={optional ? [16, 14] : null}
+        cls="p-panel-frame"
+      />
+    ) : null,
+  };
+}
+
+export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
+  const ctx = useContext(Ctx)!;
+  const id = block.id;
+  const level = block.headingLevel === 3 || block.headingLevel === 4 ? block.headingLevel : 2;
+  const optional = !!block.optional;
+  const kind = id === 'refs' || id === 'shaji' ? 'foot' : 'main';
+  const pf = panelFrame(ctx, `panel-${id}`, kind === 'main', optional);
+  const inset = panelInset(ctx.theme, optional);
+  return (
+    <section
+      data-block={id}
+      class={`p-block p-text p-${kind}`}
+      data-level={String(level)}
+      data-optional={optional ? '1' : '0'}
+      data-part="panel"
+      data-frame={pf.frameAttr}
+      style={{
+        padding: kind === 'main' && (inset.x || inset.y) ? `${inset.y}px ${inset.x}px` : undefined,
+        margin: kind === 'main' && (inset.bleedX || inset.bleedY) ? `${-inset.bleedY}px ${-inset.bleedX}px` : undefined,
+        flexGrow: grow != null ? String(grow) : undefined,
+        '--pb': pf.border ? `${pf.border}px` : undefined,
+      }}
+    >
+      {pf.node}
+      {kind === 'foot' ? (
+        <div class="p-foot-head" data-part="label">
+          <R text={block.label} />
+        </div>
+      ) : (
+        <Label no={block.no} label={block.label} />
+      )}
+      <Heading lines={arr(block.heading)} level={level} />
+      {arr(block.items).map((it, i) => (
+        <Item key={i} it={it} idx={i} />
+      ))}
+    </section>
+  );
+}

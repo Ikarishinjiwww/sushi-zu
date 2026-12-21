@@ -1,0 +1,4 @@
+/* スマホの知らせ: 撮る画面（下に大きなボタンの帯がある）では、帯の上に出す（ボタンをふさがない） */
+.toastLift[data-testid='toasts'] {
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}

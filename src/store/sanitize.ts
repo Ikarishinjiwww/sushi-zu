@@ -1,0 +1,407 @@
+/**
+ * データベースから来た値を、画面が信じてよい形にする（こわれていれば捨てるか、近い正しい値にする）。
+ * どの関数も例外を投げない。
+ */
+import type { AiCard, AiOptions, AiRequest, AiRequestStatus, AiTarget } from '../contracts/ai.ts';
+import { REQUEST_TEXT_MAX } from '../contracts/ai.ts';
+import type { AssetData, AssetKind, AssetMeta } from '../contracts/assets.ts';
+import { ASSET_LIMITS } from '../contracts/assets.ts';
+import type { TitleVariantId } from '../contracts/content.ts';
+import { FIGURE_SCALE, SLOT_IDS, TYPE_SCALE, clampNum, sanitizeTheme } from '../contracts/design.ts';
+import type { SlotId, ThemeTokens } from '../contracts/design.ts';
+import { POSTER_PARTS } from '../contracts/poster.ts';
+import type { PosterPart } from '../contracts/poster.ts';
+import { MISSIONS, SUSHI_AVATARS } from '../contracts/room.ts';
+import type {
+  ArtStyle,
+  Cursor,
+  HistoryEntry,
+  Lock,
+  Member,
+  MissionId,
+  RoomMeta,
+  SealedPack,
+  Snapshot,
+  SushiAvatar,
+  VoteTopic,
+  VoteValue,
+} from '../contracts/room.ts';
+import type { Profile } from '../contracts/store.ts';
+import { SHIROKURO } from '../presets/themes.ts';
+
+export function rec(v: unknown): Record<string, unknown> {
+  return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+}
+
+/** 配列か、データベースが配列を {0:…} で返したもの → 配列 */
+export function list(v: unknown): unknown[] {
+  if (Array.isArray(v)) return v;
+  if (v && typeof v === 'object') return Object.values(v as Record<string, unknown>);
+  return [];
+}
+
+export function str(v: unknown, max: number, fallback = ''): string {
+  return typeof v === 'string' ? v.slice(0, max) : fallback;
+}
+
+export function num(v: unknown, fallback = 0): number {
+  return typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+}
+
+/** 呼び名・ラベルなど: 前後の空白と改行・制御文字を落として、長さを切る */
+export function cleanText(v: unknown, max: number): string {
+  if (typeof v !== 'string') return '';
+  // eslint-disable-next-line no-control-regex
+  return Array.from(v.replace(/[\u0000-\u001f\u007f]/g, ' ').trim()).slice(0, max).join('');
+}
+
+const MISSION_IDS = MISSIONS.map((m) => m.id);
+export const TITLE_IDS: TitleVariantId[] = ['toi', 'ketsuron', 'katari'];
+
+export function isMissionId(v: unknown): v is MissionId {
+  return typeof v === 'string' && (MISSION_IDS as string[]).includes(v);
+}
+
+export function readMeta(v: unknown): RoomMeta | null {
+  if (v === null || v === undefined) return null;
+  const m = rec(v);
+  return {
+    v: 1,
+    createdAt: num(m.createdAt),
+    hostUid: str(m.hostUid, 64),
+    mission: isMissionId(m.mission) ? m.mission : 'lobby',
+    missionEndsAt: Math.max(0, num(m.missionEndsAt)),
+    helperAliveAt: Math.max(0, num(m.helperAliveAt)),
+    locked: m.locked === true,
+  };
+}
+
+export function isAvatar(v: unknown): v is SushiAvatar {
+  return typeof v === 'string' && (SUSHI_AVATARS as readonly string[]).includes(v);
+}
+
+export const NAME_MAX = 8;
+
+export function readProfile(v: unknown): Profile | null {
+  const p = rec(v);
+  const name = cleanText(p.name, NAME_MAX);
+  if (!name || !isAvatar(p.avatar)) return null;
+  return { name, avatar: p.avatar, device: p.device === 'phone' ? 'phone' : 'pc' };
+}
+
+export function readMember(uid: string, v: unknown): Member | null {
+  const m = rec(v);
+  if (typeof v !== 'object' || v === null) return null;
+  return {
+    uid,
+    name: cleanText(m.name, NAME_MAX) || 'だれか',
+    avatar: isAvatar(m.avatar) ? m.avatar : 'maguro',
+    device: m.device === 'phone' ? 'phone' : 'pc',
+    joinedAt: num(m.joinedAt),
+  };
+}
+
+export function readCursor(v: unknown): Cursor | null {
+  const c = rec(v);
+  if (typeof c.x !== 'number' || typeof c.y !== 'number' || !Number.isFinite(c.x) || !Number.isFinite(c.y)) return null;
+  return { x: c.x, y: c.y, at: num(c.at) };
+}
+
+export function readLock(v: unknown): Lock | null {
+  const l = rec(v);
+  if (typeof l.uid !== 'string' || l.uid.length === 0 || typeof l.at !== 'number' || !Number.isFinite(l.at)) return null;
+  return { uid: l.uid.slice(0, 64), at: l.at };
+}
+
+export function readVotes(v: unknown): Record<VoteTopic, Record<string, VoteValue>> {
+  const r = rec(v);
+  const title: Record<string, VoteValue> = {};
+  const orientation: Record<string, VoteValue> = {};
+  for (const [uid, val] of Object.entries(rec(r.title))) {
+    if (typeof val === 'string' && (TITLE_IDS as string[]).includes(val)) title[uid] = val as VoteValue;
+  }
+  for (const [uid, val] of Object.entries(rec(r.orientation))) {
+    if (val === 'landscape' || val === 'portrait') orientation[uid] = val;
+  }
+  return { title, orientation };
+}
+
+export function isVoteValue(topic: VoteTopic, v: unknown): v is VoteValue {
+  if (topic === 'title') return typeof v === 'string' && (TITLE_IDS as string[]).includes(v);
+  return v === 'landscape' || v === 'portrait';
+}
+
+export function readLikes(v: unknown): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [target, uids] of Object.entries(rec(v))) {
+    const who = Object.entries(rec(uids))
+      .filter(([, x]) => x === true)
+      .map(([u]) => u)
+      .sort();
+    if (who.length > 0) out[target] = who;
+  }
+  return out;
+}
+
+const DATA_URL = /^data:image\/(png|webp|jpeg|gif|svg\+xml);base64,[A-Za-z0-9+/]+=*$/;
+
+export function isImageDataUrl(v: unknown, maxLen = 8_000_000): v is string {
+  return typeof v === 'string' && v.length <= maxLen && v.startsWith('data:image/') && DATA_URL.test(v);
+}
+
+/** data URL の中身のバイト数（base64 をほどいたあと） */
+export function dataUrlBytes(url: string): number {
+  const i = url.indexOf(',');
+  const b64 = i >= 0 ? url.slice(i + 1) : url;
+  const pad = b64.endsWith('==') ? 2 : b64.endsWith('=') ? 1 : 0;
+  return Math.floor((b64.length * 3) / 4) - pad;
+}
+
+const ASSET_KINDS: AssetKind[] = ['drawing', 'request', 'upload'];
+
+export function readAssetMeta(id: string, v: unknown): AssetMeta | null {
+  const a = rec(v);
+  if (!isImageDataUrl(a.thumb, 200_000)) return null;
+  const meta: AssetMeta = {
+    id,
+    kind: ASSET_KINDS.includes(a.kind as AssetKind) ? (a.kind as AssetKind) : 'upload',
+    label: cleanText(a.label, 12) || '絵',
+    by: str(a.by, 64),
+    at: num(a.at),
+    w: Math.max(1, Math.min(10000, Math.round(num(a.w, 1)))),
+    h: Math.max(1, Math.min(10000, Math.round(num(a.h, 1)))),
+    thumb: a.thumb,
+    mock: a.mock === true,
+  };
+  if (typeof a.reqId === 'string' && a.reqId.length > 0 && a.reqId.length <= 64) meta.reqId = a.reqId;
+  if (a.lineArt === true) meta.lineArt = true;
+  return meta;
+}
+
+export function readAssetData(v: unknown, maxBytes: number): AssetData | null {
+  const d = rec(v);
+  if (!isImageDataUrl(d.data, Math.ceil(maxBytes * 1.4) + 100)) return null;
+  return {
+    mime: d.mime === 'image/webp' ? 'image/webp' : 'image/png',
+    data: d.data,
+    w: Math.max(1, Math.round(num(d.w, 1))),
+    h: Math.max(1, Math.round(num(d.h, 1))),
+  };
+}
+
+/** 素材を入れる前の検査。だめなら日本語の短い理由 */
+export function checkAssetData(d: unknown, limit: { maxSide: number; maxBytes: number }, what: string): string | null {
+  const x = rec(d);
+  if (x.mime !== 'image/png' && x.mime !== 'image/webp') return `${what}は PNG か WebP にしてね。`;
+  if (typeof x.data !== 'string' || !x.data.startsWith(`data:${x.mime};base64,`) || !DATA_URL.test(x.data)) return `${what}の画像が読めなかった。`;
+  if (dataUrlBytes(x.data) > limit.maxBytes) return `${what}の画像が大きすぎる。`;
+  const w = x.w;
+  const h = x.h;
+  if (typeof w !== 'number' || typeof h !== 'number' || !Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) return `${what}の大きさが読めなかった。`;
+  if (Math.max(w, h) > limit.maxSide) return `${what}の画像が大きすぎる。`;
+  return null;
+}
+
+export function checkThumb(t: unknown): string | null {
+  if (!isImageDataUrl(t)) return '小さい画像が読めなかった。';
+  if (dataUrlBytes(t) > ASSET_LIMITS.thumb.maxBytes) return '小さい画像が大きすぎる。';
+  return null;
+}
+
+// ───── ことばでたのむ ─────
+
+const STATUSES: AiRequestStatus[] = ['queued', 'working', 'done', 'error'];
+
+export function isAiTarget(v: unknown): v is AiTarget {
+  return v === 'theme' || v === 'sticker' || (typeof v === 'string' && (SLOT_IDS as string[]).includes(v));
+}
+
+export function isPosterPart(v: unknown): v is PosterPart {
+  return typeof v === 'string' && (POSTER_PARTS as readonly string[]).includes(v);
+}
+
+export function readFollow(v: unknown): AiRequest['follow'] | undefined {
+  const f = rec(v);
+  if (typeof f.reqId !== 'string' || f.reqId.length === 0 || f.reqId.length > 64) return undefined;
+  const card = f.card;
+  if (typeof card !== 'number' || !Number.isInteger(card) || card < 0 || card > 20) return undefined;
+  return { reqId: f.reqId, card };
+}
+
+export function readAbout(v: unknown): AiRequest['about'] | undefined {
+  const a = rec(v);
+  const out: NonNullable<AiRequest['about']> = {};
+  if (isPosterPart(a.part)) out.part = a.part;
+  if (typeof a.assetId === 'string' && a.assetId.length > 0 && a.assetId.length <= 64) out.assetId = a.assetId;
+  const c = rec(a.card);
+  if (typeof c.reqId === 'string' && c.reqId.length > 0 && c.reqId.length <= 64 && typeof c.index === 'number' && Number.isInteger(c.index) && c.index >= 0 && c.index <= 20) {
+    out.card = { reqId: c.reqId, index: c.index };
+  }
+  return out.part || out.assetId || out.card ? out : undefined;
+}
+
+export function readRequest(id: string, v: unknown): AiRequest | null {
+  const r = rec(v);
+  if (typeof v !== 'object' || v === null) return null;
+  const req: AiRequest = {
+    id,
+    by: str(r.by, 64),
+    at: num(r.at),
+    text: str(r.text, REQUEST_TEXT_MAX),
+    target: isAiTarget(r.target) ? r.target : 'theme',
+    status: STATUSES.includes(r.status as AiRequestStatus) ? (r.status as AiRequestStatus) : 'queued',
+  };
+  const follow = readFollow(r.follow);
+  if (follow) req.follow = follow;
+  const about = readAbout(r.about);
+  if (about) req.about = about;
+  if (typeof r.note === 'string' && r.note) req.note = r.note.slice(0, 60);
+  if (typeof r.error === 'string' && r.error) req.error = r.error.slice(0, 200);
+  return req;
+}
+
+function readStyle(v: unknown): { label: string; promptEn: string } | undefined {
+  const s = rec(v);
+  const label = cleanText(s.label, 24);
+  const promptEn = str(s.promptEn, 600);
+  return label && promptEn ? { label, promptEn } : undefined;
+}
+
+export function readCard(v: unknown, base: ThemeTokens): AiCard | null {
+  const c = rec(v);
+  const label = cleanText(c.label, 24);
+  if (!label) return null;
+  const hint = typeof c.hint === 'string' && c.hint ? cleanText(c.hint, 40) : undefined;
+  switch (c.kind) {
+    case 'theme': {
+      if (!c.tokens || typeof c.tokens !== 'object') return null;
+      const card: Extract<AiCard, { kind: 'theme' }> = { kind: 'theme', label, tokens: sanitizeTheme(c.tokens, base) };
+      if (hint) card.hint = hint;
+      if (typeof c.typeScale === 'number' && Number.isFinite(c.typeScale)) card.typeScale = clampNum(c.typeScale, TYPE_SCALE.min, TYPE_SCALE.max, 1);
+      if (typeof c.figureMaxScale === 'number' && Number.isFinite(c.figureMaxScale)) {
+        card.figureMaxScale = clampNum(c.figureMaxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, FIGURE_SCALE.max);
+      }
+      return card;
+    }
+    case 'image': {
+      if (typeof c.assetId !== 'string' || !c.assetId || c.assetId.length > 64) return null;
+      const card: AiCard = { kind: 'image', label, assetId: c.assetId };
+      const style = readStyle(c.style);
+      if (style) card.style = style;
+      return card;
+    }
+    case 'choice': {
+      const followText = str(c.followText, REQUEST_TEXT_MAX);
+      if (!followText) return null;
+      const card: AiCard = { kind: 'choice', label, followText };
+      if (hint) card.hint = hint;
+      return card;
+    }
+    default:
+      return null;
+  }
+}
+
+export function readOptions(reqId: string, v: unknown, base: ThemeTokens = SHIROKURO): AiOptions | null {
+  const o = rec(v);
+  if (typeof v !== 'object' || v === null) return null;
+  const cards: AiCard[] = [];
+  for (const c of list(o.cards)) {
+    const card = readCard(c, base);
+    if (card) cards.push(card);
+    if (cards.length >= 6) break;
+  }
+  const out: AiOptions = { reqId, say: cleanText(o.say, 40), cards, at: num(o.at) };
+  if (o.refused === true) out.refused = true;
+  return out;
+}
+
+export function readArtStyle(v: unknown): ArtStyle | null {
+  const s = rec(v);
+  const style = readStyle(s);
+  if (!style) return null;
+  const out: ArtStyle = { ...style, at: num(s.at) };
+  if (typeof s.anchorAssetId === 'string' && s.anchorAssetId.length > 0 && s.anchorAssetId.length <= 64) out.anchorAssetId = s.anchorAssetId;
+  return out;
+}
+
+// ───── 保存・履歴・封 ─────
+
+const MAX_DESIGN_JSON = 400_000;
+
+export function readSnapshot(id: string, v: unknown): Snapshot | null {
+  const s = rec(v);
+  if (typeof s.design !== 'string' || s.design.length === 0 || s.design.length > MAX_DESIGN_JSON) return null;
+  const snap: Snapshot = { id, name: cleanText(s.name, 12) || 'のこした形', by: str(s.by, 64), at: num(s.at), design: s.design };
+  if (s.auto === true) snap.auto = true;
+  return snap;
+}
+
+const HISTORY_KINDS: HistoryEntry['kind'][] = ['theme', 'layout', 'restore', 'title', 'size', 'flag'];
+
+const DESIGN_KEYS = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers'] as const;
+type DesignKey = (typeof DESIGN_KEYS)[number];
+
+export function readHistory(id: string, v: unknown): (HistoryEntry & { scope?: DesignKey[] }) | null {
+  const h = rec(v);
+  if (typeof h.before !== 'string' || h.before.length === 0 || h.before.length > MAX_DESIGN_JSON) return null;
+  const scope = list(h.scope).filter((k): k is DesignKey => (DESIGN_KEYS as readonly unknown[]).includes(k));
+  return {
+    ...(scope.length > 0 ? { scope: [...new Set(scope)] } : {}),
+    id,
+    kind: HISTORY_KINDS.includes(h.kind as HistoryEntry['kind']) ? (h.kind as HistoryEntry['kind']) : 'restore',
+    label: cleanText(h.label, 40) || '変えた',
+    by: str(h.by, 64),
+    at: num(h.at),
+    before: h.before,
+    // 変えたあとの値（scope の欄だけ）。無い・おかしい記録は「古い形」として扱う（絵と場所にはさわらない）
+    ...(typeof h.after === 'string' && h.after.length > 0 && h.after.length <= MAX_DESIGN_JSON ? { after: h.after } : {}),
+  };
+}
+
+const B64URL = /^[A-Za-z0-9_-]+$/;
+
+export function readSealed(v: unknown): SealedPack | null {
+  const s = rec(v);
+  if (s.v !== 1) return null;
+  if (typeof s.iv !== 'string' || !B64URL.test(s.iv) || s.iv.length > 64) return null;
+  if (typeof s.data !== 'string' || !B64URL.test(s.data) || s.data.length > 3_000_000) return null;
+  return { v: 1, iv: s.iv, data: s.data, at: num(s.at) };
+}
+
+/** 構造がほぼ同じ 2 つの値を、同じところは前の参照のまま 1 つにする（画面の描き直しを減らす） */
+export function reconcile<T>(prev: T, next: T): T {
+  if (Object.is(prev, next)) return prev;
+  if (typeof prev !== 'object' || typeof next !== 'object' || prev === null || next === null) return next;
+  if (Array.isArray(prev) !== Array.isArray(next)) return next;
+  if (Array.isArray(prev)) {
+    const a = prev as unknown[];
+    const b = next as unknown[];
+    let same = a.length === b.length;
+    const out = b.map((x, i) => {
+      const r = i < a.length ? reconcile(a[i], x) : x;
+      if (r !== a[i]) same = false;
+      return r;
+    });
+    return (same ? prev : out) as T;
+  }
+  const a = prev as Record<string, unknown>;
+  const b = next as Record<string, unknown>;
+  const kb = Object.keys(b);
+  let same = Object.keys(a).length === kb.length;
+  const out: Record<string, unknown> = {};
+  for (const k of kb) {
+    const has = Object.prototype.hasOwnProperty.call(a, k);
+    const r = has ? reconcile(a[k], b[k]) : b[k];
+    if (!has || r !== a[k]) same = false;
+    out[k] = r;
+  }
+  // 中身が同じなら（キーの順番がちがっても）前のものをそのまま使う
+  return (same ? prev : out) as T;
+}
+
+export function jsonEqual(a: unknown, b: unknown): boolean {
+  return reconcile(a, b) === a;
+}
+
+export type { SlotId };
