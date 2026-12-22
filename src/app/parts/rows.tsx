@@ -10,9 +10,10 @@ import { PART_TOKENS } from '../../contracts/poster.ts';
 import type { PosterPart } from '../../contracts/poster.ts';
 import { FONTS } from '../../poster/index.ts';
 import { SWATCHES } from '../../presets/themes.ts';
-import { SHAPE_NAMES, SHAPE_ORDER, ShapeArt } from '../look/figureShape.tsx';
+import { SHAPE_ORDER, ShapeArt, shapeName } from '../look/figureShape.tsx';
 import { deepMerge } from './draft.ts';
 import type { ThemePatch } from './draft.ts';
+import { compositionOf } from '../../poster/scene/skin.ts';
 import { mixHex } from '../../poster/theme.ts';
 import {
   AlignArt,
@@ -71,6 +72,8 @@ export interface RowEnv {
   titleSample: string;
   /** 場面の図が出ているか（図の形を選べる） */
   scene?: boolean;
+  /** 縦のポスターか（図の構図が変わる） */
+  portrait?: boolean;
 }
 
 // ───── 画面に出す名前 ─────
@@ -348,8 +351,8 @@ const shapeRow = (env: RowEnv): Row | null =>
         label: '図の形',
         tiles: SHAPE_ORDER.map((k) => ({
           id: `figure-shape:${k}`,
-          caption: SHAPE_NAMES[k],
-          art: <ShapeArt skin={k} theme={env.theme} />,
+          caption: shapeName(k, !!env.portrait),
+          art: <ShapeArt skin={k} theme={env.theme} portrait={!!env.portrait} />,
           selected: figureSkinOf(env.theme) === k,
           patch: { figure: { skin: k } },
         })),
@@ -358,17 +361,18 @@ const shapeRow = (env: RowEnv): Row | null =>
 
 /**
  * 場面の図で、その形のときに効く段だけ（描き方は poster/scene の css と skin.ts。形が枠や影を自分で決めるものが多い）。
+ * 効くのは、項目を箱で描く構図（basho）だけ。まんがのコマと一覧（縦のぜんぶ）は、箱を持たない。
  * 効かない段を出すと、押しても図が何も変わらず、壊れているように見える。
  */
 const SCENE_ROWS: Record<'card' | 'relation', Record<string, readonly FigureSkin[]>> = {
-  card: { 'card-fill': ['waku', 'mado'], 'card-shadow': ['waku'], line: ['waku', 'fukidashi'], strong: ['waku'] },
+  card: { 'card-fill': ['waku', 'mado'], 'card-shadow': ['waku'], line: ['waku'], strong: ['waku'] },
   relation: { line: ['waku'], stroke: [] },
 };
 function worksInScene(part: 'card' | 'relation', env: RowEnv, row: Row | null): Row | null {
   if (!row || !env.scene) return row;
   const skin = figureSkinOf(env.theme);
   const ok = SCENE_ROWS[part][row.id];
-  if (ok && !ok.includes(skin)) return null;
+  if (ok && !(ok.includes(skin) && compositionOf(skin, !!env.portrait) === 'basho')) return null;
   // ウィンドウの面は、紙の色か薄い色。「なし」は紙の色と同じに見えるので出さない
   if (row.id === 'card-fill' && skin === 'mado' && row.kind === 'tiles') return { ...row, tiles: row.tiles.filter((x) => x.id !== 'card-fill:none') };
   return row;

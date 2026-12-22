@@ -19,8 +19,9 @@ import type { AiCard, AiOptions, AiRequest } from '../../contracts/ai.ts';
 import { REQUEST_TEXT_MAX } from '../../contracts/ai.ts';
 import type { AssetMeta } from '../../contracts/assets.ts';
 import type { DesignState } from '../../contracts/design.ts';
+import { figureSkinOf } from '../../contracts/design.ts';
 import { PART_NAMES, partNameOf } from '../../contracts/poster.ts';
-import { sceneNow, shapeOnly, shapePick } from '../look/figureShape.tsx';
+import { SHAPE_NAMES, sceneNow, shapeName, shapeOnly, shapePick, shapeToast, tallNow } from '../look/figureShape.tsx';
 import type { Member } from '../../contracts/room.ts';
 import { Avatar, Button, DRAG_ASSET, DRAG_OPTION, Icon, LikeButton, MiniSheet, Spinner, Sushi, cx } from '../../ui/index.ts';
 import { drawingProgress } from '../../ai/work.ts';
@@ -474,8 +475,11 @@ function ThemeCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest
   const key = `opt:${req.id}:${index}`;
   const applied = !!look && sameTokens(look.theme, d.theme, ['density']);
   // 図の形だけがちがう案は、スタイルのタブの「図の形」で選んだのと同じに扱う（名前と文字の大きさは今のまま・同じ知らせ）
+  const tall = tallNow(ctx);
   const skin = look && look.typeScale === undefined && look.figureMaxScale === undefined ? shapeOnly(d.theme, look.theme) : null;
-  const pick: LookPick | null = !look ? null : skin ? shapePick(d.theme, skin, key, card.label || '図の形') : { key, name: card.label || look.theme.name, look };
+  // 適用したあとも、名前は同じ言い方のまま
+  const shown = skin ?? (applied && card.label === SHAPE_NAMES[figureSkinOf(d.theme)] ? figureSkinOf(d.theme) : null);
+  const pick: LookPick | null = !look ? null : skin ? shapePick(d.theme, skin, key, shapeName(skin, tall), shapeToast(skin, tall)) : { key, name: card.label || look.theme.name, look };
   const hover = peekHandlers(
     ctx,
     () => pick,
@@ -485,7 +489,8 @@ function ThemeCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest
     <Row
       ctx={ctx}
       req={req}
-      card={card}
+      // 形だけの案の名前は、「図の形」の欄と同じ言い方にそろえる（縦と横でちがう）
+      card={shown ? { ...card, label: shapeName(shown, tall) } : card}
       index={index}
       design={design}
       peeking={peekKeyOf(ctx).value === key}

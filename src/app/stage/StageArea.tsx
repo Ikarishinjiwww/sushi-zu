@@ -20,7 +20,7 @@ import { overflowCm } from '../panels/narabe/fix.ts';
 import { runFitFromNudge } from '../room/overflow.ts';
 import { undoFailText, undoMine } from '../room/undoMark.ts';
 import { fitStateKey, planFor } from '../panels/narabe/plan.ts';
-import { groupAt } from '../text/figure.ts';
+import { pressedGroup } from '../text/pressed.ts';
 import { packFor } from '../../content/index.ts';
 import { isFinished } from '../room/finished.ts';
 import { SinceLast } from '../room/SinceLast.tsx';
@@ -298,9 +298,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     figureSpot.current = null;
     const fig = host.current?.querySelector<HTMLElement>('[data-block="kekka"] .p-fig');
     const b = packFor(ctx.packs.pack.peek(), store.design.peek().orientation).blocks.kekka;
-    if (!fig || !b) return;
-    const r = fig.getBoundingClientRect();
-    if (r.width > 0) figureSpot.current = groupAt(b, ((e.clientX - r.left) / r.width) * b.size.w, ((e.clientY - r.top) / r.height) * b.size.h);
+    if (fig && b) figureSpot.current = pressedGroup(fig, b, e.clientX, e.clientY);
   };
 
   const common = {

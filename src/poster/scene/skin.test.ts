@@ -3,7 +3,7 @@ import { figureSkinOf, sanitizeTheme } from '../../contracts/design.ts';
 import type { ThemeTokens } from '../../contracts/design.ts';
 import { SHIROKURO, THEMES, themeById } from '../../presets/themes.ts';
 import { contrast } from '../../contracts/design.ts';
-import { fitInside, headDepth, sceneLook, splitCircled, tailX, tiltOf } from './skin.ts';
+import { compositionOf, fitInside, headDepth, sceneLook, splitCircled, tailX, tiltOf } from './skin.ts';
 
 describe('図のスキンの決まり', () => {
   const make = (p: Partial<ThemeTokens>): ThemeTokens => ({ ...SHIROKURO, id: 'custom', figure: undefined, ...p });
@@ -25,6 +25,18 @@ describe('図のスキンの決まり', () => {
     const cobalt = { ...themeById('cobalt')!, figure: { skin: 'nazo' } };
     expect(sanitizeTheme(cobalt, SHIROKURO).figure).toEqual({ skin: 'kappan' });
     expect(sanitizeTheme({ ...cobalt, figure: undefined }, SHIROKURO).figure).toEqual({ skin: 'kappan' });
+  });
+});
+
+describe('スキンと向きから決まる構図', () => {
+  it('ふきだしは、横も縦もまんがのコマ。ほかのスキンは、縦では場所が行の一覧。横で一覧なのは活字だけ', () => {
+    for (const t of THEMES) {
+      const skin = figureSkinOf(t);
+      expect(compositionOf(skin, true), t.id).toBe(skin === 'fukidashi' ? 'koma' : 'ichiran');
+      if (skin === 'fukidashi') expect(compositionOf(skin, false), t.id).toBe('koma');
+      if (skin === 'kappan') expect(compositionOf(skin, false), t.id).toBe('ichiran');
+      else expect(compositionOf(skin, false), t.id).not.toBe('ichiran');
+    }
   });
 });
 

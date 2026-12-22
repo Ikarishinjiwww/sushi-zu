@@ -9,6 +9,7 @@ import { useContext } from 'preact/hooks';
 import type { ParticipantKey, PlaceId, Rect, Rich, SceneFigureBlock, SceneVoice } from '../../contracts/content.ts';
 import { Art } from '../Art.tsx';
 import { Ctx } from '../ctx.ts';
+import { FONTS } from '../fonts.ts';
 import { FitLine, Marker, R } from '../Rich.tsx';
 import { whoText } from '../rich.ts';
 import { NoRing, Wave } from './shapes.tsx';
@@ -160,6 +161,13 @@ export function Box({ id, r, cls, part, tone, style, children, before }: { id: s
       <div class="p-card-in">{children}</div>
     </div>
   );
+}
+
+/** 区画の名前は、いつも太く見せる。見出しの書体に太い字が無いときは、同じ色の細いふちを足す */
+export function useZoneTagStyle(): Record<string, string> {
+  const { theme } = useContext(Ctx)!;
+  const heavy = Math.max(...(FONTS[theme.fonts.heading] ?? FONTS['noto-sans']).weights);
+  return heavy < 700 ? { '-webkit-text-stroke': '0.03em currentColor' } : {};
 }
 
 export function Tag({ text, cls, style }: { text: Rich; cls: string; style?: Record<string, string> }) {

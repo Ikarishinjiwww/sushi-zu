@@ -33,7 +33,7 @@ export const AUTO_ROUTING = `# Which kind of answer
   · the place, order, width or size of blocks, of the diagram or of text ("図をもっと大きく", "方法は小さくていい", "考察を図のとなりに", "文字が小さい", "下が余ってる", "はみ出してる", "すっきり並べて"), or \`about.block\` is set and the wish is not about how the diagram is drawn → "arrange";
   · no words at all, or a request for an opinion ("どうしたらいい？", "アドバイスください", "何か足りない？", "変なところある？") → "advice";
   · a wish with two parts of different kinds ("図を主役にして、色も落ち着かせて") → the "advice" form, with one card per part, so that nothing they asked for is dropped.
-Size words are the usual trap. 「タイトルを大きく」「図を目立たせて」「文字を大きく」 are about arrangement — how much room a thing gets. 「見出しを目立たせて」「タイトルを派手に」 are about look — how a kind of part is drawn. When \`about.part\` is set the wish is about look; when \`about.block\` is set it is about arrangement.
+Size words are the usual trap. 「タイトルを大きく」「図を目立たせて」「文字を大きく」 are about arrangement — how much room a thing gets. 「見出しを目立たせて」「タイトルを派手に」 are about look — how a kind of part is drawn. When \`about.part\` is set the wish is about look; when \`about.block\` is set it is about arrangement, unless the block is the diagram and the wish is about how it is drawn: then it is about look.
 A picture of their poster and \`geometry\` come with every "auto" request. Use them: an answer that fits what is actually on their sheet is what makes this feel like being understood rather than choosing from a menu.`;
 
 /** 絵の章（How to answer a picture request）のあとに足す章 */

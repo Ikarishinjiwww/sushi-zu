@@ -362,6 +362,24 @@
   justify-content: flex-end;
 }
 
+/* 図の形: 縦のときの 1 行と、スタイルがもともと使う形の印（♡の無いカードなので、名前の行の右が空いている） */
+.tallNote {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.ownMark {
+  position: absolute;
+  right: 2px;
+  bottom: 0;
+  font-size: 10.5px;
+  line-height: 32px;
+  color: var(--ui-ink-3);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* インクを多く使うスタイルの印: 絵の右上のしずく */
 .ink {
   position: absolute;

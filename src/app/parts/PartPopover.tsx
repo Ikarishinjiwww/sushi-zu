@@ -15,7 +15,7 @@ import type { PickedPart, PosterPart } from '../../contracts/poster.ts';
 import { ensureFonts } from '../../poster/index.ts';
 import { ChoiceTile, Icon, IconButton, Popover, Stepper, Swatch, cx } from '../../ui/index.ts';
 import { partAbout } from '../ask/logic.ts';
-import { sceneNow } from '../look/figureShape.tsx';
+import { sceneNow, tallNow } from '../look/figureShape.tsx';
 import type { AppContextX } from '../context.ts';
 import { bodyMm, snapTo } from '../panels/narabe/fix.ts';
 import { pickOuter, stageEl, useFollow } from './follow.ts';
@@ -78,12 +78,13 @@ function PartBody({ ctx, picked, el, onClose, maxH }: { ctx: AppContextX; picked
   const theme = look.theme;
   const canEdit = store.canEdit.value;
   const scene = useComputed(() => sceneNow(ctx)).value;
+  const tall = tallNow(ctx);
   const titleSample = useMemo(() => {
     const v = ctx.packs.pack.value.blocks.title.variants.find((x) => x.id === store.design.value.titleVariant) ?? ctx.packs.pack.value.blocks.title.variants[0];
     const text = (v?.h1 ?? []).join('').replace(/\s+/g, '');
     return Array.from(text).slice(0, 3).join('') || 'すしーず';
   }, [ctx.packs.pack.value, store.design.value.titleVariant]);
-  const pages = useMemo(() => pagesFor(picked.part, { theme, titleSample, scene }), [picked.part, theme, titleSample, scene]);
+  const pages = useMemo(() => pagesFor(picked.part, { theme, titleSample, scene, portrait: tall }), [picked.part, theme, titleSample, scene, tall]);
   const [page, setPage] = useState(0);
   const [note, setNote] = useState<{ text: string; key: number } | null>(null);
   const [role, setRole] = useState<PaletteRole | null>(null);

@@ -12,7 +12,7 @@ import { toastMine } from '../../ask/look.ts';
 import { partNameOf } from '../../../contracts/poster.ts';
 import type { ThemeTokens } from '../../../contracts/design.ts';
 import { lookHistoryLabel } from '../../../store/lookLabel.ts';
-import { SHAPE_HISTORY, sceneNow, shapeOnly, shapeToast } from '../../look/figureShape.tsx';
+import { SHAPE_HISTORY, sceneNow, shapeOnly, shapeToast, tallNow } from '../../look/figureShape.tsx';
 import { plusName, stable } from '../../parts/draft.ts';
 
 export const COMMIT_MS = 450;
@@ -99,7 +99,7 @@ function commitPart(ctx: AppContextX, st: TryState): void {
   const skin = theme && !sizeChanged ? shapeOnly(cur.theme, theme) : null;
   if (skin) {
     store.applyLook({ theme: { ...cur.theme, figure: { skin } } }, SHAPE_HISTORY, 'style');
-    toastMine(ctx, shapeToast(skin));
+    toastMine(ctx, shapeToast(skin, tallNow(ctx)));
     return;
   }
   const label = theme ? partChangeLabel(partName, cur.theme, theme, sizeChanged) : null;

@@ -5,12 +5,15 @@ import type { AiRequest, AiTarget } from '../contracts/ai.ts';
 import type { ContentPack } from '../contracts/content.ts';
 import { THEME_ENUMS, figureSkinOf } from '../contracts/design.ts';
 import type { ThemeTokens } from '../contracts/design.ts';
+import { LAYOUT_PRESETS } from '../presets/layouts.ts';
 import { THEMES } from '../presets/themes.ts';
 import { party } from '../store/testkit.ts';
 import { createHelperHost } from './index.ts';
 import { createMockFetch } from './mock.ts';
-import { SHAPE_NAMES } from '../app/look/figureShape.tsx';
-import { SKIN_NAMES, TOKENS_SCHEMA, readerSystem } from './prompts.ts';
+import { shapeName } from '../app/look/figureShape.tsx';
+import { COMPOSITION_OF, compositionOf } from '../poster/scene/skin.ts';
+import { mockPlan } from './mock.ts';
+import { TOKENS_SCHEMA, readerSystem, skinName } from './prompts.ts';
 import type { DirectorPlan } from './prompts.ts';
 import { ANTHROPIC_URL } from './services.ts';
 import { fakeCutout, fakeFetch, fakeProbe, memoryStorage, readerOk, realLike, themesPlan, until } from './testing.ts';
@@ -21,7 +24,7 @@ const kj = read('../content/fixtures/dummy-kj.json');
 const done: (() => void)[] = [];
 afterEach(() => done.splice(0).forEach((f) => f()));
 
-async function ask(pack: ContentPack | null, text: string, target: AiTarget, about?: AiRequest['about'], o: { plan?: DirectorPlan; theme?: ThemeTokens; artStyle?: string } = {}) {
+async function ask(pack: ContentPack | null, text: string, target: AiTarget, about?: AiRequest['about'], o: { plan?: DirectorPlan; theme?: ThemeTokens; artStyle?: string; portrait?: boolean } = {}) {
   const p = await party(1);
   const mock = createMockFetch({ speed: 0.001 });
   const f = fakeFetch((c) => (o.plan && c.url === ANTHROPIC_URL ? readerOk(o.plan) : mock(c.url, { method: c.method, body: c.raw, signal: c.signal })));
@@ -31,6 +34,7 @@ async function ask(pack: ContentPack | null, text: string, target: AiTarget, abo
     p.destroy();
   });
   if (o.theme) p.host.applyTheme(o.theme);
+  if (o.portrait) p.host.applyPreset({ ...LAYOUT_PRESETS.find((x) => x.orientation === 'portrait')! });
   if (o.artStyle) p.host.setArtStyle({ label: '水彩', promptEn: o.artStyle });
   await p.settle();
   h.saveSettings({ anthropicKey: 'ak-test-0000', openaiKey: 'ok-test-0000', enabled: true });
@@ -49,13 +53,23 @@ const rest = (t: ThemeTokens) => ({ ...t, figure: 0, id: 0, name: 0 });
 describe('図についての言い方', () => {
   it('場面の図では、場所・帯・項目・ひとこと・注。もとの図の言葉は渡さない', async () => {
     for (const [text, target, about] of [['', 'auto'], ['図をもっと大きく', 'auto'], ['大人っぽく', 'theme'], ['もっと大きく', 'auto', { block: 'kekka' }]] as [string, AiTarget, AiRequest['about']?][]) {
-      const { req, sit } = await ask(scene, text, target, about);
+      const { req, sit } = await ask(scene, text, target, about, { theme: THEMES.find((t) => t.id === 'note')! });
       expect(req.status).toBe('done');
       expect(sit.design.diagram.form).toBe('scene');
       const words = Object.values(sit.design.diagram.words).join('・');
       for (const w of ['場所', '帯', '項目', 'ひとこと', '注']) expect(words).toContain(w);
-      expect(words).not.toMatch(/カード|矢印|線|行/);
+      expect(words).not.toMatch(/カード|線|行/);
+      expect(sit.design.diagram.layoutNow).toBe('columns');
       if (target === 'auto') expect(sit.geometry.figure).toMatchObject({ form: 'scene', ...(scene.blocks.kekka as { size: object }).size });
+    }
+  });
+
+  it('帯は 3 列の構図だけ。一覧・コマ（縦も横も）では、場所のあいだの矢印と言う', async () => {
+    const theme = (id: string) => THEMES.find((t) => t.id === id)!;
+    for (const [id, portrait, layoutNow, relation] of [['note', false, 'columns', '帯'], ['katsuji', false, 'list', '場所のあいだの矢印'], ['lemon', false, 'manga panels', '場所のあいだの矢印'], ['note', true, 'list', '場所のあいだの矢印'], ['lemon', true, 'manga panels', '場所のあいだの矢印'], ['shirokuro', false, 'list', '場所のあいだの矢印']] as const) {
+      const { sit } = await ask(scene, '大人っぽく', 'theme', undefined, { theme: theme(id), portrait });
+      expect(sit.design.orientation).toBe(portrait ? 'portrait' : 'landscape');
+      expect(sit.design.diagram, id).toMatchObject({ layoutNow, words: { relation } });
     }
   });
 
@@ -68,14 +82,73 @@ describe('図についての言い方', () => {
   it('台本は、どちらの形にも通じる（カードと線だけの図とは言わない）', () => {
     const s = readerSystem([]);
     expect(s).not.toMatch(/diagram made of cards|diagram's cards and lines|row label of the diagram/);
-    for (const k of THEME_ENUMS.figureSkin) expect(s, k).toContain(`- "${k}" (${SHAPE_NAMES[k]}):`);
+    for (const k of THEME_ENUMS.figureSkin) expect(s, k).toContain(`- "${k}": landscape ${shapeName(k, false)} = `);
+    for (const k of THEME_ENUMS.figureSkin) expect(s, k).toContain(`. Portrait ${shapeName(k, true)} = `);
     expect((TOKENS_SCHEMA.properties as Record<string, { properties: { skin: { enum: string[] } } }>).figure!.properties.skin.enum).toEqual([...THEME_ENUMS.figureSkin, '']);
   });
 });
 
+describe('台本と、描かれるものの食いちがいを見張る', () => {
+  const s = readerSystem([]);
+  const line = (k: string) => s.split('\n').find((l) => l.startsWith(`- "${k}": landscape `))!;
+
+  it('6 つの形の説明は、描く側の構図の表（COMPOSITION_OF）と、横も縦も同じ', () => {
+    const word = { basho: /^columns/, ichiran: /^(a list|the( \w+)? list)/, koma: /^manga panels/ };
+    /** 構図ごとに、その絵に出ないもの */
+    const never = { basho: /panel|bubble/, ichiran: /bubble|tape|paper note|window|panel|column/, koma: /tape|paper note|window|column/ };
+    for (const k of THEME_ENUMS.figureSkin) {
+      const [yoko, tate] = line(k).split('. Portrait ').map((x) => x.split(' = ')[1]!);
+      for (const [text, comp] of [[yoko, COMPOSITION_OF[k].yoko], [tate, COMPOSITION_OF[k].tate]] as const) {
+        expect(text, k).toMatch(word[comp]);
+        expect(text, k).not.toMatch(never[comp]);
+      }
+    }
+    // 縦の決まりの文: コマになる形の名前が、表と同じ
+    const panels = THEME_ENUMS.figureSkin.filter((k) => COMPOSITION_OF[k].tate === 'koma');
+    expect(panels).toEqual(['fukidashi']);
+    expect(s).toContain('On a PORTRAIT sheet "fukidashi" is manga panels; the other five are one and the same list');
+    expect(s).toContain('You choose only the name of a form');
+    expect(s).not.toMatch(/the same content in the same places|every form is the same list/);
+  });
+
+  it('振り分け: 図の描き方の願いは、図のブロックを選んでいても見た目。それ以外のブロックの願いは配置', () => {
+    expect(s).toContain('also when `about.block` is the diagram → "themes"');
+    expect(s).toContain('`about.block` is set and the wish is not about how the diagram is drawn → "arrange"');
+    expect(s).toContain('it is about arrangement, unless the block is the diagram and the wish is about how it is drawn');
+    expect(s).not.toMatch(/`about\.block` is set it is about arrangement\./);
+    const kind = (text: string, block?: string) => mockPlan({ request: { text, target: 'auto', about: block ? { block } : null } }).kind;
+    expect(kind('もっと静かに', 'kekka')).toBe('themes');
+    expect(kind('図をふせんみたいに')).toBe('themes');
+    expect(kind('もっと大きく', 'kekka')).toBe('arrange');
+    expect(kind('もっと静かに', 'toi')).toBe('arrange');
+  });
+});
+
 describe('図の形（スキン）', () => {
-  it('形の名前は、画面（図の形の欄）と同じ', () => {
-    expect(SKIN_NAMES).toEqual(SHAPE_NAMES);
+  it('練習用の役: いまの形と合わせて、その向きの構図がそろう。出ないものを説明に書かない', () => {
+    const absent = { basho: /ふきだし|コマ|一覧/, ichiran: /ふきだし|ふせん|テープ|コマ|ウィンドウ|列/, koma: /ふせん|テープ|ウィンドウ|列|一覧/ };
+    for (const id of ['shirokuro', 'note', 'lemon', 'yoru']) {
+      for (const portrait of [false, true]) {
+        for (const text of ['図をふせんみたいに', '図をポップに', '図を一覧に', '図をゲームの窓に', '図をひかりに', '図をもっと静かに']) {
+          const theme = THEMES.find((t) => t.id === id)!;
+          const { themes } = mockPlan({ request: { text, target: 'auto' }, design: { orientation: portrait ? 'portrait' : 'landscape', theme } });
+          const offered = themes.map((t) => t.tokens.figure!.skin);
+          expect(offered).toHaveLength(3);
+          expect(offered, `${id} ${text}`).not.toContain(theme.figure!.skin);
+          const comps = new Set([theme.figure!.skin, ...offered].map((k) => compositionOf(k, portrait)));
+          expect(comps.size, `${id} ${text}`).toBe(portrait ? 2 : 3);
+          themes.forEach((t, i) => {
+            expect(t.label).toBe(shapeName(offered[i]!, portrait));
+            expect(t.hint, `${id} ${text}`).not.toMatch(absent[compositionOf(offered[i]!, portrait)]);
+            expect(Array.from(t.hint).length).toBeLessThanOrEqual(30);
+          });
+        }
+      }
+    }
+  });
+
+  it('形の名前は、画面（図の形の欄）と同じ。横も縦も', () => {
+    for (const k of THEME_ENUMS.figureSkin) for (const portrait of [false, true]) expect(skinName(k, portrait), k).toBe(shapeName(k, portrait));
   });
 
   const yuuyake = THEMES.find((t) => t.id === 'yuuyake')!;
@@ -85,7 +158,7 @@ describe('図の形（スキン）', () => {
       const { cards, before } = await ask(scene, text, 'auto', about, { theme: yuuyake });
       expect(cards).toHaveLength(3);
       expect(new Set(skins(cards)).size).toBe(3);
-      for (const c of cards as unknown as { label: string; tokens: ThemeTokens }[]) expect(c.label).toBe(SHAPE_NAMES[c.tokens.figure!.skin]);
+      for (const c of cards as unknown as { label: string; tokens: ThemeTokens }[]) expect(c.label).toBe(shapeName(c.tokens.figure!.skin, false));
       if (text.includes('ふせん')) expect(skins(cards)[0]).toBe('fusen');
       for (const c of cards) expect(rest((c as unknown as { tokens: ThemeTokens }).tokens)).toEqual(rest(before));
     }

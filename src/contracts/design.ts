@@ -477,7 +477,7 @@ function rec(v: unknown): Record<string, unknown> {
 
 /** 決まったスタイルのスキン。figure を持たない古いデータを、id で補うため（themes.ts の値と同じことを単体で確かめる） */
 const SKIN_BY_ID: Readonly<Record<string, FigureSkin>> = {
-  shirokuro: 'waku', shinya: 'waku',
+  shirokuro: 'kappan', shinya: 'kappan',
   lemon: 'fukidashi', yuuyake: 'fukidashi', mint: 'fukidashi', soda: 'fukidashi', retro: 'fukidashi',
   cobalt: 'kappan', katsuji: 'kappan', ai: 'kappan', gallery: 'kappan', shinbun: 'kappan',
   note: 'fusen', keiko: 'mado', retrogame: 'mado', yoru: 'akari',

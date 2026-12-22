@@ -1,1 +1,620 @@
-/* 構図 ichiran（番号つきの一覧）の見た目。どれも .p-sc[data-comp='ichiran'] の中に閉じる。scene.css が、base.css のあとに読む（小さい絵にも入る） */
+/*
+ * 構図 ichiran（番号つきの一覧）の見た目。どれも .p-sc[data-comp='ichiran'] の中に閉じる。scene.css が、base.css のあとに読む（小さい絵にも入る）
+ * 枠を描かない。分けるのは、大きさ・位置・罫・余白と、④ の行を左はしから右はしまで通る面。
+ */
+.p-sc[data-comp='ichiran'] {
+  --i-pad: 28px;
+  /* 行の上下の余白（--i-row）は、行の数から Ichiran.tsx が決める */
+  --i-hair: 2.5px;
+  --i-gap: 48px;
+  /* 区画の上の太い罫 */
+  --i-bar: 14px;
+  --i-rule: solid;
+  --i-rc: var(--ink);
+  --i-vh: 1.28;
+  --sc-tint: 11%;
+}
+.poster[data-dark='1'] .p-sc[data-comp='ichiran'] {
+  --sc-tint: 16%;
+}
+.p-sc[data-comp='ichiran'][data-mono='1'] {
+  --sc-tint: 9%;
+}
+.p-sc-i {
+  inset: 0;
+  display: grid;
+  align-content: stretch;
+  padding: 0 var(--i-pad);
+  column-gap: var(--i-gap);
+}
+.p-sc-i[data-o='yoko'] {
+  --i-no: 214px;
+  --i-nofs: 262px;
+  --i-voice: 64px;
+  --i-vh: 1.26;
+  --i-say: calc(72px * var(--i-sayfit, 1));
+  --i-c-flow: 1;
+  --i-c-kind: 2;
+  grid-template-columns: 654px minmax(0, 1fr) 358px;
+}
+.p-sc-i[data-o='tate'] {
+  --i-no: calc(192px + 12px * var(--i-tall));
+  --i-nofs: calc(236px + 60px * var(--i-tall));
+  --i-voice: calc(56px + 2px * var(--i-tall));
+  --i-say: calc(var(--i-say1, 72px) + 4px * var(--i-tall));
+  --i-c-flow: 2;
+  --i-c-kind: 3;
+  grid-template-columns: 400px 650px minmax(0, 1fr);
+}
+.p-sc-i > * {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+}
+.p-sc-i-fit {
+  --cf: 1;
+}
+.p-sc-i :is([data-tone='plain'], [data-tone='accent']) {
+  --sc-tone: var(--ink);
+  --sc-on-tone: var(--paper);
+}
+.p-sc-i [data-tone='accent'] {
+  --sc-tone: var(--accent);
+  --sc-on-tone: var(--on-accent);
+}
+
+/* ── 段の名前 ── */
+.p-sc-i-head {
+  grid-row: 1;
+  grid-column: var(--i-c-kind);
+  padding-bottom: 8px;
+}
+.p-sc-i-head-s {
+  grid-column: -2;
+  justify-self: end;
+}
+.p-sc-i :is(.p-sc-i-place, .p-sc-i-kind)[data-band] {
+  border-top-color: transparent;
+}
+
+/* ── 区画: ④ の行の面。左はしから右はしまで ── */
+.p-sc-i-band {
+  grid-column: 1 / -1;
+  margin: 0 calc(-1 * var(--i-pad));
+  border-top: var(--i-bar) solid var(--accent);
+  background: var(--sc-zone);
+}
+.p-sc-i-zone {
+  grid-column: 1;
+  align-self: start;
+  justify-self: start;
+  height: 0;
+  margin: var(--i-bar) 0 0 calc(-1 * var(--i-pad));
+}
+.p-sc-i-ztag {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 2px 32px 12px var(--i-pad);
+  background: var(--accent);
+  color: var(--on-accent);
+  /* 区画の題: 図の中の見出しとして、項目や場所の名前より大きく */
+  font-size: 54px;
+  line-height: 66px;
+}
+
+.p-sc-i[data-o='tate'] .p-sc-i-ztag {
+  padding-right: 24px;
+  font-size: 52px;
+}
+
+/* ── 場所 ── */
+.p-sc-i-place {
+  grid-column: 1;
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  padding: var(--i-row) 0;
+  border-top: var(--i-rule-w, var(--i-hair)) var(--i-rule) var(--i-rc);
+}
+/* 区画の行: 左上の札のぶん、下げて始める */
+.p-sc-i-place[data-band] {
+  padding-top: calc(var(--i-bar) + 88px);
+  /* 項目と注の 2 行にまたがる。絵の高さで、注の行だけがふくらまないように */
+  contain: size;
+}
+.p-sc-i-place[data-below] {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 8px;
+}
+.p-sc-i-ptext {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.p-sc-i-pname {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: 50px;
+  line-height: 60px;
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-i-psub {
+  font-size: var(--sc-placeSub);
+  line-height: var(--sl-placeSub);
+}
+.p-sc-i .p-sc-art,
+.p-sc-i .p-sc-artspot {
+  position: relative;
+  flex: none;
+}
+
+/* 重なる列（場所・流れ・境目の矢印）では、文字と絵の所だけが押せる */
+.p-sc-i :is(.p-sc-i-cell, .p-sc-i-step) {
+  pointer-events: none;
+}
+.p-sc-i :is(.p-sc-i-cell > .p-card-in > *, .p-sc-i-step > *) {
+  pointer-events: auto;
+}
+
+/* ── 流れ（静かに） ── */
+.p-sc-i-cell {
+  grid-column: var(--i-c-flow);
+  padding: var(--i-row) 0;
+}
+.p-sc-i[data-o='tate'] :is(.p-sc-art, .p-sc-artspot) {
+  align-self: flex-end;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-place:not([data-below]) :is(.p-sc-art, .p-sc-artspot) {
+  align-self: flex-start;
+}
+/* 横向き: 場所と同じ列。名前のすぐ下（絵はさらにその下、行の足もとに）。絵が名前の右にある行では、絵の下 */
+.p-sc-i[data-o='yoko'] .p-sc-i-place[data-below] {
+  justify-content: space-between;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-cell {
+  padding-top: calc(var(--i-row) + 214px);
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-cell[data-first]:not([data-below]) {
+  padding-top: calc(var(--i-row) + 166px);
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-cell[data-below] {
+  padding-top: calc(var(--i-row) + var(--i-ptext, 100px) + 14px);
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-cell[data-band] {
+  padding-top: calc(var(--i-bar) + 98px + var(--i-ptext, 100px));
+}
+.p-sc-i-ftag {
+  line-height: 36px;
+}
+.p-sc-i-chead {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: calc(var(--sc-cellHead) * var(--cf));
+  line-height: calc(var(--sl-cellHead) * var(--cf));
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-i-cell[data-tone='accent'] .p-sc-i-chead {
+  color: var(--accent);
+  font-size: calc(50px * var(--cf));
+  line-height: calc(66px * var(--cf));
+}
+.p-sc-i-clines {
+  font-size: calc(var(--sc-cellLines) * var(--cf));
+  line-height: calc(var(--sl-cellLines) * var(--cf));
+}
+.p-sc-i-cvoice {
+  font-size: calc(var(--sc-cellVoice) * var(--cf));
+  line-height: calc(var(--sl-cellVoice) * var(--cf));
+}
+.p-sc-i :is(.p-sc-i-clines, .p-sc-i-kthings, .p-sc-i-nlines) {
+  --sc-trim: var(--sc-trim-body);
+}
+.p-sc-i-step {
+  grid-column: var(--i-c-flow);
+  align-self: end;
+  justify-self: end;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  height: 74px;
+  padding-bottom: 6px;
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: var(--sc-step);
+  line-height: var(--sl-step);
+  white-space: nowrap;
+}
+/* 横向き: 言葉の 1 行目の右から、となりの絵の手前まで */
+.p-sc-i[data-o='yoko'] .p-sc-i-step {
+  height: 124px;
+}
+.p-sc-i-down {
+  flex: none;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+}
+
+/* ── 項目（主役） ── */
+.p-sc-i-kind {
+  grid-column: var(--i-c-kind);
+  padding: var(--i-row) 0 var(--i-row) var(--i-no);
+  border-top: var(--i-rule-w, var(--i-hair)) var(--i-rule) var(--i-rc);
+}
+.p-sc-i-no {
+  position: absolute;
+  left: -6px;
+  top: calc(var(--i-row) + 8px);
+  /* 幅の広い数字の書体では、ここに入るまで縮む（fit.ts。4 つとも同じ大きさ） */
+  width: calc(var(--i-no) - 14px);
+  color: var(--sc-tone);
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: calc(var(--i-nofs) * var(--cf));
+  line-height: 0.78;
+  font-feature-settings: 'palt' 1;
+  font-variant-numeric: lining-nums;
+}
+.p-sc-i-no > .p-fl {
+  text-box: trim-both cap alphabetic;
+}
+.p-sc-i-kname {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: calc(46px * var(--cf));
+  line-height: calc(54px * var(--cf));
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-i-kvoice {
+  font-weight: var(--w-voice-bold);
+  font-size: calc(var(--i-voice) * var(--cf));
+  line-height: calc(var(--i-voice) * var(--i-vh) * var(--cf));
+}
+.p-sc-i-kthings {
+  font-size: calc(var(--sc-kindThings) * var(--cf));
+  line-height: calc(var(--sl-kindThings) * var(--cf));
+}
+.p-sc[data-thin='1'] .p-sc-i-kvoice .p-sc-v {
+  -webkit-text-stroke: 0.024em currentColor;
+}
+.poster[data-voice='marker'] .p-sc-i-kvoice .p-sc-v {
+  background: linear-gradient(180deg, transparent 58%, var(--mark) 58%, var(--mark) 90%, transparent 90%);
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-kvoice {
+  margin: calc(6px * var(--cf)) 0 calc(8px * var(--cf));
+}
+/* 縦向き: 名前と具体は番号の右、言葉はさらに右に大きく */
+.p-sc-i[data-o='tate'] .p-sc-i-kind > .p-card-in {
+  display: grid;
+  grid-template-columns: 632px minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  column-gap: 44px;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-kvoice {
+  grid-column: 2;
+  grid-row: 1 / 3;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-kthings {
+  grid-column: 1;
+  margin-top: calc(6px * var(--cf));
+}
+
+/* ── ひとこと ── */
+.p-sc-i-slines {
+  color: var(--sc-tone);
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: calc(var(--i-say) * var(--cf));
+  line-height: 1.22;
+  font-feature-settings: 'palt' 1;
+}
+.p-sc[data-brush='1'] .p-sc-i-slines {
+  -webkit-text-stroke: 0.03em currentColor;
+}
+.p-sc-i-slines .p-fi {
+  position: relative;
+}
+.p-sc-i-svoice {
+  font-size: calc(var(--sc-sayVoice) * var(--cf));
+  line-height: calc(var(--sl-sayVoice) * var(--cf));
+}
+/* 横向き: 右はしに縦書き */
+.p-sc-i[data-o='yoko'] .p-sc-i-say {
+  grid-column: 3;
+  padding: var(--i-row) 0;
+  /* 縦書きの長さで、行の高さを押し広げない（入らなければ --cf で縮む） */
+  contain: size;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-say > .p-card-in {
+  writing-mode: vertical-rl;
+  text-orientation: upright;
+  margin-left: auto;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-say .p-fi {
+  /* 幅で測る仕組み（fit.ts）が、縦書きの行を縮めないように、行の太さを字の幅に */
+  display: inline-block;
+  line-height: 1;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-slines {
+  font-feature-settings: 'vpal' 1;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-svoice {
+  letter-spacing: -0.03em;
+  margin-right: 18px;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-say .p-sc-ob {
+  margin: var(--sc-trim, 0) 0 0;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-say .p-sc-oe {
+  margin: 0 0 var(--sc-trim, 0);
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-say .p-sc-by {
+  margin: -0.4em 0 -0.45em;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-say .p-mk {
+  margin: 0.1em -0.3em 0.14em;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-say .p-sc-no-in {
+  writing-mode: horizontal-tb;
+  margin: 0 0 0.08em;
+  vertical-align: top;
+}
+/* 3 つをくくる 1 本の線 */
+.p-sc-i-brace {
+  grid-column: 3;
+  justify-self: start;
+  width: 24px;
+  margin: 26px 0 26px -14px;
+  border: 5px solid var(--ink);
+  border-left: 0;
+}
+/* 縦向き: ①②③ の下・④ の下に、横に 1 行 */
+.p-sc-i[data-o='tate'] .p-sc-i-say {
+  grid-column: 3;
+  padding: 0 0 20px;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-say[data-tone='accent'] {
+  --i-say: calc(98px + 4px * var(--i-tall));
+  padding: 8px 0 20px;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-stag {
+  flex: 0 0 100%;
+}
+.p-sc-i-stag > .p-sc-tag {
+  line-height: 34px;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-say > .p-card-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 26px;
+}
+/* 2 つのひとことは対: どちらも、言葉は大きい字の下に */
+.p-sc-i[data-o='tate'] .p-sc-i-svoice {
+  flex: 0 0 100%;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-slines {
+  display: flex;
+  flex-wrap: wrap;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-brace {
+  width: 20px;
+  margin: 17px 0 44px -34px;
+  border: 5px solid var(--ink);
+  border-right: 0;
+}
+
+/* ── 注・図の説明（脚注のように） ── */
+.p-sc-i-ntop,
+.p-sc-i-nvoices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 28px;
+}
+.p-sc-i-nvoices {
+  column-gap: 44px;
+}
+.p-sc-i-nhead {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: calc(36px * var(--cf));
+  line-height: calc(48px * var(--cf));
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-i-nlines {
+  font-size: calc(var(--sc-noteLines) * var(--cf));
+  line-height: calc(var(--sl-noteLines) * var(--cf));
+}
+.p-sc-i-nvoice {
+  font-size: calc(var(--sc-noteLines) * var(--cf));
+  line-height: calc(var(--sl-noteLines) * var(--cf));
+}
+.p-sc-i-note-in {
+  padding: 10px 0 18px;
+}
+.p-sc-i[data-o='yoko'] .p-sc-i-note-in {
+  grid-column: 2;
+  margin-left: var(--i-no);
+}
+.p-sc-i[data-o='tate'] .p-sc-i-note-in {
+  grid-column: 2;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 0 0 18px;
+  /* 流れと同じ 2 行にまたがる。この高さで行をふくらませない（要る高さは Ichiran.tsx が見つもる） */
+  contain: size;
+  pointer-events: none;
+}
+.p-sc-i[data-o='tate'] .p-sc-i-note-in > .p-card-in {
+  pointer-events: auto;
+}
+.p-sc-i-foot {
+  grid-column: 1 / -1;
+  padding-top: 16px;
+}
+.p-sc-i-foot .p-card-in {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 36px;
+}
+.p-sc-i-caption {
+  grid-column: 1 / -1;
+  padding-top: 6px;
+  font-size: var(--sc-caption);
+  line-height: var(--sl-caption);
+}
+
+/* ═════════ スキンの顔 ═════════ */
+
+/* 色みの無い強調: ④ だけ、番号を白抜きに */
+.p-sc[data-comp='ichiran'][data-mono='1'] .p-sc-i-kind[data-tone='accent'] .p-sc-i-no {
+  left: 0;
+  width: calc(var(--i-no) - 38px);
+  padding: 22px 14px;
+  background: var(--sc-tone);
+  color: var(--sc-on-tone);
+  text-align: center;
+  font-size: calc(var(--i-nofs) * 0.8 * var(--cf));
+}
+
+/* kappan: rule（コバルト）= いちばん上に太い罫 */
+.p-sc[data-comp='ichiran'][data-variant='rule'] :is(.p-sc-i-place, .p-sc-i-kind)[data-top] {
+  --i-rule-w: 8px;
+}
+/* double（しんぶん・藍）= 太い罫と細い罫 */
+.p-sc[data-comp='ichiran'][data-variant='double'] :is(.p-sc-i-place, .p-sc-i-kind)[data-top] {
+  --i-rule-w: 7px;
+}
+.p-sc[data-comp='ichiran'][data-variant='double'] :is(.p-sc-i-place, .p-sc-i-kind)[data-top]::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 5px;
+  height: 2.5px;
+  background: var(--ink);
+}
+/* bar（活字）= 細い罫の頭に、短く太い線 */
+.p-sc[data-comp='ichiran'][data-skin='kappan'][data-variant='bar'] .p-sc-i-kind:not([data-band])::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -2.5px;
+  width: 132px;
+  height: 11px;
+  background: var(--ink);
+}
+/* hair（ギャラリー）= 細い、大きな数字。強調に色のあるスタイル（深夜営業）では、細い数字だと ④ の色が弱いので、太いまま */
+.p-sc[data-comp='ichiran'][data-variant='hair'][data-mono='1'] .p-sc-i-no {
+  font-weight: 200;
+}
+.p-sc[data-comp='ichiran'][data-variant='hair'][data-mono='1'] .p-sc-i-kind[data-tone='accent'] .p-sc-i-no {
+  font-weight: 300;
+}
+
+/* fukidashi: 丸い点の罫と、角の丸い面。札は丸いシール */
+.p-sc[data-comp='ichiran'][data-skin='fukidashi'] {
+  --i-hair: 5px;
+  --i-rule: dotted;
+  --i-bar: 0px;
+  --i-rc: var(--sc-wave);
+}
+.p-sc[data-comp='ichiran'][data-skin='fukidashi'] .p-sc-i-band {
+  border-radius: 56px;
+}
+.p-sc[data-comp='ichiran'][data-skin='fukidashi'] .p-sc-i-ztag {
+  left: 22px;
+  top: -14px;
+  padding: 3px 26px;
+  border-radius: 28px;
+  transform: rotate(-2deg);
+}
+.p-sc[data-comp='ichiran'][data-skin='fukidashi'] .p-sc-i-brace {
+  border-radius: 24px 0 0 24px;
+}
+/* 昭和レトロ: 角ばった顔。罫は実線で、太い罫と細い罫 */
+.p-sc[data-comp='ichiran'][data-variant='comic'] {
+  --i-hair: 3px;
+  --i-rule: solid;
+  --i-rc: var(--ink);
+}
+.p-sc[data-comp='ichiran'][data-variant='comic'] .p-sc-i-band {
+  border-radius: 10px;
+}
+.p-sc[data-comp='ichiran'][data-variant='comic'] .p-sc-i-brace {
+  border-radius: 0;
+}
+
+/* 縦向き: 大きい字の下の言葉に、波線がかからないように */
+.p-sc[data-comp='ichiran'] [data-o='tate'] .p-sc-wave {
+  bottom: -0.05em;
+  height: 14px;
+}
+.p-sc[data-comp='ichiran'][data-skin='fukidashi'] [data-o='tate'] .p-sc-i-svoice {
+  margin-top: 10px;
+}
+.p-sc[data-comp='ichiran'][data-skin='fukidashi'] [data-o='tate'] .p-sc-i-say {
+  padding-bottom: 10px;
+}
+/* 波線は、④ だけ強調の色 */
+.p-sc[data-comp='ichiran'] .p-sc-i-say[data-tone='accent'] .p-sc-wave {
+  stroke: var(--accent);
+}
+
+/* fusen: 手でひいたマーカーと、テープの札 */
+.p-sc[data-comp='ichiran'][data-skin='fusen'] {
+  --i-hair: 3.5px;
+  --i-rule: dashed;
+  --i-bar: 0px;
+  --i-rc: var(--line);
+}
+.p-sc[data-comp='ichiran'][data-skin='fusen'] .p-sc-i-band {
+  border-radius: 14px 40px 20px 34px / 30px 16px 38px 18px;
+}
+.p-sc[data-comp='ichiran'][data-skin='fusen'] .p-sc-i-ztag {
+  left: 18px;
+  top: -12px;
+  padding: 3px 32px;
+  transform: rotate(-1.6deg);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 17%, 100% 33%, calc(100% - 5px) 50%, 100% 67%, calc(100% - 5px) 83%, 100% 100%, 0 100%, 5px 83%, 0 67%, 5px 50%, 0 33%, 5px 17%);
+}
+.p-sc[data-comp='ichiran'][data-skin='fusen'] .p-sc-i-place[data-below] {
+  gap: 28px;
+}
+.p-sc[data-comp='ichiran'][data-skin='fusen'] .p-sc-i-kvoice .p-sc-v {
+  background: linear-gradient(180deg, transparent 56%, var(--sc-marker) 56%, var(--sc-marker) 92%, transparent 92%);
+}
+
+/* mado: 太い線と、ずらした影のある数字 */
+.p-sc[data-comp='ichiran'][data-skin='mado'] {
+  --i-hair: 4px;
+}
+.p-sc[data-comp='ichiran'][data-skin='mado'] .p-sc-i-kind[data-tone='plain'] .p-sc-i-no {
+  text-shadow: 7px 7px 0 var(--sc-under);
+}
+.p-sc[data-comp='ichiran'][data-skin='mado'] .p-sc-i-band {
+  border-bottom: 6px solid var(--accent);
+}
+
+/* akari: ①②③ のひとことは、白い灯り */
+.p-sc[data-comp='ichiran'][data-skin='akari'] .p-sc-i-say[data-tone='plain'] {
+  --sc-tone: var(--ink);
+}
+/* ④ の側だけに灯り */
+.p-sc[data-comp='ichiran'][data-skin='akari'] {
+  --i-hair: 3px;
+  --i-bar: 6px;
+  --i-rc: var(--line);
+}
+.p-sc[data-comp='ichiran'][data-skin='akari'] .p-sc-i-band {
+  box-shadow: 0 0 34px color-mix(in srgb, var(--accent) 34%, transparent);
+}
+.p-sc[data-comp='ichiran'][data-skin='akari'] .p-sc-i-kind[data-tone='accent'] .p-sc-i-no,
+.p-sc[data-comp='ichiran'][data-skin='akari'] .p-sc-i-say[data-tone='accent'] .p-sc-i-slines {
+  text-shadow: 0 0 26px color-mix(in srgb, var(--accent) 50%, transparent);
+}

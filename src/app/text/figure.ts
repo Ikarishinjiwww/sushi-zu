@@ -1,7 +1,7 @@
 /**
  * 結果の図の欄を、ポスターの上で見えるまとまりに分ける・ポスターの上のどこを押したかを、まとまりに結びつける（純粋な処理）。
  * 図は 2 つの形がある: 場面の図（場所・帯・①〜④・まとめ・注）と、もとの図（カード・矢印・図の見方）。
- * 呼び名は、見た目と置き場所だけで付ける（中身の文字を入れない）。
+ * 呼び名は、番号と種類だけで付ける（中身の文字を入れない）。
  */
 import { isSceneFigure, type Block, type FigureBlock, type Rect, type SceneFigureBlock } from '../../contracts/content.ts';
 import type { TextField } from '../../contracts/edits.ts';
@@ -15,47 +15,58 @@ export interface FieldGroup {
 
 const circled = (no: string): string => (/^(?:[1-9]|1\d|20)$/.test(no) ? String.fromCodePoint(0x245f + Number(no)) : no);
 
-/** 置き場所の呼び名（左・中央・右）。横に並んでいなければ番号 */
-function sides(xs: readonly number[]): string[] {
-  const order = [...xs.keys()].sort((a, b) => xs[a]! - xs[b]!);
-  const names = new Set(xs).size !== xs.length ? null : xs.length === 1 ? [''] : xs.length === 2 ? ['左', '右'] : xs.length === 3 ? ['左', '中央', '右'] : null;
-  return xs.map((_, i) => (names ? names[order.indexOf(i)]! : String(i + 1)));
-}
-const withSide = (name: string, side: string): string => (!side ? name : /^\d+$/.test(side) ? `${name} ${side}` : `${name}（${side}）`);
 /** 店の path と同じ決まり: id に使えない文字があれば @番号 */
 const segment = (id: string, i: number): string => (/^[A-Za-z0-9_-]{1,40}$/.test(id) ? id : `@${i}`);
 
+/**
+ * 場面の図は、スタイルと用紙の向きで置き場所が変わる（横にならぶ・上から下へならぶ・こま割り）。
+ * どの形でも合うように、左右や形ではなく「何の文か」で呼ぶ。場所の番号は、場所の順（どの形でも、この順に読む）。
+ */
 function sceneGroups(b: SceneFigureBlock, fields: readonly TextField[]): FieldGroup[] {
-  const place = sides(b.places.map((p) => p.rect.x));
-  const placeOf = (id: string) => place[b.places.findIndex((p) => p.id === id)] ?? '';
-  const say = sides(b.says.map((s) => s.rect.x));
-  const note = sides(b.notes.map((n) => n.rect.x));
+  /** 同じ側（強調の 1 つ・ほか）の項目の番号。「①②③」「④」 */
+  const nos = (tone: 'plain' | 'accent') =>
+    b.kinds
+      .filter((k) => k.tone === tone)
+      .map((k) => circled(k.no))
+      .join('');
+  const accentNos = nos('accent');
+  /** 番号で呼べて、ほかと同じ名前にならなければ番号で。だめなら通し番号 */
+  const naming = (marks: string[], title: (m: string) => string, plain: string): string[] => {
+    const ok = marks.every(Boolean) && new Set(marks).size === marks.length;
+    return marks.map((m, i) => (ok ? title(m) : marks.length > 1 ? `${plain} ${i + 1}` : plain));
+  };
+  const says = naming(b.says.map((s) => nos(s.tone)), (m) => `${m} のまとめ`, 'まとめ');
+  // 注は、強調の項目と同じ場所のものと、そうでないもの
+  const accentPlaces = new Set(b.kinds.filter((k) => k.tone === 'accent').map((k) => k.place));
+  const notes = naming(b.notes.map((n) => nos(n.place && accentPlaces.has(n.place) ? 'accent' : 'plain')), (m) => `${m} の補足`, '補足');
+  const placeNo = (id: string) => {
+    const i = b.places.findIndex((p) => p.id === id);
+    return i < 0 ? '場所' : `場所 ${i + 1}`;
+  };
   const groups: FieldGroup[] = [
     { key: '', title: null, fields: [] },
-    { key: 'places', title: `${b.places.length}つの場所`, fields: [] },
-    { key: 'flow', title: '矢印の帯', fields: [] },
-    { key: 'tags', title: '小さい見出し', fields: [] },
+    { key: 'places', title: '場所の名前と説明', fields: [] },
+    { key: 'flow', title: '場所ごとの短い文', fields: [] },
+    { key: 'tags', title: '図の中の小さい見出し', fields: [] },
     ...b.kinds.map((k, i) => ({ key: `kinds/${segment(k.id, i)}`, title: `項目 ${circled(k.no)}`, fields: [] })),
-    ...b.says.map((s, i) => ({ key: `says/${segment(s.id, i)}`, title: withSide('まとめ', say[i]!), fields: [] })),
-    ...b.notes.map((n, i) => ({ key: `notes/${segment(n.id, i)}`, title: withSide('注', note[i]!), fields: [] })),
+    ...b.says.map((s, i) => ({ key: `says/${segment(s.id, i)}`, title: says[i]!, fields: [] })),
+    ...b.notes.map((n, i) => ({ key: `notes/${segment(n.id, i)}`, title: notes[i]!, fields: [] })),
     { key: 'end', title: null, fields: [] },
   ];
   const put = (key: string, f: TextField, label: string) => (groups.find((g) => g.key === key) ?? groups[0]!).fields.push({ ...f, label });
-  const side = (id: string) => placeOf(id) || '場所';
   for (const f of fields) {
     const [, kind = '', id = '', x = '', y = ''] = f.path.split('/');
-    if (kind === 'places') put('places', f, `${side(id)}の${x === 'name' ? '名前' : '説明'}`);
+    if (kind === 'places') put('places', f, `${placeNo(id)} の${x === 'name' ? '名前' : '説明'}`);
     else if (kind === 'flow') {
-      if (id === 'label') put('flow', f, '帯の名前');
-      else if (id === 'steps') {
-        const a = place[Number(x)];
-        const c = place[Number(x) + 1];
-        put('flow', f, a && c ? `${a}と${c}の間` : `境目 ${Number(x) + 1}`);
-      } else put('flow', f, `${side(x)}の${y === 'head' ? '見出し' : y === 'voice' ? '言葉' : '文'}`);
-    } else if (kind === 'zones') put('tags', f, '色の付いた囲みの見出し');
-    else if (kind === 'labels') put('tags', f, `段の見出し${b.labels.length > 1 ? ` ${b.labels.findIndex((l, i) => segment(l.id, i) === id) + 1}` : ''}`);
+      if (id === 'label') put('flow', f, '見出し');
+      else if (id === 'steps') put('flow', f, `場所 ${Number(x) + 1} から ${Number(x) + 2} へ`);
+      else put('flow', f, `${placeNo(x)} の${y === 'head' ? '見出し' : y === 'voice' ? '協力者の言葉' : '文'}`);
+    } else if (kind === 'zones') {
+      const i = b.zones.findIndex((z, n) => segment(z.id, n) === id);
+      put('tags', f, b.zones.length > 1 ? `囲みの見出し ${i + 1}` : accentNos ? `${accentNos} の側の見出し` : '囲みの見出し');
+    } else if (kind === 'labels') put('tags', f, `見出し${b.labels.length > 1 ? ` ${b.labels.findIndex((l, i) => segment(l.id, i) === id) + 1}` : ''}`);
     else if (kind === 'kinds') put(`kinds/${id}`, f, x === 'name' ? '名前' : x === 'things' ? '具体例' : '協力者の言葉');
-    else if (kind === 'says') put(`says/${id}`, f, x === 'lines' ? '大きい文字' : '協力者の言葉');
+    else if (kind === 'says') put(`says/${id}`, f, x === 'lines' ? 'まとめの文' : '協力者の言葉');
     else if (kind === 'notes') {
       const many = (b.notes.find((n, i) => segment(n.id, i) === id)?.voices.length ?? 0) > 1;
       put(`notes/${id}`, f, x === 'tag' ? '小さい見出し' : x === 'head' ? '見出し' : x === 'lines' ? '本文' : `協力者の言葉${many ? ` ${Number(y) + 1}` : ''}`);

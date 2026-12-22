@@ -61,9 +61,9 @@ export function TextEditor({ ctx, target }: { ctx: AppContextX; target: TextTarg
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!target.spot) return;
-    const el = list.current?.querySelector<HTMLDetailsElement>(`details[data-group="${target.spot}"]`);
+    const el = list.current?.querySelector<HTMLElement>(`[data-group="${target.spot}"]`);
     if (!el) return;
-    el.open = true;
+    if (el instanceof HTMLDetailsElement) el.open = true;
     const t = setTimeout(() => el.scrollIntoView({ block: 'start' }), 30);
     return () => clearTimeout(t);
   }, [target]);
@@ -216,7 +216,7 @@ export function TextEditor({ ctx, target }: { ctx: AppContextX; target: TextTarg
               <div class={s.fields}>{g.fields.map(one)}</div>
             </details>
           ) : (
-            <div class={s.fields} key={g.key}>
+            <div class={g.key ? `${s.fields} ${s.tail}` : s.fields} key={g.key} data-group={g.key || undefined}>
               {g.fields.map(one)}
             </div>
           ),

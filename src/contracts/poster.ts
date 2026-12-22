@@ -239,11 +239,11 @@ export const PART_NAMES: Record<PosterPart, string> = {
   paper: '紙の色と配色',
 };
 
-/** 場面の図（form: 'scene'）のときだけ、ちがう呼び名。カードも線も無く、見えているのは番号つきの項目と、矢印の帯と、小さい札 */
+/** 場面の図（form: 'scene'）のときだけ、ちがう呼び名。カードも線も無く、見えているのは番号つきの項目と、場所から場所への流れ（帯・矢印・ひとこと。構図でちがう）と、小さい札 */
 const SCENE_PART_NAMES: Partial<Record<PosterPart, string>> = {
   label: 'ラベル',
   card: '図の項目',
-  relation: '図の帯',
+  relation: '図の流れ',
 };
 
 /** 画面に出す呼び名（scene = いま出ている図が場面の図か）。もとの図では PART_NAMES のまま */

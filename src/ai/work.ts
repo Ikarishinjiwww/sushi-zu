@@ -48,6 +48,7 @@ import { base64ToBytes, blobToBase64 } from './png.ts';
 import { AUTO_POSTER_LABEL } from './prompts.auto.ts';
 import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
 import { ART_REPERTOIRE, IMAGE_LABELS, STAMP_PAINT, STAMP_READER, STAMP_STYLE, TEXT_LIMITS } from './prompts.ts';
+import { compositionOf } from '../poster/scene/skin.ts';
 import { repairColors } from './repair.ts';
 import type { ImageBlock, LabelledImage, ReaderMessage } from './services.ts';
 import { arrangeMessages, callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBlock, readerBody, reviewMessages } from './services.ts';
@@ -286,15 +287,25 @@ export function sushiNamesOf(d: DesignState, pack: ContentPack | null): Record<'
   return { A: SUSHI_LABEL[k.A], B: SUSHI_LABEL[k.B], C: SUSHI_LABEL[k.C] };
 }
 
+/** 構図の名前（描く側の basho・ichiran・koma を、読みとり役の言葉で） */
+const LAYOUT_WORD = { basho: 'columns', ichiran: 'list', koma: 'manga panels' } as const;
+
 /**
- * 図についての言い方（読みとり役が、ほかの形の図の言葉を使わないように）。渡すのは、形の種類と決まった言葉だけ。
- * scene = 場面の図（場所・帯・項目・ひとこと・注）、cards = もとの図（カード・線・行）。図が無い・分からないときは null。
+ * 図についての言い方（読みとり役が、ほかの形の図の言葉を使わないように）。渡すのは、形の種類・いまの構図・決まった言葉だけ。
+ * scene = 場面の図（場所・項目・ひとこと・注。帯があるのは 3 列の構図だけで、ほかは場所のあいだの矢印）、
+ * cards = もとの図（カード・線・行）。図が無い・分からないときは null。
  */
-export function diagramOf(d: Pick<DesignState, 'orientation'>, pack: ContentPack | null | undefined) {
+export function diagramOf(d: Pick<DesignState, 'orientation'>, pack: ContentPack | null | undefined, theme: ThemeTokens) {
   const fig = pack ? packFor(pack, d.orientation).blocks.kekka : null;
   if (!fig) return null;
   if ('form' in fig && fig.form === 'scene') {
-    return { form: 'scene' as const, words: { place: '場所', relation: '帯', card: '項目・注', heading: 'ひとこと', label: '札', voice: '協力者の言葉' }, skinWorks: true };
+    const comp = compositionOf(figureSkinOf(theme), d.orientation === 'portrait');
+    return {
+      form: 'scene' as const,
+      layoutNow: LAYOUT_WORD[comp],
+      words: { place: '場所', relation: comp === 'basho' ? '帯' : '場所のあいだの矢印', card: '項目・注', heading: 'ひとこと', label: '札', voice: '協力者の言葉' },
+      skinWorks: true,
+    };
   }
   return { form: 'cards' as const, words: { place: '行', relation: '線・矢印', card: 'カード', voice: '協力者の言葉' }, skinWorks: false };
 }
@@ -315,7 +326,7 @@ export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metr
   const style = store.artStyle.peek();
   const about = req.about ? { ...req.about } : null;
   if (about && basis.assetId && !about.assetId) about.assetId = basis.assetId;
-  const diagram = diagramOf(d, pack);
+  const diagram = diagramOf(d, pack, basis.theme);
   return {
     request: { text: req.text, target: req.target, about },
     partTokens: req.about?.part ? partTokensOf(req.about.part, diagram?.form === 'scene') : null,
@@ -778,7 +789,7 @@ export function geometryOf(d: DesignState, m: PosterMetrics | null, real: Conten
     gapY: GAP.rootY,
     layout: formatLayout(d.layout),
     blocks,
-    figure: fig ? { form: diagramOf(d, real)?.form ?? 'cards', w: fig.w, h: fig.h, scaleNow: Math.round((m?.figureScale ?? 0) * 100) / 100, minScale: FIGURE_SCALE.min, maxScale: d.figure.maxScale } : null,
+    figure: fig ? { form: diagramOf(d, real, d.theme)?.form ?? 'cards', w: fig.w, h: fig.h, scaleNow: Math.round((m?.figureScale ?? 0) * 100) / 100, minScale: FIGURE_SCALE.min, maxScale: d.figure.maxScale } : null,
     minW,
     typeScale: d.type.scale,
     overflowY: m ? Math.round(m.overflowY) : null,

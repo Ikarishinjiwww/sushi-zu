@@ -27,7 +27,7 @@ import { OverflowAsk } from '../../ask/OverflowAsk.tsx';
 import { ThemeSketch, ThumbOrSketch, sketchBoxes, thumbDesign, useThumb, useVisible } from '../../ask/preview.tsx';
 import type { AppContextX } from '../../context.ts';
 import { likesOfMembers, styleCandidates, topLiked } from '../../guide/index.ts';
-import { ShapeArt, sceneNow, shapeItems } from '../../look/figureShape.tsx';
+import { OWN_MARK, ShapeArt, TALL_NOTE, sceneNow, shapeItems, tallNow } from '../../look/figureShape.tsx';
 import { lookItems, type LookWhat } from '../../look/logic.ts';
 import lookCss from '../../look/look.module.css';
 import { PART_ORDER, PartPopover } from '../../parts/PartPopover.tsx';
@@ -97,6 +97,8 @@ function LookCard({
   testid,
   orientation,
   name,
+  same,
+  mark,
 }: {
   ctx: AppContextX;
   pick: LookPick;
@@ -113,16 +115,20 @@ function LookCard({
   orientation?: 'landscape' | 'portrait';
   /** カードの名前（無ければ pick.name。プレビューの札と言い方を変えるとき） */
   name?: string;
+  /** 「適用中」とは言わないが、いまの見た目と同じ（プレビューも変更もしない） */
+  same?: boolean;
+  /** 名前の右の、控えめな印（♡の無いカードだけ） */
+  mark?: string;
 }) {
   const busy = fittingKey(ctx).value === pick.key;
   const peeking = peekKeyOf(ctx).value === pick.key;
   const h = peekHandlers(
     ctx,
     () => pick,
-    () => applied,
+    () => applied || !!same,
   );
   const use = () => {
-    if (applied) {
+    if (applied || same) {
       stopPeek(ctx);
       return;
     }
@@ -157,6 +163,7 @@ function LookCard({
         compact={compact}
       />
       {ink && <InkMark />}
+      {mark && <span class={s.ownMark}>{mark}</span>}
     </div>
   );
 }
@@ -436,13 +443,31 @@ function LookGrid({ ctx, what }: { ctx: AppContextX; what: LookWhat }) {
 /** 図の形。もとは、いま全員に当たっているスタイル */
 function ShapeGrid({ ctx }: { ctx: AppContextX }) {
   const theme = ctx.store.design.value.theme;
-  const items = useMemo(() => shapeItems(theme), [theme]);
+  const tall = tallNow(ctx);
+  const items = useMemo(() => shapeItems(theme, tall), [theme, tall]);
   return (
-    <div class={s.grid} data-testid="shape-picker">
-      {items.map((it) => (
-        <LookCard ctx={ctx} pick={it.pick} name={it.name} applied={it.applied} preview={<ShapeArt skin={it.skin} theme={theme} />} orientation="landscape" testid="look-shape" />
-      ))}
-    </div>
+    <>
+      {tall && (
+        <p class={s.tallNote} data-testid="shape-tall-note">
+          {TALL_NOTE}
+        </p>
+      )}
+      <div class={s.grid} data-testid="shape-picker">
+        {items.map((it) => (
+          <LookCard
+            ctx={ctx}
+            pick={it.pick}
+            name={it.name}
+            applied={it.applied}
+            same={it.same}
+            mark={it.own ? OWN_MARK : undefined}
+            preview={<ShapeArt skin={it.skin} theme={theme} portrait={tall} />}
+            orientation="landscape"
+            testid="look-shape"
+          />
+        ))}
+      </div>
+    </>
   );
 }
 

@@ -42,7 +42,8 @@ export function SceneFigure({ block, grow }: { block: SceneFigureBlock; grow?: n
   const look = sceneLook(ctx.theme, figureSkinOf(ctx.theme));
   // 太い字の無い語りの書体（Klee One・Yusei Magic など）では、主役の言葉が名前より弱く見えないように、少し大きくする
   const heavy = Math.max(...(FONTS[ctx.theme.fonts.voice] ?? FONTS['noto-sans']).weights);
-  const comp = compositionOf(look.skin);
+  const portrait = ctx.design.orientation === 'portrait';
+  const comp = compositionOf(look.skin, portrait);
   const Comp = COMPS[comp];
   return (
     <section
@@ -75,7 +76,7 @@ export function SceneFigure({ block, grow }: { block: SceneFigureBlock; grow?: n
           style={{ ...TYPE_VARS, ...look.vars, '--sc-w-voice': String(nearestWeight(ctx.theme.fonts.voice, 500)), ...(heavy < 700 ? { '--sc-kindVoice': `${heavy < 500 ? 49 : 48}px` } : {}), width: `${w}px`, height: `${h}px`, transform: `translate(${off}px, 0) scale(${scale})` }}
         >
           <Look.Provider value={look}>
-            <Comp block={block} look={look} w={w} h={h} portrait={ctx.design.orientation === 'portrait'} />
+            <Comp block={block} look={look} w={w} h={h} portrait={portrait} />
           </Look.Provider>
         </div>
       </div>

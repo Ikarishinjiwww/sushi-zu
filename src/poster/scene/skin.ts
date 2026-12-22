@@ -10,23 +10,26 @@ import { mixHex } from '../theme.ts';
 /**
  * 図の組み立て（構図）。
  *   basho   … 内容包の四角どおり（場所が左から右へ）
- *   ichiran … 番号つきの一覧
+ *   ichiran … 場所が行で、上から下へ流れる、番号つきの一覧
  *   koma    … まんがのコマ
  */
 export type Composition = 'basho' | 'ichiran' | 'koma';
 
-/** スキン → 構図。スキンの構図を替えるときは、ここだけを書きかえる */
-export const COMPOSITION_OF: Record<FigureSkin, Composition> = {
-  waku: 'basho',
-  fukidashi: 'basho',
-  kappan: 'basho',
-  fusen: 'basho',
-  mado: 'basho',
-  akari: 'basho',
+/**
+ * スキン → 構図（yoko = 横向きのポスター／tate = 縦向きのポスター）。スキンの構図を替えるときは、ここだけを書きかえる。
+ * 縦向きは、紙を上から下へ読む向きに図の流れをそろえる: ichiran（場所が行）。ふきだしだけは、下の大ゴマで終わる縦用のコマ。
+ */
+export const COMPOSITION_OF: Record<FigureSkin, { yoko: Composition; tate: Composition }> = {
+  waku: { yoko: 'basho', tate: 'ichiran' },
+  fukidashi: { yoko: 'koma', tate: 'koma' },
+  kappan: { yoko: 'ichiran', tate: 'ichiran' },
+  fusen: { yoko: 'basho', tate: 'ichiran' },
+  mado: { yoko: 'basho', tate: 'ichiran' },
+  akari: { yoko: 'basho', tate: 'ichiran' },
 };
 
-export function compositionOf(skin: FigureSkin): Composition {
-  return COMPOSITION_OF[skin] ?? 'basho';
+export function compositionOf(skin: FigureSkin, portrait: boolean): Composition {
+  return COMPOSITION_OF[skin]?.[portrait ? 'tate' : 'yoko'] ?? 'basho';
 }
 
 export interface SceneLook {

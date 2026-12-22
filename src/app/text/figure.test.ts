@@ -15,17 +15,19 @@ describe('結果の図の欄', () => {
     const fields = textFields(SCENE, {}, o, 'kekka');
     const g = groupFields(fields, b);
     it(`場面の図（${o}）: ポスターの上で読む順。どの欄も 1 回ずつ`, () => {
-      expect(g.map((x) => x.title)).toEqual([null, '3つの場所', '矢印の帯', '小さい見出し', '項目 ①', '項目 ②', '項目 ③', '項目 ④', 'まとめ（左）', 'まとめ（右）', '注（左）', '注（右）', null]);
+      expect(g.map((x) => x.title)).toEqual([null, '場所の名前と説明', '場所ごとの短い文', '図の中の小さい見出し', '項目 ①', '項目 ②', '項目 ③', '項目 ④', '①②③ のまとめ', '④ のまとめ', '①②③ の補足', '④ の補足', null]);
       expect(g.flatMap((x) => x.fields.map((f) => f.path)).sort()).toEqual(fields.map((f) => f.path).sort());
       expect(g[4]!.fields.map((f) => f.label)).toEqual(['名前', '協力者の言葉', '具体例']);
-      expect(g[1]!.fields.map((f) => f.label)).toEqual(['左の名前', '左の説明', '中央の名前', '中央の説明', '右の名前', '右の説明']);
+      expect(g[1]!.fields.map((f) => f.label)).toEqual(['場所 1 の名前', '場所 1 の説明', '場所 2 の名前', '場所 2 の説明', '場所 3 の名前', '場所 3 の説明']);
     });
     it(`場面の図（${o}）: もとの図の呼び名が出ない。同じまとまりに同じ名前が 2 つ無い。鍵は協力者の言葉だけ`, () => {
       for (const x of g) {
+        // 置き場所や形は、スタイルと向きで変わる
+        expect(x.title ?? '').not.toMatch(/左|右|中央|帯|矢印|組/);
         const names = x.fields.map((f) => f.label);
         expect(new Set(names).size).toBe(names.length);
         for (const f of x.fields) {
-          expect(f.label).not.toMatch(/カード|図の行|図の場所|項目 \d/);
+          expect(f.label).not.toMatch(/カード|図の行|図の場所|項目 \d|左|右|中央|帯|矢印|組/);
           expect(f.voice).toBe(/\/voices?\//.test(f.path));
         }
       }
