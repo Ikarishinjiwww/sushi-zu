@@ -389,6 +389,8 @@ export interface PackStore {
   /** いま使っている内容包（最初はダミー） */
   readonly pack: ReadonlySignal<ContentPack>;
   readonly source: ReadonlySignal<PackSource>;
+  /** 見本（ダミー）の内容包。いま使っているものは変えない。読めなければ null */
+  sample(): Promise<ContentPack | null>;
   /** ダミーを読みこむ（./packs/dummy.json）。この端末に保存した本物があれば、それを使う */
   init(): Promise<void>;
   /** ファイルから読みこんで、この端末に保存する。形がおかしければ ok: false と理由（日本語） */

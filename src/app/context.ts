@@ -2,7 +2,7 @@
  * AppContext を作る。画面をまたぐ状態（ためし中・お知らせ・開いているパネル・舞台の道具）はここに置く。
  * 契約は contracts/app.ts。ここで足しているのは、この画面の中だけで使う小さなもの（AppContextX）。
  */
-import { batch, computed, effect, signal } from '@preact/signals';
+import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { AiTarget, HelperHost } from '../contracts/ai.ts';
 import type { AppContext, AskAbout, PreviewPatch, Toast, TryState } from '../contracts/app.ts';
@@ -10,6 +10,7 @@ import type { CutoutApi } from '../contracts/assets.ts';
 import type { BlockId, ContentPack, TitleVariantId } from '../contracts/content.ts';
 import { OWN_TITLE_PATH, type OwnTitle, type TextValue } from '../contracts/edits.ts';
 import { mergeTextEdits } from '../content/index.ts';
+import { followPack } from '../presets/start.ts';
 import type { SlotId } from '../contracts/design.ts';
 import type { EditorTool, PickedPart, PosterEditorHandle, PosterMetrics, PosterProbe, ViewDistance } from '../contracts/poster.ts';
 import { MISSIONS } from '../contracts/room.ts';
@@ -72,6 +73,8 @@ export interface AppContextX extends AppContext {
   readonly stickerTools: Signal<((stickerId: string) => readonly StickerTool[]) | null>;
   /** もとの内容包（直しを重ねる前）。封をして配る・直しを保存するときは、必ずこちら。packs.pack は重ねたあと */
   readonly basePack: ReadonlySignal<ContentPack>;
+  /** 本番の文章をメンバーに表示する直前に呼ぶ（始まりの配置を、文章ファイルに合わせる） */
+  followOnShare(): Promise<void>;
   /** 「文を直す」で開いているもの（null = 閉じている）。右のパネルに出る */
   readonly textEdit: ReadonlySignal<TextTarget | null>;
   /** 入力中の文（path → 値。変えた欄だけ）。自分の画面のポスターにだけ映る */
@@ -618,17 +621,41 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
       })();
     }),
   );
+  // ───── 始まりの配置は、文章ファイルに合わせる ─────
+  /** だれも配置と大きさを触っていなければ、新しい内容包の配置に替える（ふつうの「レイアウトを変更」と同じ 1 件。元に戻せる） */
+  const follow = (from: ContentPack | null, to: ContentPack): void => {
+    if (!store.isHost.peek()) return;
+    const preset = followPack(store.design.peek(), from, to);
+    if (preset) store.applyPreset(preset);
+  };
+  /** この画面を開いたときから使っていた内容包（この端末に保存してあったファイルなど） */
+  let openedWith: ContentPack | null = null;
+  /**
+   * 本番の文章を、はじめてメンバーに表示するとき。開いたときからファイルを使っていたなら、部屋はまだ見本の配置で始まったままのことがある
+   * （メンバーに見えていたのは見本）。この画面で読み込んだファイルは、読み込んだときに合わせてあるので、ここでは何もしない。
+   */
+  const followOnShare = async (): Promise<void> => {
+    const to = basePacks.pack.peek();
+    if (store.sealed.peek() || packs.source.peek() !== 'file' || to !== openedWith) return;
+    const sample = await basePacks.sample().catch(() => null);
+    if (!disposed && sample && basePacks.pack.peek() === to) follow(sample, to);
+  };
+
   // 進行役: 配っている途中で別のファイルを読んだら配りなおす。ためし用にもどしたら配るのをやめる
   void initDone.then(() => {
     if (disposed) return;
     let prevPack = basePacks.pack.peek();
+    openedWith = prevPack;
     let resealSeq = 0;
     disposers.push(
       effect(() => {
         const p = basePacks.pack.value;
         const src = packs.source.value;
         if (p === prevPack) return;
+        const from = prevPack;
         prevPack = p;
+        // ホストが文章を替えたら、始まりのままの配置もいっしょに替える
+        untracked(() => follow(from, p));
         if (!store.isHost.peek() || !store.sealed.peek() || !link.key) return;
         if (src !== 'file') {
           store.setSealed(null);
@@ -660,6 +687,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     store,
     packs,
     basePack: basePacks.pack,
+    followOnShare,
     textEdit,
     textDraft,
     openText,

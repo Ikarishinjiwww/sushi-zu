@@ -45,7 +45,7 @@ import type {
 } from '../contracts/room.ts';
 import type { DeepPartial, OpenRoomOptions, Profile, ProjectFile, RoomLink, RoomStore, StickerInput, StickerPatch } from '../contracts/store.ts';
 import type { SyncAdapter, SyncStatus, Unsubscribe } from '../contracts/sync.ts';
-import { DEFAULT_PRESET } from '../presets/layouts.ts';
+import { presetFor } from '../presets/layouts.ts';
 import { SHIROKURO } from '../presets/themes.ts';
 import { FirebaseAdapter } from './adapters/firebase.ts';
 import { LocalAdapter } from './adapters/local.ts';
@@ -224,8 +224,9 @@ export function storedDesign(d: DesignState): Record<string, unknown> {
   return { ...d, layout: JSON.stringify(d.layout) };
 }
 
-export function defaultDesign(): DesignState {
-  return makeDesign(DEFAULT_PRESET, SHIROKURO);
+/** 最初のデザイン（横）。内容包を渡すと、その内容包の始まりの配置・文字の大きさ・図の大きさにする */
+export function defaultDesign(pack?: ContentPack | null): DesignState {
+  return makeDesign(presetFor(pack, 'landscape'), SHIROKURO);
 }
 
 /** 招待リンクから同期の口を作る（Firebase の設定があれば Firebase、無ければ単機モード） */

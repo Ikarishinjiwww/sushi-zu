@@ -42,6 +42,8 @@ interface Session {
 }
 
 const packs = createPackStore();
+/** 部屋を作るとき、内容包が読めるのを待つ長さ */
+const PACK_WAIT_MS = 5000;
 
 function openSession(raw: RoomLink, create: boolean, newHostKey?: string): Session {
   // 合いことばは、リンクから外して別に持つ（ctx.link にも、アドレス欄にも残さない）
@@ -59,7 +61,8 @@ function openSession(raw: RoomLink, create: boolean, newHostKey?: string): Sessi
     roomId: link.roomId,
     uid,
     textKey: link.key,
-    create: creator ? { design: defaultDesign(), ...(hostKey ? { hostKey } : {}) } : undefined,
+    // 始まりの配置は、いま出ている内容包のもの（作る前に読み終えている。onCreate）
+    create: creator ? { design: defaultDesign(packs.pack.peek()), ...(hostKey ? { hostKey } : {}) } : undefined,
   });
   const ctx = createAppContext({ store, packs, link, cutout });
   const session = { link, adapter, store, ctx, claim };
@@ -116,13 +119,16 @@ export function App() {
         onCreate={(firebase) => {
           if (creating) return;
           setCreating(true);
-          const link = newRoomLink(firebase);
-          // 進行役の合いことば。この端末にしまい、部屋を作るときに 1 回だけ書く（アドレス欄・招待には入れない）
-          const hostKey = newHostKey();
-          writeHostKey(link.roomId, hostKey);
-          markCreated(link.roomId);
-          writeHash(link);
-          setSession(openSession(link, true, hostKey));
+          // 内容包を読み終えてから作る（始まりの配置を内容包からもらうため）。読めない・遅いときは、組み込みの配置で作る
+          void Promise.race([packs.init().catch(() => undefined), new Promise<void>((r) => setTimeout(r, PACK_WAIT_MS))]).then(() => {
+            const link = newRoomLink(firebase);
+            // 進行役の合いことば。この端末にしまい、部屋を作るときに 1 回だけ書く（アドレス欄・招待には入れない）
+            const hostKey = newHostKey();
+            writeHostKey(link.roomId, hostKey);
+            markCreated(link.roomId);
+            writeHash(link);
+            setSession(openSession(link, true, hostKey));
+          });
         }}
       />
     );

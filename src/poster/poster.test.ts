@@ -5,7 +5,7 @@ import { FONT_IDS, POSTER_PAD, POSTER_SIZE, makeDesign, normalizeLayout } from '
 import type { LayoutNode } from '../contracts/design.ts';
 import { LAYOUT_PRESETS } from '../presets/layouts.ts';
 import { SHIROKURO, THEMES } from '../presets/themes.ts';
-import { cssUrl, fontStack, FONTS, hasDistinctBold, nearestWeight } from './fonts.ts';
+import { cssUrl, fontStack, FONTS, hasDistinctBold, lacksHeavy, nearestWeight } from './fonts.ts';
 import { arrowGeom, bounds } from './geometry.ts';
 import { blockWidths, figureScale, presentBlocks, pruneLayout, rLeaves } from './layout.ts';
 import { parseRich, plainRich, startsWithOpenBracket, whoText } from './rich.ts';
@@ -196,6 +196,10 @@ describe('fonts', () => {
     expect(hasDistinctBold('noto-sans')).toBe(true);
     expect(hasDistinctBold('klee')).toBe(true);
     expect(hasDistinctBold('dela')).toBe(false);
+    // Klee One の 600 は、本文の中では見分けにくい（細いふちで助ける）
+    expect(lacksHeavy('klee')).toBe(true);
+    expect(lacksHeavy('kiwi-maru')).toBe(true);
+    expect(lacksHeavy('biz-udp')).toBe(false);
   });
 });
 

@@ -268,6 +268,7 @@ function Prep({ ctx }: { ctx: AppContextX }) {
       if (!link.key) return;
       setBusy(actionId);
       try {
+        await ctx.followOnShare();
         store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
         ctx.toast({ text: 'メンバーの画面にも、本番の文章を表示しました', tone: 'good' });
       } catch {
@@ -597,6 +598,7 @@ function ShareSwitch({ ctx }: { ctx: AppContextX }) {
     if (reason || !link.key) return;
     setBusy(true);
     try {
+      await ctx.followOnShare();
       store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
       ctx.toast({ text: 'メンバーの画面にも、本番の文章を表示しました', tone: 'good' });
     } catch {

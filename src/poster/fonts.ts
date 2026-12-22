@@ -85,6 +85,11 @@ export function hasDistinctBold(id: FontId, regular = 400): boolean {
   return nearestWeight(id, 700) - nearestWeight(id, regular) >= 150;
 }
 
+/** 太い字（700 以上）を持たない書体か。いちばん太い字でも、本文の中ではふつうの字とほとんど見分けがつかない（Klee One の 600 など） */
+export function lacksHeavy(id: FontId): boolean {
+  return Math.max(...(FONTS[id] ?? FONTS['noto-sans']).weights) < 700;
+}
+
 export function cssUrl(id: FontId): string {
   const f = FONTS[id] ?? FONTS['noto-sans'];
   const fam = f.family.replace(/ /g, '+');
