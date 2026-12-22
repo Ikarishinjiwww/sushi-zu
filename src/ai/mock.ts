@@ -6,13 +6,13 @@
  * 返事までの時間も、本物らしく少し待たせる（速さは speed で変えられる。テスト用）。
  */
 import { hasGround } from '../contracts/design.ts';
-import type { ThemeTokens } from '../contracts/design.ts';
+import type { FigureSkin, ThemeTokens } from '../contracts/design.ts';
 import { PART_TOKENS } from '../contracts/poster.ts';
 import type { PosterPart } from '../contracts/poster.ts';
 import { THEMES } from '../presets/themes.ts';
 import { Raster, bytesToBase64, encodePng } from './png.ts';
 import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
-import { ART_REPERTOIRE, PAINTER, READER, fullPlan } from './prompts.ts';
+import { ART_REPERTOIRE, PAINTER, READER, SKIN_NAMES, fullPlan } from './prompts.ts';
 import { hexToOklch, oklchToHex } from './repair.ts';
 import { ANTHROPIC_MODELS_URL, ANTHROPIC_URL, OPENAI_MODELS_URL, OPENAI_URL } from './services.ts';
 
@@ -124,7 +124,34 @@ function slightlyOff(hex: string): string {
 
 const HINTS = ['紙と文字に色味を加えて、やわらかく', '見出しに目がいくように、ほかを控えめに', '協力者の言葉が目立つように、背景を落ち着かせて'];
 
+/** 図の描き方だけのたのみなら、当てる形 3 つ（練習用。本物は読みとり役が読む） */
+function skinWish(s: Situation): FigureSkin[] | null {
+  const text = s.request?.text ?? '';
+  if (!/図/.test(text) && s.request?.about?.block !== 'kekka') return null;
+  const near: [RegExp, FigureSkin[]][] = [
+    [/ふせん|付箋|手づくり|手作り/, ['fusen', 'fukidashi', 'waku']],
+    [/ふきだし|吹き出し|やわらか|かわい|ポップ/, ['fukidashi', 'fusen', 'mado']],
+    [/大きな数字|活字|新聞|しんぶん/, ['kappan', 'waku', 'mado']],
+    [/ウィンドウ|窓|ゲーム/, ['mado', 'kappan', 'fukidashi']],
+    [/ひかり|ネオン|光/, ['akari', 'waku', 'mado']],
+    [/静か|しずか|わく|枠|落ち着/, ['waku', 'kappan', 'fukidashi']],
+  ];
+  return near.find(([re]) => re.test(text))?.[1] ?? null;
+}
+
 function lookPlan(s: Situation): DirectorPlan {
+  const skins = skinWish(s);
+  if (skins) {
+    const now = (s.design?.theme ?? strip(THEMES[0])) as Tokens;
+    const themes = skins.map((skin) => ({
+      label: SKIN_NAMES[skin],
+      hint: `図の描き方を「${SKIN_NAMES[skin]}」に`,
+      tokens: { ...(JSON.parse(JSON.stringify(now)) as Tokens), figure: { skin } },
+      typeScale: 0,
+      figureMaxScale: 0,
+    }));
+    return fullPlan({ kind: 'themes', say: '図の描き方を3通りに変えました', themes, art: [], choices: [] });
+  }
   const text = s.request?.text ?? '';
   const current = (s.design?.theme ?? strip(THEMES[0])) as Tokens;
   const part = s.request?.about?.part as PosterPart | undefined;
@@ -338,6 +365,7 @@ export function mockPlan(s: Situation): DirectorPlan {
     // 鍵が無くても画面を動かせるように、言葉で振り分ける（本物は読みとり役が決める）
     if (/イラスト|絵|描|画風/.test(text) || namedStyle(text) || s.request?.about?.assetId) return artPlan(s);
     if (/アドバイス/.test(text)) return advicePlan(s);
+    if (skinWish(s)) return lookPlan(s);
     if (/大き|小さ|目立|並|となり|配置|余|はみ|収ま/.test(text) || s.request?.about?.block) return arrangePlan(s);
     if (!text.trim() || /アドバイス|どう|足りない/.test(text)) return advicePlan(s);
     return lookPlan(s);

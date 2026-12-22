@@ -12,6 +12,7 @@ import { FirebaseAdapter, openRoom, defaultDesign, newKey, sealPack } from '../.
 import type { RoomStoreX } from '../../src/store/index.ts';
 import { ASSET_LIMITS } from '../../src/contracts/assets.ts';
 import { HISTORY_KEEP } from '../../src/contracts/room.ts';
+import { sceneSample } from '../../src/content/scene.fixture.ts';
 import { LAYOUT_PRESETS } from '../../src/presets/layouts.ts';
 import { THEMES } from '../../src/presets/themes.ts';
 import { REQUESTS_KEEP, SNAPSHOTS_KEEP } from '../../src/store/room.ts';
@@ -522,6 +523,16 @@ describe(`application traffic under the ${SET} rules`, () => {
     expect(h.undo()).toBe(true);
     await waitFor(() => g.hasOwnTitle.value && g.design.value.titleVariant === 'jibun', 'delete undone');
     expect(await adminGet(`rooms/${p.roomId}/design/edits`)).not.toBeNull();
+    // 場面の図の path（flow/cells/…・片方の向きだけの @landscape）も、往復して元に戻せる
+    const tate = sceneSample();
+    tate.kinds[0].name = ['a', 'b'];
+    const scene = { ...pack, blocks: { ...pack.blocks, kekka: sceneSample() }, byOrientation: { portrait: { blocks: { kekka: tate } } } };
+    const sceneKeys = ['kekka/flow/cells/screen/lines', 'kekka/kinds/k1/name@landscape', 'kekka/notes/n1/lines'];
+    expect(await g.setTexts(sceneKeys.map((k) => ({ path: k.split('@')[0], value: ['PLAINMARK4'] })), scene)).toEqual({ ok: true, changed: 3 });
+    await waitFor(() => sceneKeys.every((k) => k in h.textEdits.value), 'scene edits visible');
+    expect(JSON.stringify(await adminGet(`rooms/${p.roomId}`))).not.toContain('PLAINMARK');
+    expect(g.undo()).toBe(true);
+    await waitFor(() => sceneKeys.every((k) => !(k in h.textEdits.value)), 'scene edits undone');
     // 上限いっぱい: 200 件 × 400 字を 1 回で、2 度（履歴に、前の 200 件の封も入る）
     const rows = Array.from({ length: 199 }, (_, i) => ({ key: '', text: `t${i}` }));
     const big = { ...pack, blocks: { ...pack.blocks, toi: { kind: 'text', id: 'toi', label: '', heading: [], headingLevel: 2, items: [{ t: 'rows', rows }] } } };

@@ -62,6 +62,29 @@ export const TYPE = {
     detail: [28, 40],
     legend: [26, 38],
   },
+  /** 場面の図（form: 'scene'）。図の内側の座標系での大きさ（図ごと拡大・縮小される。type.scale は掛けない） */
+  scene: {
+    placeName: [64, 74],
+    placeSub: [30, 40],
+    /** 段の名前・帯の名前・注の札・区画の札 */
+    tag: [26, 40],
+    cellHead: [40, 54],
+    cellLines: [35, 47],
+    cellVoice: [38, 52],
+    step: [28, 40],
+    /** 項目の番号: 数字の大きさ / 丸の直径 */
+    no: [34, 58],
+    kindName: [40, 50],
+    kindVoice: [46, 62],
+    kindThings: [35, 47],
+    sayBlock: [60, 78],
+    sayBracket: [54, 70],
+    sayVoice: [35, 47],
+    noteHead: [38, 50],
+    noteLines: [35, 47],
+    noteVoice: [36, 50],
+    caption: [26, 38],
+  },
 } as const;
 
 /** 素案（白地・黒字）での寸法。テーマが変えてよいのは見た目で、読みやすさの下限は変えない */
@@ -212,9 +235,21 @@ export const PART_NAMES: Record<PosterPart, string> = {
   panel: 'ブロックの枠',
   card: '図のカード',
   relation: '図の線と矢印',
-  place: '図の行ラベル',
+  place: '図の場所',
   paper: '紙の色と配色',
 };
+
+/** 場面の図（form: 'scene'）のときだけ、ちがう呼び名。カードも線も無く、見えているのは番号つきの項目と、矢印の帯と、小さい札 */
+const SCENE_PART_NAMES: Partial<Record<PosterPart, string>> = {
+  label: 'ラベル',
+  card: '図の項目',
+  relation: '図の帯',
+};
+
+/** 画面に出す呼び名（scene = いま出ている図が場面の図か）。もとの図では PART_NAMES のまま */
+export function partNameOf(part: PosterPart, scene: boolean): string {
+  return (scene && SCENE_PART_NAMES[part]) || PART_NAMES[part];
+}
 
 /**
  * どの部分が、テーマのどの値で決まるか（選択肢を出す側と、ことばでたのむ側が使う）。

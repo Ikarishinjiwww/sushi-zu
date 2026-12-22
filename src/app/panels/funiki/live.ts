@@ -9,9 +9,10 @@
 import type { TryState } from '../../../contracts/app.ts';
 import type { AppContextX } from '../../context.ts';
 import { toastMine } from '../../ask/look.ts';
-import { PART_NAMES } from '../../../contracts/poster.ts';
+import { partNameOf } from '../../../contracts/poster.ts';
 import type { ThemeTokens } from '../../../contracts/design.ts';
 import { lookHistoryLabel } from '../../../store/lookLabel.ts';
+import { SHAPE_HISTORY, sceneNow, shapeOnly, shapeToast } from '../../look/figureShape.tsx';
 import { plusName, stable } from '../../parts/draft.ts';
 
 export const COMMIT_MS = 450;
@@ -90,10 +91,17 @@ function commitPart(ctx: AppContextX, st: TryState): void {
   const theme = st.patch.theme;
   const partName = (() => {
     const p = ctx.pickedPart.peek()?.part;
-    return p ? PART_NAMES[p] : null;
+    return p ? partNameOf(p, sceneNow(ctx)) : null;
   })();
   const scale = st.patch.type?.scale;
   const sizeChanged = typeof scale === 'number' && Math.abs(scale - cur.type.scale) > 1e-6;
+  // 図の形だけを変えたときは、「図の形」の欄で選んだのと同じにする（スタイルの名前はそのまま・同じ知らせ）
+  const skin = theme && !sizeChanged ? shapeOnly(cur.theme, theme) : null;
+  if (skin) {
+    store.applyLook({ theme: { ...cur.theme, figure: { skin } } }, SHAPE_HISTORY, 'style');
+    toastMine(ctx, shapeToast(skin));
+    return;
+  }
   const label = theme ? partChangeLabel(partName, cur.theme, theme, sizeChanged) : null;
   if (theme && label && lookHistoryLabel('style', label) === label) {
     const fig = st.patch.figure?.maxScale;

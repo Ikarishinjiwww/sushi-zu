@@ -8,7 +8,10 @@ import { hasOrientationOverride, packFor } from './orientation.ts';
 import { PACK_BYTES_MAX, validatePack } from './validate.ts';
 
 const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
-const DUMMY = read('../../public/packs/dummy.json');
+/** もとの図の見本（差しかえなし） */
+const DUMMY = read('./fixtures/dummy-kj.json');
+/** いま公開している見本（場面の図。縦は図とならべ方、横はならべ方だけを差しかえる） */
+const NOW = read('../../public/packs/dummy.json');
 const TATE = read('../../e2e/fixtures/tate-pack.json');
 const clone = (v: unknown) => JSON.parse(JSON.stringify(v));
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -32,6 +35,10 @@ describe('validatePack: 向きごとの差しかえ（byOrientation）', () => {
     expect(p.byOrientation?.portrait?.blocks?.kekka?.size.w).toBe(TATE.byOrientation.portrait.blocks.kekka.size.w);
     expect(p.byOrientation?.portrait?.layout?.type?.scale).toBe(1);
     expect(p).toEqual(TATE);
+  });
+
+  it('いまの見本（横と縦で図がちがう）は、そのまま通る', () => {
+    expect(valid(clone(NOW))).toEqual(NOW);
   });
 
   type Mut = [string, (p: Any) => void, RegExp];
@@ -99,6 +106,16 @@ describe('packFor（その向きで描く内容）', () => {
     expect(hasOrientationOverride(p, 'landscape')).toBe(false);
   });
 
+  it('いまの見本: 縦では縦用の図に替わり、横は同じ参照（横はならべ方だけの差しかえ）', () => {
+    const p = valid(clone(NOW));
+    const t = packFor(p, 'portrait');
+    expect(t.blocks.kekka).toBe(p.byOrientation!.portrait!.blocks!.kekka);
+    expect(t.blocks.kekka!.size).not.toEqual(p.blocks.kekka!.size);
+    expect(t.blocks.toi).toBe(p.blocks.toi);
+    expect(packFor(p, 'landscape')).toBe(p);
+    expect([hasOrientationOverride(p, 'landscape'), hasOrientationOverride(p, 'portrait')]).toEqual([true, true]);
+  });
+
   it('null は、その向きでは描かない（タイトルは消えない）', () => {
     const raw = clone(TATE);
     raw.byOrientation.portrait.blocks.anata = null;
@@ -142,15 +159,28 @@ describe('presetFor（その向きで当てるならべ方）', () => {
   });
 });
 
+describe('presetFor: いまの見本', () => {
+  it('横も縦も、内容包のならべ方が先頭。その向きで描くブロックが、ぜんぶ入っている', () => {
+    const p = valid(clone(NOW));
+    for (const o of ['landscape', 'portrait'] as const) {
+      const pp = presetFor(p, o);
+      expect(pp.id).toBe(PACK_PRESET_ID[o]);
+      expect(presetsFor(p).find((x) => x.orientation === o)).toBe(pp);
+      for (const id of Object.keys(packFor(p, o).blocks)) expect(JSON.stringify(pp.layout)).toContain(`{"block":"${id}"}`);
+    }
+  });
+});
+
 describe('blockMinWidth（図の幅の下限は、内容包の図の幅から）', () => {
-  it('今のダミーでは、決め打ちの値と同じ', () => {
+  it('もとの図の見本では、決め打ちの値と同じ', () => {
     expect(blockMinWidth('kekka', DUMMY)).toBe(BLOCK_MIN_W.kekka);
     expect(blockMinWidth('toi', DUMMY)).toBe(BLOCK_MIN_W.toi);
     expect(blockMinWidth('kekka', null)).toBe(BLOCK_MIN_W.kekka);
   });
-  it('たて用の図では、その図の幅 × 0.95', () => {
-    const t = packFor(valid(clone(TATE)), 'portrait');
-    expect(blockMinWidth('kekka', t)).toBe(Math.round(t.blocks.kekka!.size.w * 0.95));
+  it('向きごとの図では、その図の幅 × 0.95（いまの見本は横も縦も）', () => {
+    for (const t of [packFor(valid(clone(TATE)), 'portrait'), packFor(valid(clone(NOW)), 'portrait'), packFor(valid(clone(NOW)), 'landscape')]) {
+      expect(blockMinWidth('kekka', t)).toBe(Math.round(t.blocks.kekka!.size.w * 0.95));
+    }
   });
 });
 

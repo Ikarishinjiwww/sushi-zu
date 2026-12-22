@@ -3,7 +3,8 @@
  */
 import type { AiCard, AiOptions } from '../../contracts/ai.ts';
 import type { AssetMeta } from '../../contracts/assets.ts';
-import type { ContentPack, ParticipantKey } from '../../contracts/content.ts';
+import { isSceneFigure, type ContentPack, type ParticipantKey } from '../../contracts/content.ts';
+import { packFor } from '../../content/orientation.ts';
 import type { DesignState, Orientation, SlotId, Sticker } from '../../contracts/design.ts';
 import { POSTER_SIZE, SLOT_IDS, STICKER_LIMITS, participantSushi, type ParticipantSushi } from '../../contracts/design.ts';
 import { SUSHI_LABEL } from '../../contracts/room.ts';
@@ -17,6 +18,8 @@ export interface SlotLabel {
   /** その下の小さなことば */
   sub: string;
   group: 'people' | 'rows' | 'group';
+  /** この向きの図に、絵の置き場が無い（一覧に出さない） */
+  none?: boolean;
 }
 
 const PLACE_OF: Record<string, 'self' | 'screen' | 'beyond'> = { 'place:self': 'self', 'place:screen': 'screen', 'place:beyond': 'beyond' };
@@ -47,15 +50,28 @@ export function participantNames(pack: ContentPack | null | undefined, design: P
 
 /**
  * 「イラストを置ける場所」の名前（ポスターに決まった枠がある所）。
- * 協力者はいまの呼び名で「まぐろさんのマーク」、図の行はその行の名前（無ければ「図の行 1〜3」）、グループは「グループのマーク」
+ * 協力者はいまの呼び名で「まぐろさんのマーク」、グループは「グループのマーク」。
+ * 図の 3 つは、図の形で言い方がちがう:
+ *   場面の図（form: 'scene'）… 場所の名前の横に正方形の置き場がある →「図の「◯◯」の横」（小さい字は「図の左・中央・右」）
+ *   もとの図               … 行の名前（無ければ「図の行 1〜3」）
+ * 向きごとに図がちがうことがあるので、いまの向きの図で見る
  */
-export function slotLabels(pack: ContentPack | null | undefined, design?: Pick<DesignState, 'sushiNames'> | null): Record<SlotId, SlotLabel> {
+export function slotLabels(source: ContentPack | null | undefined, design?: (Pick<DesignState, 'sushiNames'> & Partial<Pick<DesignState, 'orientation'>>) | null): Record<SlotId, SlotLabel> {
   const out = {} as Record<SlotId, SlotLabel>;
+  const pack = source && design?.orientation ? packFor(source, design.orientation) : source;
   for (const p of participantNames(pack, design)) out[`participant:${p.key}`] = { label: `${p.label}さんのマーク`, sub: '協力者', group: 'people' };
-  const places = Array.isArray(pack?.blocks?.kekka?.places) ? pack!.blocks.kekka!.places : [];
+  const fig = pack?.blocks?.kekka;
+  const places: readonly { id: string; name: unknown }[] = Array.isArray(fig?.places) ? fig.places : [];
+  const scene = isSceneFigure(fig) ? fig : null;
   (['place:self', 'place:screen', 'place:beyond'] as SlotId[]).forEach((id, i) => {
     const pl = places.find((x) => x && x.id === PLACE_OF[id]);
     const name = cleanLine(pl?.name);
+    if (scene) {
+      const me = scene.places.find((x) => x.id === PLACE_OF[id]);
+      const where = ['左', '中央', '右'][[...scene.places].sort((a, b) => a.rect.x - b.rect.x).findIndex((x) => x === me)] ?? '';
+      out[id] = { label: name ? `図の「${name}」の横` : `図の${where || '中'}`, sub: where ? `図の${where}` : '図の中', group: 'rows', ...(me?.art ? {} : { none: true }) };
+      return;
+    }
     out[id] = { label: name ? `図の「${name}」` : `図の行${i + 1}`, sub: `図の行${i + 1}のマーク`, group: 'rows' };
   });
   out.group = { label: 'グループのマーク', sub: 'グループ名の横', group: 'group' };

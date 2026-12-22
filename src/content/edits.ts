@@ -2,7 +2,8 @@
  * 文の直しを、もとの内容包に重ねる純粋な処理（形と path の決まりは src/contracts/edits.ts）。
  * もとの内容包は書きかえない。例外を投げない。エラーや console に文字を出さない。
  */
-import type { Block, BlockId, ContentPack, FigureBlock, TextBlock, TitleBlock, TitleVariant } from '../contracts/content.ts';
+import { isSceneFigure } from '../contracts/content.ts';
+import type { Block, BlockId, ContentPack, FigureBlock, SceneVoice, TextBlock, TitleBlock, TitleVariant } from '../contracts/content.ts';
 import type { Orientation } from '../contracts/design.ts';
 import { OWN_TITLE_LABEL, OWN_TITLE_PATH, TEXT_LINES_MAX, TEXT_MAX } from '../contracts/edits.ts';
 import type { EditOrientation, MergedTexts, OwnTitle, TextEdits, TextField, TextValue } from '../contracts/edits.ts';
@@ -51,12 +52,18 @@ interface Ref {
   get(): TextValue;
   set(v: TextValue): void;
   voice: boolean;
+  /** 内容包の検査（validate.ts）が、直しの上限より小さい上限を持つ欄だけ */
+  cap?: { chars?: number; lines?: number };
 }
+
+const LABEL = { chars: 80 };
+const SHORT = { chars: 200 };
+const SIX = { lines: 6 };
 
 function refsOf(block: Block): Ref[] {
   const out: Ref[] = [];
   /** o の欄 k。無い欄は出さない */
-  const add = (path: string, label: string, o: object, k: string, voice = false): void => {
+  const add = (path: string, label: string, o: object, k: string, voice = false, cap?: Ref['cap']): void => {
     const t = o as Record<string, unknown>;
     const v = t[k];
     if (typeof v !== 'string' && !Array.isArray(v)) return;
@@ -67,6 +74,7 @@ function refsOf(block: Block): Ref[] {
       get: () => t[k] as TextValue,
       set: (x) => (t[k] = x),
       voice: voice || (all.length > 0 && all.every(isVoiceLine)),
+      ...(cap ? { cap } : {}),
     });
   };
   if (block.kind === 'title') {
@@ -79,22 +87,67 @@ function refsOf(block: Block): Ref[] {
     add('identity', '所属など', block, 'identity');
     return out;
   }
+  if (isSceneFigure(block)) {
+    // 場面の図（form: 'scene'）。読む順は、場所 → 帯 → 項目 → ひとこと → 注
+    const f = block;
+    const voice = (at: string, n: string, v: SceneVoice | undefined) => {
+      if (v) add(`${at}/lines`, `${n}協力者の言葉`, v, 'lines', true);
+    };
+    add('label', '小見出し', f, 'label', false, LABEL);
+    add('heading', '見出し', f, 'heading');
+    f.places.forEach((p, i) => {
+      add(`places/${p.id}/name`, `図の場所 ${i + 1} の名前`, p, 'name');
+      add(`places/${p.id}/sub`, `図の場所 ${i + 1} の説明`, p, 'sub');
+    });
+    if (f.flow) {
+      add('flow/label', '帯の名前', f.flow, 'label');
+      f.flow.cells.forEach((c, i) => {
+        const at = `flow/cells/${c.place}`;
+        add(`${at}/head`, `帯 ${i + 1} の見出し`, c, 'head');
+        add(`${at}/lines`, `帯 ${i + 1} の文`, c, 'lines');
+        voice(`${at}/voice`, `帯 ${i + 1} の`, c.voice);
+      });
+      f.flow.steps.forEach((s, i) => add(`flow/steps/${i}/label`, `帯の境目 ${i + 1}`, s, 'label'));
+    }
+    f.zones.forEach((z, i) => add(`zones/${segment(z.id, i)}/label`, `囲み ${i + 1} の名前`, z, 'label'));
+    f.labels.forEach((l, i) => add(`labels/${segment(l.id, i)}/text`, `段の名前 ${i + 1}`, l, 'text'));
+    f.kinds.forEach((k, i) => {
+      const at = `kinds/${segment(k.id, i)}`;
+      add(`${at}/name`, `項目 ${i + 1} の名前`, k, 'name');
+      voice(`${at}/voice`, `項目 ${i + 1} の`, k.voice);
+      add(`${at}/things`, `項目 ${i + 1} の具体例`, k, 'things');
+    });
+    f.says.forEach((s, i) => {
+      const at = `says/${segment(s.id, i)}`;
+      add(`${at}/lines`, `まとめ ${i + 1} の文`, s, 'lines');
+      voice(`${at}/voice`, `まとめ ${i + 1} の`, s.voice);
+    });
+    f.notes.forEach((n, i) => {
+      const at = `notes/${segment(n.id, i)}`;
+      add(`${at}/tag`, `注 ${i + 1} の札`, n, 'tag');
+      add(`${at}/head`, `注 ${i + 1} の見出し`, n, 'head');
+      add(`${at}/lines`, `注 ${i + 1} の文`, n, 'lines');
+      n.voices.forEach((v, j) => voice(`${at}/voices/${j}`, `注 ${i + 1} の${n.voices.length > 1 ? `${j + 1}つ目の` : ''}`, v));
+    });
+    add('caption', '図の説明', f, 'caption');
+    return out;
+  }
   if (block.kind === 'figure') {
     const f = block as FigureBlock;
-    add('label', '小見出し', f, 'label');
+    add('label', '小見出し', f, 'label', false, LABEL);
     add('heading', '見出し', f, 'heading');
     f.heads.forEach((h, i) => add(`heads/${i}/text`, `図の上の見出し ${i + 1}`, h, 'text'));
     f.places.forEach((p, i) => {
-      add(`places/${p.id}/name`, `図の行 ${i + 1} の名前`, p, 'name');
-      add(`places/${p.id}/sub`, `図の行 ${i + 1} の説明`, p, 'sub');
-      add(`places/${p.id}/who`, `図の行 ${i + 1} の協力者`, p, 'who');
+      add(`places/${p.id}/name`, `図の行 ${i + 1} の名前`, p, 'name', false, SIX);
+      add(`places/${p.id}/sub`, `図の行 ${i + 1} の説明`, p, 'sub', false, SIX);
+      add(`places/${p.id}/who`, `図の行 ${i + 1} の協力者`, p, 'who', false, SIX);
     });
     f.cards.forEach((c, i) => {
       const id = `cards/${segment(c.id, i)}`;
       const n = `カード ${i + 1} の`;
-      add(`${id}/tag`, `${n}札`, c, 'tag');
-      add(`${id}/pre`, `${n}前置き`, c, 'pre');
-      add(`${id}/name`, `${n}名前`, c, 'name');
+      add(`${id}/tag`, `${n}札`, c, 'tag', false, SHORT);
+      add(`${id}/pre`, `${n}前置き`, c, 'pre', false, SHORT);
+      add(`${id}/name`, `${n}名前`, c, 'name', false, SIX);
       add(`${id}/things`, `${n}具体例`, c, 'things');
       add(`${id}/voice/lines`, `${n}協力者の言葉`, c.voice, 'lines', true);
     });
@@ -111,7 +164,7 @@ function refsOf(block: Block): Ref[] {
     return out;
   }
   const b = block as TextBlock;
-  add('label', '小見出し', b, 'label');
+  add('label', '小見出し', b, 'label', false, LABEL);
   add('heading', '見出し', b, 'heading');
   const count: Record<string, number> = {};
   const nth = (t: string): number => (count[t] = (count[t] ?? 0) + 1);
@@ -162,11 +215,11 @@ function refsOf(block: Block): Ref[] {
 const refIn = (block: Block | null | undefined, path: string): Ref | undefined => (block ? refsOf(block).find((r) => r.path === path) : undefined);
 
 /** 欄の上限（もとの文がそれより長いときは、もとの長さまで。文献の列のように、もとから行の多い欄があるため） */
-function limits(original: TextValue): { maxChars: number; maxLines: number } {
+function limits(original: TextValue, cap?: Ref['cap']): { maxChars: number; maxLines: number } {
   const lines = typeof original === 'string' ? [original] : original;
   return {
-    maxChars: Math.max(TEXT_MAX, ...lines.map((s) => Array.from(s).length)),
-    maxLines: typeof original === 'string' ? 1 : Math.max(TEXT_LINES_MAX, original.length),
+    maxChars: Math.max(cap?.chars ?? TEXT_MAX, ...lines.map((s) => Array.from(s).length)),
+    maxLines: typeof original === 'string' ? 1 : Math.max(cap?.lines ?? TEXT_LINES_MAX, original.length),
   };
 }
 
@@ -186,7 +239,7 @@ export function checkText(pack: ContentPack, orientation: Orientation, path: str
   if (!ref) return { ok: false, reason: 'unknown' };
   if (ref.voice) return { ok: false, reason: 'voice' };
   const original = ref.get();
-  const { maxChars, maxLines } = limits(original);
+  const { maxChars, maxLines } = limits(original, ref.cap);
   let next: TextValue;
   if (typeof original === 'string') {
     if (typeof value !== 'string') return { ok: false, reason: 'unknown' };
@@ -196,13 +249,17 @@ export function checkText(pack: ContentPack, orientation: Orientation, path: str
     const list = (value as string[]).map(clean);
     // うしろの空の行は落とす。題目と見出しは、途中の空の行も落とす
     while (list.length > 0 && list[list.length - 1].trim() === '') list.pop();
-    next = /\/(h1|lead|heading)$/.test(path) ? list.filter((s) => s.trim() !== '') : list;
+    next = /\/(h1|lead|heading|head)$/.test(path) ? list.filter((s) => s.trim() !== '') : list;
     // 協力者の言葉の行は、同じ文・同じ順で残っていること
     if (!sameText(original.filter(isVoiceLine), next.filter(isVoiceLine))) return { ok: false, reason: 'voice' };
   }
   const lines = typeof next === 'string' ? [next] : next;
   if (lines.length > maxLines || lines.some((s) => Array.from(s).length > maxChars)) return { ok: false, reason: 'too-long' };
   if (/\/h1$/.test(path) && next.length === 0) return { ok: false, reason: 'empty' };
+  // 最後に、直したあとの内容包が検査に通るかを見る（保存できたのに当たらない、を作らない）
+  if (!sameText(next, original) && !validatePack(put(pack, [{ key: path, path, value: next, base: null, o: editOrientation(pack, path, orientation) }]).pack).ok) {
+    return { ok: false, reason: lines.length === 0 ? 'empty' : 'too-long' };
+  }
   return { ok: true, value: next, original };
 }
 
@@ -295,6 +352,25 @@ function put(pack: ContentPack, items: Item[]): MergedTexts {
   return { pack: next, applied, stale };
 }
 
+/** 検査に通るものだけを重ねる。通らない 1 件・こわれた 1 件が、ほかの直しを道づれにしない */
+function putGood(pack: ContentPack, items: Item[]): MergedTexts {
+  const attempt = (list: Item[]): MergedTexts | null => {
+    try {
+      const out = put(pack, list);
+      return out.applied === 0 || validatePack(out.pack).ok ? out : null;
+    } catch {
+      return null;
+    }
+  };
+  const all = attempt(items);
+  if (all) return all;
+  const good: Item[] = [];
+  const bad: string[] = [];
+  for (const it of items) (attempt([...good, it]) ? good.push(it) : bad.push(it.key));
+  const out = attempt(good) ?? { pack, applied: 0, stale: good.map((x) => x.key) };
+  return { ...out, stale: [...out.stale, ...bad] };
+}
+
 /** 同じ内容包・同じ直しには、同じもの（同じ参照）を返す（描く側・測る係・小さい絵が参照で覚えているため） */
 const memo = new WeakMap<ContentPack, { edits: TextEdits; out: MergedTexts }>();
 
@@ -308,15 +384,7 @@ export function mergeTexts(pack: ContentPack, edits: TextEdits | null | undefine
     if (items.length === 0 || !edits) return none;
     const hit = memo.get(pack);
     if (hit && hit.edits === edits) return hit.out;
-    let out = put(pack, items);
-    if (out.applied > 0 && !validatePack(out.pack).ok) {
-      // 形の検査に通らない直しがまじっている: 1 件ずつ足して、通るものだけを当てる
-      const good: Item[] = [];
-      const bad: string[] = [];
-      for (const it of items) (validatePack(put(pack, [...good, it]).pack).ok ? good.push(it) : bad.push(it.key));
-      out = put(pack, good);
-      out.stale.push(...bad);
-    }
+    const out = putGood(pack, items);
     memo.set(pack, { edits, out });
     return out;
   } catch {
@@ -339,8 +407,7 @@ export function mergeTextPreview(pack: ContentPack, texts: Readonly<Record<strin
   try {
     const items: Item[] = Object.entries(texts ?? {}).map(([path, value]) => ({ key: path, path, value, base: null, o: path === OWN_TITLE_PATH ? 'both' : editOrientation(pack, path, orientation) }));
     if (items.length === 0) return pack;
-    const out = put(pack, items);
-    return out.applied > 0 && validatePack(out.pack).ok ? out.pack : pack;
+    return putGood(pack, items).pack;
   } catch {
     return pack;
   }
@@ -365,7 +432,7 @@ export function textFields(pack: ContentPack, edits: TextEdits | null | undefine
         original,
         edited,
         ...(e ? { by: e.by, at: e.at } : {}),
-        ...limits(original),
+        ...limits(original, r.cap),
         voice: r.voice,
         voiceLines: Array.isArray(original) ? original.flatMap((s, i) => (isVoiceLine(s) ? [i] : [])) : [],
       };

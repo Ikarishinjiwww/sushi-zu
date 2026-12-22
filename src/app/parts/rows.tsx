@@ -4,12 +4,13 @@
  * 画面に出すことばは、やさしい呼び名だけ（値の名前は出さない）。
  */
 import type { ComponentChildren } from 'preact';
-import { BODY_FONT_IDS, FONT_GROUPS, FONT_IDS, TYPE_SCALE, contrast, onColor, sameHex, sanitizeTheme } from '../../contracts/design.ts';
-import type { FontId, ThemeTokens } from '../../contracts/design.ts';
+import { figureSkinOf, BODY_FONT_IDS, FONT_GROUPS, FONT_IDS, TYPE_SCALE, contrast, onColor, sameHex, sanitizeTheme } from '../../contracts/design.ts';
+import type { FigureSkin, FontId, ThemeTokens } from '../../contracts/design.ts';
 import { PART_TOKENS } from '../../contracts/poster.ts';
 import type { PosterPart } from '../../contracts/poster.ts';
 import { FONTS } from '../../poster/index.ts';
 import { SWATCHES } from '../../presets/themes.ts';
+import { SHAPE_NAMES, SHAPE_ORDER, ShapeArt } from '../look/figureShape.tsx';
 import { deepMerge } from './draft.ts';
 import type { ThemePatch } from './draft.ts';
 import { mixHex } from '../../poster/theme.ts';
@@ -68,6 +69,8 @@ export interface RowEnv {
   theme: ThemeTokens;
   /** 題目の見本の文字 */
   titleSample: string;
+  /** 場面の図が出ているか（図の形を選べる） */
+  scene?: boolean;
 }
 
 // ───── 画面に出す名前 ─────
@@ -336,8 +339,48 @@ export function gradientTarget(t: ThemeTokens): string | null {
   return null;
 }
 
+/** 図の形（場面の図のときだけ）。スタイルのタブの「図の形」と同じ 6 つで、入る場所も同じ（theme.figure.skin） */
+const shapeRow = (env: RowEnv): Row | null =>
+  env.scene
+    ? {
+        kind: 'tiles',
+        id: 'figure-shape',
+        label: '図の形',
+        tiles: SHAPE_ORDER.map((k) => ({
+          id: `figure-shape:${k}`,
+          caption: SHAPE_NAMES[k],
+          art: <ShapeArt skin={k} theme={env.theme} />,
+          selected: figureSkinOf(env.theme) === k,
+          patch: { figure: { skin: k } },
+        })),
+      }
+    : null;
+
+/**
+ * 場面の図で、その形のときに効く段だけ（描き方は poster/scene の css と skin.ts。形が枠や影を自分で決めるものが多い）。
+ * 効かない段を出すと、押しても図が何も変わらず、壊れているように見える。
+ */
+const SCENE_ROWS: Record<'card' | 'relation', Record<string, readonly FigureSkin[]>> = {
+  card: { 'card-fill': ['waku', 'mado'], 'card-shadow': ['waku'], line: ['waku', 'fukidashi'], strong: ['waku'] },
+  relation: { line: ['waku'], stroke: [] },
+};
+function worksInScene(part: 'card' | 'relation', env: RowEnv, row: Row | null): Row | null {
+  if (!row || !env.scene) return row;
+  const skin = figureSkinOf(env.theme);
+  const ok = SCENE_ROWS[part][row.id];
+  if (ok && !ok.includes(skin)) return null;
+  // ウィンドウの面は、紙の色か薄い色。「なし」は紙の色と同じに見えるので出さない
+  if (row.id === 'card-fill' && skin === 'mado' && row.kind === 'tiles') return { ...row, tiles: row.tiles.filter((x) => x.id !== 'card-fill:none') };
+  return row;
+}
+
 /** その部分の選択肢（ページに分けたもの） */
 export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
+  if (part === 'card' || part === 'relation') return pages(...partPages(part, env).map((x) => x.rows.map((r) => worksInScene(part, env, r))));
+  return partPages(part, env);
+}
+
+function partPages(part: PosterPart, env: RowEnv): Page[] {
   const t = env.theme;
   const p = t.palette;
   const r = t.shape.radius;
@@ -494,6 +537,7 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
           steps('strong', '強調の枠', STRONG_W, t.shape.strong, (v) => <StrongArt w={v / 2.2} p={p} radius={r} />, (v) => ({ shape: { strong: v } })),
         ],
         [colorsRow('card')],
+        [shapeRow(env)],
       );
     case 'relation':
       return pages(
@@ -513,9 +557,10 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
           },
         ],
         [colorsRow('relation')],
+        [shapeRow(env)],
       );
     case 'place':
-      return pages([colorsRow('place')]);
+      return pages([colorsRow('place')], [shapeRow(env)]);
     case 'paper': {
       const grounds = groundChoices(t);
       const g2 = gradientTarget(t);

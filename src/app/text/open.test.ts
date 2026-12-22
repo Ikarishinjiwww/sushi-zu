@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { TextField } from '../../contracts/edits.ts';
 import { didText } from '../room/events.ts';
-import { groupFields, markHint, oneLine, problemOf, rowsRange, tidy } from './open.ts';
+import { groupFields } from './figure.ts';
+import { markHint, oneLine, problemOf, rowsRange, tidy } from './open.ts';
 
 const f = (path: string, label = '', original: string | string[] = 'x'): TextField => ({ path, label, value: original, original, edited: false, maxChars: 10, maxLines: 8, voice: false, voiceLines: [] });
 

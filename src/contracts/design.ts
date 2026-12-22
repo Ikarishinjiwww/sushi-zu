@@ -172,7 +172,11 @@ export const THEME_ENUMS = {
   titleBand: ['plain', 'filled', 'boxed'],
   titleStyle: ['plain', 'marker', 'shadow', 'outline'],
   titleAlign: ['left', 'center'],
+  figureSkin: ['waku', 'fukidashi', 'kappan', 'fusen', 'mado', 'akari'],
 } as const;
+
+/** 場面の図（form: 'scene'）の描き方。わく / ふきだし / 活字 / ふせん / ウィンドウ / ネオン（src/poster/scene） */
+export type FigureSkin = (typeof THEME_ENUMS.figureSkin)[number];
 
 export interface ThemeTokens {
   v: 1;
@@ -226,6 +230,8 @@ export interface ThemeTokens {
   panelShadow: 'none' | 'hard' | 'soft';
   /** 図の中のカード */
   card: { fill: 'paper' | 'soft' | 'none'; shadow: 'none' | 'hard' | 'soft' };
+  /** 場面の図の描き方。無ければ figureSkinOf が、ほかの値から決める */
+  figure?: { skin: FigureSkin };
   /** 語りの見せ方 */
   voice: 'plain' | 'bubble' | 'marker' | 'tape';
   /** gradient = ground から ground2 へ、ななめにうつる色（strength = どこまで ground2 に寄せるか） */
@@ -469,6 +475,30 @@ function rec(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
+/** 決まったスタイルのスキン。figure を持たない古いデータを、id で補うため（themes.ts の値と同じことを単体で確かめる） */
+const SKIN_BY_ID: Readonly<Record<string, FigureSkin>> = {
+  shirokuro: 'waku', shinya: 'waku',
+  lemon: 'fukidashi', yuuyake: 'fukidashi', mint: 'fukidashi', soda: 'fukidashi', retro: 'fukidashi',
+  cobalt: 'kappan', katsuji: 'kappan', ai: 'kappan', gallery: 'kappan', shinbun: 'kappan',
+  note: 'fusen', keiko: 'mado', retrogame: 'mado', yoru: 'akari',
+};
+
+/**
+ * 場面の図をどのスキンで描くか。figure.skin があればそれ、無ければ id が決まったスタイルなら対応表、
+ * それも無ければ（手を入れたテーマ・リクエストで届いたテーマ）ほかの値から決める: 手がき・テープ → fusen、ふきだし → fukidashi、暗い紙 → akari、ずらした影 → mado、角ばり → kappan、ほか → waku
+ */
+export function figureSkinOf(theme: Pick<ThemeTokens, 'id' | 'palette' | 'shape' | 'card' | 'voice' | 'figure'>): FigureSkin {
+  const own = theme.figure?.skin;
+  if (own && (THEME_ENUMS.figureSkin as readonly string[]).includes(own)) return own;
+  if (Object.hasOwn(SKIN_BY_ID, theme.id)) return SKIN_BY_ID[theme.id];
+  if (theme.shape.stroke === 'rough' || theme.voice === 'tape') return 'fusen';
+  if (theme.voice === 'bubble') return 'fukidashi';
+  if (luminance(theme.palette.paper) < 0.18) return 'akari';
+  if (theme.card.shadow === 'hard') return 'mado';
+  if (theme.shape.radius <= 2) return 'kappan';
+  return 'waku';
+}
+
 /**
  * どんな入力（たのみごとの返事、こわれたデータ）からでも、読めるテーマを返す。
  * - 文字と紙のコントラストは 7 以上、強調色と紙は 3 以上にする（足りなければ base の色に戻す）
@@ -525,7 +555,7 @@ export function sanitizeTheme(input: unknown, base: ThemeTokens): ThemeTokens {
   // 色の面（accent）の上の文字は、紙の色と文字の色のうち読みやすいほうを描く側が選ぶ（onColor）
   const titleBand = oneOf(t.titleBand, THEME_ENUMS.titleBand, base.titleBand);
 
-  return {
+  const out: ThemeTokens = {
     v: 1,
     id: typeof t.id === 'string' && t.id.length > 0 && t.id.length <= 40 ? t.id : base.id,
     name: typeof t.name === 'string' && t.name.length > 0 ? t.name.slice(0, 12) : base.name,
@@ -553,6 +583,8 @@ export function sanitizeTheme(input: unknown, base: ThemeTokens): ThemeTokens {
       fill: oneOf(c.fill, THEME_ENUMS.cardFill, base.card.fill),
       shadow: oneOf(c.shadow, THEME_ENUMS.cardShadow, base.card.shadow),
     },
+    // 下で決める（ここに置くのは、欄の順を themes.ts とそろえるため。JSON の文字列でくらべる所がある）
+    figure: undefined,
     voice: oneOf(t.voice, THEME_ENUMS.voice, base.voice),
     background: {
       kind: oneOf(b.kind, THEME_ENUMS.background, base.background.kind),
@@ -563,6 +595,9 @@ export function sanitizeTheme(input: unknown, base: ThemeTokens): ThemeTokens {
     titleAlign: oneOf(t.titleAlign, THEME_ENUMS.titleAlign, base.titleAlign),
     density: clampNum(t.density, 0.9, 1.1, base.density),
   };
+  // 図の描き方: 書いてなければ、できあがった値から決める（base からは借りない）
+  out.figure = { skin: oneOf(rec(t.figure).skin, THEME_ENUMS.figureSkin, figureSkinOf(out)) };
+  return out;
 }
 
 const BLOCK_SET = new Set<string>(BLOCK_IDS);

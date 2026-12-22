@@ -4,14 +4,19 @@ import { describe, expect, it } from 'vitest';
 import { PLACEHOLDER_PACK } from './packStore.ts';
 import { validatePack } from './validate.ts';
 
-const DUMMY = JSON.parse(readFileSync(new URL('../../public/packs/dummy.json', import.meta.url), 'utf8'));
+/** もとの図（form なし）の見本。欄ごとの検査はこれで。場面の図の欄は scene.test.ts */
+const DUMMY = JSON.parse(readFileSync(new URL('./fixtures/dummy-kj.json', import.meta.url), 'utf8'));
+/** いま公開している見本（場面の図） */
+const NOW = JSON.parse(readFileSync(new URL('../../public/packs/dummy.json', import.meta.url), 'utf8'));
 const clone = () => JSON.parse(JSON.stringify(DUMMY));
 
 describe('validatePack', () => {
-  it('accepts the dummy pack unchanged, and the placeholder', () => {
-    const r = validatePack(clone());
-    expect(r.ok).toBe(true);
-    if (r.ok) expect(r.pack).toEqual(DUMMY);
+  it('accepts the dummy packs (current and the old figure) unchanged, and the placeholder', () => {
+    for (const d of [DUMMY, NOW]) {
+      const r = validatePack(JSON.parse(JSON.stringify(d)));
+      expect(r.ok, r.ok ? '' : r.reason).toBe(true);
+      if (r.ok) expect(r.pack).toEqual(d);
+    }
     expect(validatePack(PLACEHOLDER_PACK).ok).toBe(true);
   });
 
@@ -98,6 +103,7 @@ describe('validatePack', () => {
 
   it.each(muts)('rejects: %s', (_name, mut) => {
     const p = clone();
+    expect(validatePack(p).ok).toBe(true); // もとは通る（落ちるのは、下で変えた所のせい）
     mut(p);
     const r = validatePack(p);
     expect(r.ok).toBe(false);

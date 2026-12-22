@@ -178,6 +178,8 @@ export interface FigureGroup {
 export interface FigureBlock {
   kind: 'figure';
   id: 'kekka';
+  /** 今までの図は form を持たない（持つものは SceneFigureBlock） */
+  form?: undefined;
   no?: string;
   label: Rich;
   heading: string[];
@@ -190,6 +192,109 @@ export interface FigureBlock {
   groups: FigureGroup[];
   legend: { title: Rich; lines: Rich[]; rect: Rect };
   caption: Rich;
+}
+
+// ───────────── 図（場面の図） ─────────────
+// 「何がどこにあるか」だけを持つ。どんな形で見せるかは、スタイル（ThemeTokens.figure.skin）が決める（src/poster/scene）。
+// 座標は上の図と同じ（図の内側の px）。1 要素 = 1 行。
+
+/** 図の形。無ければ今までの図（KJ 法の図） */
+export type FigureForm = 'scene';
+
+export interface SceneVoice {
+  lines: string[];
+  by: ParticipantKey;
+}
+
+export interface ScenePlace {
+  id: PlaceId;
+  name: string[];
+  sub: string[];
+  /** 名前と説明を置く四角（左上そろえ） */
+  rect: Rect;
+  /** 絵の置き場（スロット place:<id>）。無ければ絵は置けない */
+  art?: Rect;
+}
+export interface SceneCell {
+  place: PlaceId;
+  rect: Rect;
+  head?: Rich[];
+  headTone?: 'plain' | 'accent';
+  lines?: Rich[];
+  voice?: SceneVoice;
+}
+export interface SceneFlow {
+  /** 帯の四角。右のはしが矢じりの先 */
+  rect: Rect;
+  dir: 'right';
+  label?: Rich;
+  cells: SceneCell[];
+  /** 境目の札。at は札の左上 */
+  steps: { at: Pt2; label: Rich }[];
+}
+export interface SceneZone {
+  id: string;
+  rect: Rect;
+  label?: Rich;
+  tone: 'accent' | 'soft';
+}
+export interface SceneLabel {
+  id: string;
+  at: Pt2;
+  text: Rich;
+}
+export interface SceneKind {
+  id: string;
+  /** 番号（"1" など。描く側が丸や大きな数字にする） */
+  no: string;
+  place: PlaceId;
+  rect: Rect;
+  name: string[];
+  voice: SceneVoice;
+  things: Rich[];
+  tone: 'plain' | 'accent';
+}
+export interface SceneSay {
+  id: string;
+  rect: Rect;
+  lines: Rich[];
+  voice?: SceneVoice;
+  tone: 'plain' | 'accent';
+  /** block = マス目の 1 つを使う、bracket = 上の項目をくくる線つき */
+  form: 'block' | 'bracket';
+}
+export interface SceneNote {
+  id: string;
+  place?: PlaceId;
+  rect: Rect;
+  tag?: Rich;
+  head?: Rich[];
+  lines: Rich[];
+  /** 0〜2 つ。それぞれに語った人 */
+  voices: SceneVoice[];
+}
+export interface SceneFigureBlock {
+  kind: 'figure';
+  id: 'kekka';
+  form: 'scene';
+  no?: string;
+  label: Rich;
+  heading: string[];
+  size: { w: number; h: number };
+  places: ScenePlace[];
+  flow?: SceneFlow;
+  zones: SceneZone[];
+  labels: SceneLabel[];
+  kinds: SceneKind[];
+  says: SceneSay[];
+  notes: SceneNote[];
+  /** 図の下の 1 行（size の内側の、いちばん下に出す） */
+  caption: Rich;
+}
+
+/** 場面の図か（form を見る）。FigureBlock の欄（cards・relations など）は、これで見分けてから読む */
+export function isSceneFigure(b: { kind: string } | null | undefined): b is SceneFigureBlock {
+  return !!b && b.kind === 'figure' && (b as { form?: unknown }).form === 'scene';
 }
 
 // ───────────── 内容包 ─────────────
@@ -206,7 +311,7 @@ export interface OrientationOverride {
 }
 
 export type BlockId = 'title' | 'kekka' | TextBlockId;
-export type Block = TitleBlock | TextBlock | FigureBlock;
+export type Block = TitleBlock | TextBlock | FigureBlock | SceneFigureBlock;
 
 export interface ContentPack {
   v: 1;
@@ -221,7 +326,7 @@ export interface ContentPack {
     title: TitleBlock;
     toi?: TextBlock;
     houhou?: TextBlock;
-    kekka?: FigureBlock;
+    kekka?: FigureBlock | SceneFigureBlock;
     dokomade?: TextBlock;
     chuumoku?: TextBlock;
     kousatsu?: TextBlock;

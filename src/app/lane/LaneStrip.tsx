@@ -211,7 +211,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
         どの場所に置きますか？
       </button>
       <ul class={s.menuList} role="menu">
-        {SLOT_MENU.map((id) => {
+        {SLOT_MENU.filter((id) => !labels[id].none).map((id) => {
           const here = slots[id] === asset.id;
           const taken = !!slots[id] && !here;
           return (

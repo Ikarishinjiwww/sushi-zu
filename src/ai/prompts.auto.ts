@@ -28,9 +28,9 @@ export const AUTO_ROUTING = `# Which kind of answer
 \`request.target\` tells you where the wish was typed.
 - "theme" → answer with looks. "sticker" or a slot ("participant:A", "place:…", "group", "hero") → answer with pictures.
 - "auto" → it was typed into the one request box under the poster. Decide from the words:
-  · a mood, a colour, a typeface, a reference, an adjective for the whole poster or for a kind of part ("大人っぽく", "夜の回転ずしみたいに", "見出しを読みやすく", "色を少なく") → "themes";
+  · a mood, a colour, a typeface, a reference, an adjective for the whole poster or for a kind of part ("大人っぽく", "夜の回転ずしみたいに", "見出しを読みやすく", "色を少なく"), or a wish about how the diagram is DRAWN rather than how big it is or where it sits ("図をふせんみたいに", "図をもっと静かに", "図が四角ばかりでかたい") — also when \`about.block\` is the diagram → "themes";
   · a thing to draw ("えびのイラスト", "湯のみの絵がほしい", "タイトルの横に何か置きたい"), or \`about.assetId\` is set → "art";
-  · the place, order, width or size of blocks, of the diagram or of text ("図をもっと大きく", "方法は小さくていい", "考察を図のとなりに", "文字が小さい", "下が余ってる", "はみ出してる", "すっきり並べて"), or \`about.block\` is set → "arrange";
+  · the place, order, width or size of blocks, of the diagram or of text ("図をもっと大きく", "方法は小さくていい", "考察を図のとなりに", "文字が小さい", "下が余ってる", "はみ出してる", "すっきり並べて"), or \`about.block\` is set and the wish is not about how the diagram is drawn → "arrange";
   · no words at all, or a request for an opinion ("どうしたらいい？", "アドバイスください", "何か足りない？", "変なところある？") → "advice";
   · a wish with two parts of different kinds ("図を主役にして、色も落ち着かせて") → the "advice" form, with one card per part, so that nothing they asked for is dropped.
 Size words are the usual trap. 「タイトルを大きく」「図を目立たせて」「文字を大きく」 are about arrangement — how much room a thing gets. 「見出しを目立たせて」「タイトルを派手に」 are about look — how a kind of part is drawn. When \`about.part\` is set the wish is about look; when \`about.block\` is set it is about arrangement.

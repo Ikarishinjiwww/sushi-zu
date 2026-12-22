@@ -1,0 +1,7 @@
+/*
+ * 場面の図の CSS の入口（SceneFigure.tsx と、小さい絵を作る probe.ts が読む）。ここには読みこみだけを書く。
+ * 順番に意味がある: 構図（comps/）は、共通の組み方とスキンの形（base.css）より後 = 同じ強さの指定なら構図が勝つ。
+ */
+@import './base.css';
+@import './comps/ichiran.css';
+@import './comps/koma.css';

@@ -42,7 +42,7 @@ const ALLOW = new Set(['インタビュー', '引用文献', '限界と今後の
 
 function collectStrings(value, key, out) {
   if (typeof value === 'string') {
-    if (!['kind', 'id', 't', 'place', 'by', 'from', 'to', 'line', 'emphasis', 'align', 'dir', 'sushi', 'letter'].includes(key)) out.push(value);
+    if (!['kind', 'id', 't', 'place', 'by', 'from', 'to', 'line', 'emphasis', 'align', 'dir', 'form', 'tone', 'headTone', 'sushi', 'letter'].includes(key)) out.push(value);
   } else if (Array.isArray(value)) {
     value.forEach((v) => collectStrings(v, key, out));
   } else if (value && typeof value === 'object') {

@@ -20,6 +20,7 @@ import {
   SLOT_IDS,
   TYPE_SCALE,
   blockMinWidth,
+  figureSkinOf,
   clampNum,
   layoutLeaves,
   normalizeBlockScale,
@@ -40,7 +41,7 @@ import { inspectPng } from './gate.ts';
 import type { GateMeasure, GateVerdict } from './gate.ts';
 import type { CallTuning } from './http.ts';
 import { formatLayout, leafProblems, parseLayout } from './layoutText.ts';
-import { maskPack } from './mask.ts';
+import { carriesPackText, maskPack } from './mask.ts';
 import { cut, checkPlan, parseOrder } from './plan.ts';
 import type { CheckedPlan } from './plan.ts';
 import { base64ToBytes, blobToBase64 } from './png.ts';
@@ -141,9 +142,21 @@ function packNow(ctx: Pick<WorkContext, 'pack'>): ContentPack | null {
   }
 }
 
+/** 本物として渡された内容包（render が、これで絵を作らないため） */
+const realPacks = new WeakSet<ContentPack>();
+
+/**
+ * 送る直前の確かめ: 道具が組んだ文字の中に、内容包の本文が入っていたら、送らずに止める。
+ * メンバーが自分で入力した文字（リクエストの言葉・イラストの名前）は見ない。
+ */
+function assertClean(built: unknown, pack: ContentPack | null | undefined): void {
+  if (pack && carriesPackText(typeof built === 'string' ? built : JSON.stringify(built), pack)) throw new AiFailure('bad-request');
+}
+
 export function packsOf(ctx: Pick<WorkContext, 'pack'>): Packs {
   const real = packNow(ctx);
   if (!real) return { real: undefined, out: undefined, masked: false };
+  realPacks.add(real);
   const out = maskPack(real);
   return { real, out: out ?? undefined, masked: !!out };
 }
@@ -174,7 +187,8 @@ const alive = (ctx: WorkContext) => {
 type Tokens = Omit<ThemeTokens, 'v' | 'id' | 'name'>;
 const tokensOf = (t: ThemeTokens): Tokens => {
   const { v: _v, id: _id, name: _name, ...rest } = t;
-  return rest;
+  // 図の形は、書いていないテーマでも「いま実際に描かれている形」を渡す
+  return { ...rest, figure: { skin: figureSkinOf(t) } };
 };
 
 export interface Basis {
@@ -228,6 +242,8 @@ export function withLook(d: DesignState, theme: ThemeTokens, typeScale: number, 
 async function render(ctx: WorkContext, design: DesignState, png: boolean, pack?: ContentPack): Promise<{ metrics: PosterMetrics | null; png: Blob | null }> {
   if (!ctx.probe) return { metrics: null, png: null };
   alive(ctx);
+  // 外へ出す絵を、本物の文章では作らない（呼び方をまちがえても、絵なしになるだけ）
+  if (png && pack && realPacks.has(pack)) png = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     const out = await Promise.race([
@@ -269,6 +285,26 @@ export function sushiNamesOf(d: DesignState, pack: ContentPack | null): Record<'
   return { A: SUSHI_LABEL[k.A], B: SUSHI_LABEL[k.B], C: SUSHI_LABEL[k.C] };
 }
 
+/**
+ * 図についての言い方（読みとり役が、ほかの形の図の言葉を使わないように）。渡すのは、形の種類と決まった言葉だけ。
+ * scene = 場面の図（場所・帯・項目・ひとこと・注）、cards = もとの図（カード・線・行）。図が無い・分からないときは null。
+ */
+export function diagramOf(d: Pick<DesignState, 'orientation'>, pack: ContentPack | null | undefined) {
+  const fig = pack ? packFor(pack, d.orientation).blocks.kekka : null;
+  if (!fig) return null;
+  if ('form' in fig && fig.form === 'scene') {
+    return { form: 'scene' as const, words: { place: '場所', relation: '帯', card: '項目・注', heading: 'ひとこと', label: '札', voice: '協力者の言葉' }, skinWorks: true };
+  }
+  return { form: 'cards' as const, words: { place: '行', relation: '線・矢印', card: 'カード', voice: '協力者の言葉' }, skinWorks: false };
+}
+
+/** 指さした部分で変えてよい値。場面の図の部品なら、図の形も */
+function partTokensOf(part: NonNullable<NonNullable<AiRequest['about']>['part']>, scene: boolean) {
+  const base = PART_TOKENS[part];
+  if (!base) return null;
+  return scene && (part === 'card' || part === 'relation' || part === 'place') ? { ...base, tokens: ['figure.skin', ...base.tokens] } : base;
+}
+
 export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metrics: PosterMetrics | null, pack: ContentPack | null = null) {
   const d = store.design.peek();
   const assets = store.assets.peek();
@@ -278,13 +314,15 @@ export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metr
   const style = store.artStyle.peek();
   const about = req.about ? { ...req.about } : null;
   if (about && basis.assetId && !about.assetId) about.assetId = basis.assetId;
+  const diagram = diagramOf(d, pack);
   return {
     request: { text: req.text, target: req.target, about },
-    partTokens: req.about?.part ? (PART_TOKENS[req.about.part] ?? null) : null,
+    partTokens: req.about?.part ? partTokensOf(req.about.part, diagram?.form === 'scene') : null,
     design: {
       orientation: d.orientation,
       themeName: basis.theme.name,
       theme: tokensOf(basis.theme),
+      diagram,
       artStyle: style ? { label: style.label, promptEn: fullStyleText(style) } : null,
       participantSushi: sushiNamesOf(d, pack),
       slots,
@@ -350,6 +388,17 @@ interface Look {
 }
 
 /**
+ * 案の図の形。書いてあればそれ。書いていないとき、書体と形の骨組みがいまと同じ（= 少しの調整の案）なら、いまの形のまま。
+ * それ以外（新しいスタイル）は空で返し、sanitizeTheme がスタイルから決める。知らない値も sanitizeTheme が落とす。
+ */
+function skinFor(t: LookProposal['tokens'], base: ThemeTokens): string {
+  const own = (t.figure as { skin?: unknown } | undefined)?.skin;
+  if (typeof own === 'string' && own) return own;
+  const bones = (x: Partial<ThemeTokens>) => JSON.stringify([x.fonts?.title, x.fonts?.body, x.shape?.radius, x.shape?.line, x.shape?.strong, x.shape?.stroke, x.panel]);
+  return bones(t) === bones(base) ? figureSkinOf(base) : '';
+}
+
+/**
  * 案を形にする。紙からのはみ出しは、ダミーの内容包で測る。本物の文字とは長さがちがうので、
  * 「いまの見た目よりはみ出しが増えた分」だけを直す（いまの見た目のはみ出しは allowance として見のがす）。
  */
@@ -365,7 +414,7 @@ async function shapeLook(
   pack: ContentPack | undefined,
 ): Promise<Look> {
   const label = cut(p.label, TEXT_LIMITS.label);
-  const raw = { ...p.tokens, v: 1, id: `x-${req.id}-${index}`, name: cut(p.label, 12) };
+  const raw = { ...p.tokens, figure: { skin: skinFor(p.tokens, basis.theme) }, v: 1, id: `x-${req.id}-${index}`, name: cut(p.label, 12) };
   const theme = sanitizeTheme(repairColors(raw, basis.theme), basis.theme);
   let typeScale = p.typeScale > 0 ? round2(snapType(p.typeScale)) : basis.typeScale;
   const figureMaxScale = p.figureMaxScale > 0 ? round2(clampNum(p.figureMaxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, basis.figureMaxScale)) : basis.figureMaxScale;
@@ -728,7 +777,7 @@ export function geometryOf(d: DesignState, m: PosterMetrics | null, real: Conten
     gapY: GAP.rootY,
     layout: formatLayout(d.layout),
     blocks,
-    figure: fig ? { w: fig.w, h: fig.h, scaleNow: Math.round((m?.figureScale ?? 0) * 100) / 100, minScale: FIGURE_SCALE.min, maxScale: d.figure.maxScale } : null,
+    figure: fig ? { form: diagramOf(d, real)?.form ?? 'cards', w: fig.w, h: fig.h, scaleNow: Math.round((m?.figureScale ?? 0) * 100) / 100, minScale: FIGURE_SCALE.min, maxScale: d.figure.maxScale } : null,
     minW,
     typeScale: d.type.scale,
     overflowY: m ? Math.round(m.overflowY) : null,
@@ -853,7 +902,7 @@ async function doArrange(
   for (let i = one.length; i < 3; i += 1) lines.push(`${i + 1}: missing; give three.`);
   const weak = one.length < 3 || one.some((r) => !r.ok || r.lowered >= 2);
   if (weak && ctx.probe) {
-    const ap = await revise(ctx, first, lines);
+    const ap = await revise(ctx, first, lines, real);
     if (ap && ap.arranges.length > 0) {
       for (let i = 0; i < ap.arranges.length; i += 1) two.push(await measureArrange(ctx, ap.arranges[i], i + 1, base, real, allowance));
       if (ap.say) say = ap.say;
@@ -871,7 +920,8 @@ async function doArrange(
 }
 
 /** 測った結果を見せて 1 回だけ直させる（最初のやりとりの続き）。こけたら null（1 回目の答えで進む） */
-async function revise(ctx: WorkContext, first: { message: ReaderMessage; answer: string }, lines: string[]): Promise<DirectorPlan | null> {
+async function revise(ctx: WorkContext, first: { message: ReaderMessage; answer: string }, lines: string[], real: ContentPack | undefined): Promise<DirectorPlan | null> {
+  assertClean(lines, real);
   try {
     const again = await ask(ctx, arrangeMessages(first.message, first.answer, lines));
     return again?.checked?.usable ? again.checked.plan : null;
@@ -922,7 +972,7 @@ async function doAdvice(
   const weak = [...one.values()].some((r) => !r.ok || r.lowered >= 2);
   if (weak && ctx.probe) {
     const lines = [...one.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r.line);
-    const ap = await revise(ctx, first, lines);
+    const ap = await revise(ctx, first, lines, packs.real);
     if (ap && ap.kind === 'advice') {
       const o2 = orderOf(ap);
       // order は 2 回目のもの。ただし theme・choice は 1 回目のものを使うので、1 回目に無い番号を指していたら 1 回目の order
@@ -985,6 +1035,11 @@ export async function processRequest(ctx: WorkContext, req: AiRequest): Promise<
   const poster = await pngImage(shot.png);
   const situation: Record<string, unknown> = situationOf(ctx.store, req, basis, auto ? realMetrics : shot.metrics, packs.real ?? packNow(ctx));
   if (auto) situation.geometry = geometryOf(ctx.store.design.peek(), realMetrics, packs.real);
+  {
+    const { request: _r, design, ...rest } = situation as { request: unknown; design: Record<string, unknown> };
+    const { slots: _s, assetLabels: _a, ...look } = design;
+    assertClean({ ...rest, look }, packs.real ?? packNow(ctx));
+  }
   const images: LabelledImage[] = [];
   if (poster) images.push({ label: packs.masked ? AUTO_POSTER_LABEL : IMAGE_LABELS.poster, image: poster });
   // 指さした絵（引きもどした絵）があれば、それも見せる

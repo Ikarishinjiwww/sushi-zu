@@ -8,7 +8,7 @@ import { Ctx } from './ctx.ts';
 import type { RenderCtx } from './ctx.ts';
 import { Frame } from './Frame.tsx';
 import { FitLine, Marker, R } from './Rich.tsx';
-import { parseRich, whoText } from './rich.ts';
+import { parseRich, plainRich, whoText } from './rich.ts';
 import { cardBleed, panelInset, scaleVars } from './theme.ts';
 
 /** ブロックごとの大きさがあるときだけ、根に付ける文字まわりの CSS 変数（無ければ空。紙の変数をそのまま使う） */
@@ -175,9 +175,12 @@ function Item({ it, idx }: { it: TextItem; idx: number }) {
 function Boxes({ labels, note, idx }: { labels: Rich[]; note?: Rich; idx: number }) {
   const ctx = useContext(Ctx)!;
   const rough = ctx.theme.shape.stroke === 'rough';
+  // いちばん長い言葉が 1 行に入る幅（字数。半角は 0.6 字）。横 1 列で足りない幅では、2 段に切りかえる（poster.css の .p-box）
+  const em = Math.max(0, ...labels.map((l) => [...plainRich(l, ctx.pack, ctx.names)].reduce((a, ch) => a + (/[ -~]/.test(ch) ? 0.6 : 1), 0)));
+  const n = Math.max(1, labels.length);
   return (
     <div class="p-boxes-wrap" data-part="body">
-      <div class="p-boxes">
+      <div class="p-boxes" style={{ '--bx-em': String(Math.round(em * 10) / 10 + 0.3), '--bx-n': String(n), '--bx-m': String(Math.ceil(n / 2)) }}>
         {labels.map((l, i) => {
           const fid = `box-${idx}-${i}`;
           const fr = ctx.frames[fid];

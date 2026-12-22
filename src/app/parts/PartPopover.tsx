@@ -10,11 +10,12 @@ import { useComputed } from '@preact/signals';
 import { useEffect, useMemo, useState } from 'preact/hooks';
 import { TYPE_SCALE } from '../../contracts/design.ts';
 import type { FontId } from '../../contracts/design.ts';
-import { PART_NAMES } from '../../contracts/poster.ts';
+import { partNameOf } from '../../contracts/poster.ts';
 import type { PickedPart, PosterPart } from '../../contracts/poster.ts';
 import { ensureFonts } from '../../poster/index.ts';
 import { ChoiceTile, Icon, IconButton, Popover, Stepper, Swatch, cx } from '../../ui/index.ts';
 import { partAbout } from '../ask/logic.ts';
+import { sceneNow } from '../look/figureShape.tsx';
 import type { AppContextX } from '../context.ts';
 import { bodyMm, snapTo } from '../panels/narabe/fix.ts';
 import { pickOuter, stageEl, useFollow } from './follow.ts';
@@ -34,15 +35,16 @@ export function PartPopover({ ctx }: PartPopoverProps) {
 
   // ことばでたのむ欄に「〇〇 について」を付ける（閉じたら、付けたものだけ外す）
   const part = picked?.part ?? null;
+  const scene = useComputed(() => sceneNow(ctx)).value;
   useEffect(() => {
     if (!part) return;
     const cur = ctx.askAbout.peek();
-    if (!cur || (cur.part && !cur.card && !cur.assetId)) ctx.askAbout.value = partAbout(part);
+    if (!cur || (cur.part && !cur.card && !cur.assetId)) ctx.askAbout.value = partAbout(part, scene);
     return () => {
       const a = ctx.askAbout.peek();
       if (a && a.part === part && !a.card && !a.assetId) ctx.askAbout.value = null;
     };
-  }, [part, ctx]);
+  }, [part, scene, ctx]);
 
   const close = () => {
     ctx.pickedPart.value = null;
@@ -54,7 +56,7 @@ export function PartPopover({ ctx }: PartPopoverProps) {
       anchor={anchor}
       bounds={bounds ?? undefined}
       onClose={close}
-      label={picked ? `${PART_NAMES[picked.part]}を変更` : '部分を変更'}
+      label={picked ? `${partNameOf(picked.part, scene)}を変更` : '部分を変更'}
       prefer={['right', 'left', 'bottom', 'top']}
       keepOpenOn={(t) => {
         // 舞台の上（別の部分を指さし直す）と、右のパネルの中では閉じない
@@ -75,12 +77,13 @@ function PartBody({ ctx, picked, el, onClose, maxH }: { ctx: AppContextX; picked
   const look = useComputed(() => shownLook(ctx)).value;
   const theme = look.theme;
   const canEdit = store.canEdit.value;
+  const scene = useComputed(() => sceneNow(ctx)).value;
   const titleSample = useMemo(() => {
     const v = ctx.packs.pack.value.blocks.title.variants.find((x) => x.id === store.design.value.titleVariant) ?? ctx.packs.pack.value.blocks.title.variants[0];
     const text = (v?.h1 ?? []).join('').replace(/\s+/g, '');
     return Array.from(text).slice(0, 3).join('') || 'すしーず';
   }, [ctx.packs.pack.value, store.design.value.titleVariant]);
-  const pages = useMemo(() => pagesFor(picked.part, { theme, titleSample }), [picked.part, theme, titleSample]);
+  const pages = useMemo(() => pagesFor(picked.part, { theme, titleSample, scene }), [picked.part, theme, titleSample, scene]);
   const [page, setPage] = useState(0);
   const [note, setNote] = useState<{ text: string; key: number } | null>(null);
   const [role, setRole] = useState<PaletteRole | null>(null);
@@ -236,7 +239,7 @@ function PartBody({ ctx, picked, el, onClose, maxH }: { ctx: AppContextX; picked
   return (
     <div class={s.body} data-part={picked.part} data-testid="part-body" style={maxH ? { maxHeight: `${maxH}px` } : undefined}>
       <div class={s.head}>
-        <h3 class={s.title}>{PART_NAMES[picked.part]}</h3>
+        <h3 class={s.title}>{partNameOf(picked.part, scene)}</h3>
         <span class={s.headNote}>{canEdit ? scopeOf(picked.part) : '閲覧のみ'}</span>
         <IconButton icon="close" label="閉じる" onClick={onClose} />
       </div>
@@ -251,7 +254,7 @@ function PartBody({ ctx, picked, el, onClose, maxH }: { ctx: AppContextX; picked
                 </span>
               )}
               <button type="button" class={s.trailLink} onClick={() => (ctx.pickedPart.value = pickOuter(el, o))}>
-                {PART_NAMES[o]}
+                {partNameOf(o, scene)}
               </button>
             </>
           ))}

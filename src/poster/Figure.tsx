@@ -42,7 +42,7 @@ export function cardPad(bw: number): { y: number; x: number } {
 }
 
 /** 図の倍率（ブロックの中の幅から、計算で決める。測らない） */
-export function figureScaleFor(fig: FigureBlock, blockW: number, theme: ThemeTokens, maxScale: number, sides?: Sides): { scale: number; contentW: number } {
+export function figureScaleFor(fig: Pick<FigureBlock, 'size'>, blockW: number, theme: ThemeTokens, maxScale: number, sides?: Sides): { scale: number; contentW: number } {
   const inset = panelInset(theme, false);
   // 台紙ありでは、張り出しが辺ごとにちがう（となりのカードの側は少ない）
   const bleed = hasGround(theme) ? (() => {

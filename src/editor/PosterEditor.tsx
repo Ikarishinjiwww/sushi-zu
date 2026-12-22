@@ -10,7 +10,7 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useSt
 import type { AssetMeta } from '../contracts/assets.ts';
 import type { BlockId, ContentPack, Rect } from '../contracts/content.ts';
 import type { DesignState, SlotId } from '../contracts/design.ts';
-import { PART_NAMES } from '../contracts/poster.ts';
+import { partNameOf } from '../contracts/poster.ts';
 import type { PosterAssets, PosterEditorHandle, PosterEditorProps } from '../contracts/poster.ts';
 
 import type { RoomStore } from '../contracts/store.ts';
@@ -707,13 +707,14 @@ const SLOT_NAMES: Record<SlotId, string> = {
 /** 場所の呼び名。協力者は、いまの呼び名で「まぐろさんのマーク」 */
 function slotName(ctrl: Controller, slot: SlotId): string {
   const k = slot.startsWith('participant:') ? (slot.slice(12) as 'A' | 'B' | 'C') : null;
+  if (slot.startsWith('place:')) return ctrl.placeName(slot) || SLOT_NAMES[slot];
   const who = k ? ctrl.whoName(k) : '';
   return who ? `${who}のマーク` : SLOT_NAMES[slot];
 }
 
 /** 大きい枠の中に文（3 行）が入る、いちばん小さい幅。これより小さければ、外の札で説明する */
 const HERO_TEXT_MIN = 108;
-type HintSlot = { slot: SlotId; box: { left: number; top: number; width: number; height: number } };
+type HintSlot = { slot: SlotId; filled?: boolean; box: { left: number; top: number; width: number; height: number } };
 /**
  * 点線の枠を出す場所。
  *  - イラストを引いているあいだ: 的なので、小さい場所も 26px まで広げて、ぜんぶ出す
@@ -725,8 +726,10 @@ function hintSlots(ctrl: Controller, v: View): HintSlot[] {
   for (const t of ctrl.slotTargets.value) {
     const r = scr(v, t.rect);
     const min = Math.min(r.width, r.height);
+    if (t.filled && !ctrl.dragging.value) continue;
     if (guide && (t.tight || min < 9)) continue;
-    out.push({ slot: t.slot, box: !guide && min < 26 ? { left: r.left + r.width / 2 - 13, top: r.top + r.height / 2 - 13, width: 26, height: 26 } : r });
+    const lo = t.snug ? 13 : 26;
+    out.push({ slot: t.slot, filled: t.filled, box: !guide && min < lo && t.snug ? { left: r.left + r.width / 2 - Math.max(lo, r.width) / 2, top: r.top + r.height / 2 - lo / 2, width: Math.max(lo, r.width), height: lo } : !guide && min < 26 && !t.snug ? { left: r.left + r.width / 2 - 13, top: r.top + r.height / 2 - 13, width: 26, height: 26 } : r });
   }
   return out;
 }
@@ -737,26 +740,26 @@ function SlotHintLayer({ ctrl, v, onSlotPick }: { ctrl: Controller; v: View; onS
   const guide = ctrl.affordances.value;
   return (
     <>
-      {hintSlots(ctrl, v).map(({ slot, box: b }) => {
+      {hintSlots(ctrl, v).map(({ slot, filled, box: b }) => {
         const min = Math.min(b.width, b.height);
-        const big = slot === 'hero' && b.width >= 44;
+        const big = !filled && slot === 'hero' && b.width >= 44;
         return (
           <button
             type="button"
             key={slot}
-            class={`${s.slotHint} ${s.ui} ${big ? '' : s.slotHintSmall} ${guide && !big ? s.slotHintSoft : ''} ${over === slot ? s.slotHintOver : ''}`}
+            class={`${s.slotHint} ${filled ? s.slotHintFilled : ''} ${s.ui} ${big ? '' : s.slotHintSmall} ${guide && !big ? s.slotHintSoft : ''} ${over === slot ? s.slotHintOver : ''}`}
             data-ed-ui=""
             data-ed-slot={slot}
             data-drop-slot={slot}
-            title={`${slotName(ctrl, slot)}を選ぶ`}
-            aria-label={`${slotName(ctrl, slot)}を選ぶ`}
+            title={slot.startsWith('place:') ? `${slotName(ctrl, slot)}に入れるイラストを選ぶ` : `${slotName(ctrl, slot)}を選ぶ`}
+            aria-label={slot.startsWith('place:') ? `${slotName(ctrl, slot)}に入れるイラストを選ぶ` : `${slotName(ctrl, slot)}を選ぶ`}
             style={boxStyle(b)}
             onClick={() => onSlotPick?.(slot)}
           >
-            <Icon name="plus" size={Math.max(8, Math.min(22, Math.round(min * 0.5)))} stroke={2.6} />
+            {over === slot || filled ? null : <Icon name="plus" size={Math.max(8, Math.min(22, Math.round(min * 0.5)))} stroke={2.6} />}
             {over === slot ? (
               <span class={s.callout} style={{ left: '50%', top: '100%', transform: 'translate(-50%, 8px)' }}>
-                「{slotName(ctrl, slot)}」に入れる
+                {slot.startsWith('place:') ? slotName(ctrl, slot) : `「${slotName(ctrl, slot)}」`}{filled ? 'のイラストと入れ替える' : 'に入れる'}
               </span>
             ) : big && b.width >= HERO_TEXT_MIN ? (
               <span class={s.slotHintText}>ここに大きいイラストを置けます</span>
@@ -845,12 +848,14 @@ function GuideLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v:
     items.push({ key: 'style', text: 'スタイルのタブでクリックすると、この部分だけ変えられます', target: box(r) });
   }
   // 小さい＋の枠は、1 つの札でまとめて説明する（図の行の枠から。無ければほかの小さい枠から）
-  const hero = slots.find((x) => x.slot === 'hero');
-  const small = slots.filter((x) => x.slot !== 'hero');
+  const hero = slots.find((x) => x.slot === 'hero' && !x.filled);
+  const small = slots.filter((x) => x.slot !== 'hero' && !x.filled);
   const one = small.find((x) => x.slot === 'place:beyond') ?? small.find((x) => x.slot.startsWith('place:')) ?? small[0];
-  if (one) items.push({ key: 'slots', text: '＋の枠には、イラストを入れられます', target: box(one.box) });
+  // どこかの枠の上まで引いてきたら、その枠の「…に入れる」だけにする（札が重なるので）
+  const aiming = ctrl.dragSlot.value !== null;
+  if (one && !aiming) items.push({ key: 'slots', text: '＋の枠には、イラストを入れられます', target: box(one.box) });
   // 大きい枠が小さく見えていて、中に文が入らないときは、外の札で
-  if (hero && hero.box.width < HERO_TEXT_MIN) items.push({ key: 'hero', text: 'ここに大きいイラストを置けます', target: box(hero.box) });
+  if (hero && !aiming && hero.box.width < HERO_TEXT_MIN) items.push({ key: 'hero', text: 'ここに大きいイラストを置けます', target: box(hero.box) });
   // 置いてあるイラスト（いちばん手前の 1 つ）
   const st = guide ? Object.values(store.design.value.stickers).sort((x, y) => y.z - x.z)[0] : null;
   if (st) {
@@ -976,7 +981,7 @@ function StyleLayer({ ctrl, v }: { ctrl: Controller; v: View }) {
       const r = scr(v, same.rects[0]);
       out.push(
         <div key="kt" class={s.partTag} data-ed-keypart={key} style={{ left: px(Math.max(4, r.left)), top: px(Math.max(28, r.top - 4)) }}>
-          {PART_NAMES[key]}　Enterで選択
+          {partNameOf(key, ctrl.sceneNow())}　Enterで選択
         </div>,
       );
     }
@@ -987,7 +992,7 @@ function StyleLayer({ ctrl, v }: { ctrl: Controller; v: View }) {
     out.push(
       // 部分のすぐ下に（上は、ブロックの札「⠿ 問い」と重なる）
       <div key="t" class={`${s.partTag} ${s.partTagBelow}`} style={{ left: px(Math.max(4, r.left)), top: px(Math.min(ctrl.vp.value.h - 32, r.top + r.height + 4)) }}>
-        {PART_NAMES[hov.part]}
+        {partNameOf(hov.part, ctrl.sceneNow())}
       </div>,
     );
   }

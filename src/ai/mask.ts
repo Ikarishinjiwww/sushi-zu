@@ -18,8 +18,10 @@ import { validatePack } from '../content/validate.ts';
 /** そのまま残すことば（どのポスターにもある一般的な見出しだけ） */
 export const MASK_KEEP = new Set(['問い', '方法', '結果', '考察', '引用文献', '謝辞', '図の見方', '問いかけ', '結論', '語り']);
 /** 値を残してよいキー（構造を表すもの）。値が SAFE_VALUE の形のときだけ残す */
-const STRUCT_KEYS = new Set(['kind', 'id', 't', 'place', 'by', 'from', 'to', 'line', 'emphasis', 'align', 'dir', 'v', 'no', 'block']);
+const STRUCT_KEYS = new Set(['kind', 'id', 't', 'place', 'by', 'from', 'to', 'line', 'emphasis', 'align', 'dir', 'v', 'no', 'block', 'form', 'tone', 'headTone']);
 const SAFE_VALUE = /^[A-Za-z0-9_:#.-]{1,40}$/;
+/** マスクしても、そのまま残る値か（形を決めるキーで、短い記号の名前のものだけ。日本語は残らない） */
+export const isStructValue = (key: string, value: string): boolean => STRUCT_KEYS.has(key) && SAFE_VALUE.test(value);
 /** 同じ値は同じ置きかえにするキー（つながりを表すもの） */
 const LINK_KEYS = new Set(['id', 'from', 'to']);
 /** 呼び名のうち、道具が決めているもの（内容ではない） */
@@ -156,7 +158,7 @@ export function maskPack(pack: ContentPack): ContentPack | null {
     const links = new Map<string, string>();
     const walk = (value: unknown, key: string, path: string): unknown => {
       if (typeof value === 'string') {
-        if (STRUCT_KEYS.has(key) && SAFE_VALUE.test(value)) return value;
+        if (isStructValue(key, value)) return value;
         if (LINK_KEYS.has(key)) {
           let v = links.get(value);
           if (v === undefined) {
@@ -187,4 +189,36 @@ export function maskPack(pack: ContentPack): ContentPack | null {
   } catch {
     return null;
   }
+}
+
+// ───── 送る直前の確かめ ─────
+
+/** この長さ以上つづく本文が、そのまま入っていたら「漏れ」とみなす（短い言葉は、道具の決まった言葉と重なる） */
+const LEAK_MIN = 8;
+const segmentsCache = new WeakMap<ContentPack, string[]>();
+
+function segmentsOf(pack: ContentPack): string[] {
+  const hit = segmentsCache.get(pack);
+  if (hit) return hit;
+  const out = new Set<string>();
+  const walk = (v: unknown, key: string): void => {
+    if (typeof v === 'string') {
+      if (isStructValue(key, v)) return;
+      for (const s of v.split(/\{[ABC](?:さん)?\}|\*\*|_|[、。「」（）]/)) {
+        const t = s.trim();
+        if (Array.from(t).length >= LEAK_MIN && !SAFE_VALUE.test(t)) out.add(t);
+      }
+    } else if (Array.isArray(v)) v.forEach((x) => walk(x, key));
+    else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walk(x, k);
+  };
+  walk(pack.blocks, '');
+  walk(pack.byOrientation, '');
+  const list = [...out];
+  segmentsCache.set(pack, list);
+  return list;
+}
+
+/** 送る文字の中に、内容包の本文が入っているか（どの文かは返さない・どこにも書かない） */
+export function carriesPackText(text: string, pack: ContentPack): boolean {
+  return segmentsOf(pack).some((s) => text.includes(s));
 }

@@ -19,6 +19,7 @@ import { FONTS } from './fonts.ts';
 import { Poster } from './Poster.tsx';
 import type { PosterInternalProps } from './Poster.tsx';
 import posterCss from './poster.css?inline';
+import sceneCss from './scene/scene.css?inline';
 
 export interface ProbeRenderOptions {
   pack?: ContentPack;
@@ -237,7 +238,7 @@ export async function rasterize(root: HTMLElement, width: number, embedFonts = t
     clone.querySelectorAll('.p-spill').forEach((n) => n.remove());
     clone.removeAttribute('data-measuring');
     const html = new XMLSerializer().serializeToString(clone);
-    const css = `${fonts}\n${posterCss}`;
+    const css = `${fonts}\n${posterCss}\n${sceneCss}`;
     const svg =
       `<svg xmlns="http://www.w3.org/2000/svg" width="${outW}" height="${outH}" viewBox="0 0 ${W} ${H}">` +
       `<foreignObject x="0" y="0" width="${W}" height="${H}">` +

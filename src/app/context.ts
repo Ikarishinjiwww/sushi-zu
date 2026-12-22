@@ -77,7 +77,7 @@ export interface AppContextX extends AppContext {
   /** 入力中の文（path → 値。変えた欄だけ）。自分の画面のポスターにだけ映る */
   readonly textDraft: Signal<Record<string, TextValue>>;
   /** 「文を直す」を開く。タイトルは案を指定できる（なければ、いまポスターに出ている案） */
-  openText(block: BlockId, variant?: TitleVariantId): void;
+  openText(block: BlockId, variant?: TitleVariantId, spot?: string | null): void;
   closeText(): void;
   /** 舞台の測りものを受けとる（編集の舞台の onMetrics） */
   setMetrics(m: PosterMetrics | null): void;
@@ -281,7 +281,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   );
 
   // ───── 文を直す ─────
-  const openText = (block: BlockId, variant?: TitleVariantId): void => {
+  const openText = (block: BlockId, variant?: TitleVariantId, spot?: string | null): void => {
     const no = blockedText(store.textBlocked.peek());
     if (no) {
       toast({ text: no, tone: 'info' });
@@ -290,10 +290,11 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     const title = block === 'title';
     const next: TextTarget = title
       ? { block, variant: variant ?? store.design.peek().titleVariant, ...(variant ? {} : { whole: true }), panel: 'daimoku' }
-      : { block, panel: panel.peek() };
+      : { block, ...(spot ? { spot } : {}), panel: panel.peek() };
     const cur = textEdit.peek();
     // 同じ所をもう一度: 直しかけを消さない
     if (cur && targetKey(cur) === targetKey(next)) {
+      if (spot) textEdit.value = { ...cur, spot };
       board.value = null;
       return;
     }

@@ -9,6 +9,7 @@
  */
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import type { ReadonlySignal } from '@preact/signals';
+import { isSceneFigure } from '../contracts/content.ts';
 import type { BlockId, ContentPack, Rect } from '../contracts/content.ts';
 import { BLOCK_SCALE, FIGURE_SCALE, POSTER_SIZE, TYPE_SCALE } from '../contracts/design.ts';
 import { BLOCK_NAMES } from '../contracts/content.ts';
@@ -58,6 +59,7 @@ import type { Size, View } from './view.ts';
 import { createAutoFit, fitExtra } from './autofit.ts';
 import { undoMine } from '../app/room/undoMark.ts';
 import { dropWidth } from '../app/lane/actions.ts';
+import { slotLabels } from '../app/lane/model.ts';
 
 export type PreviewPatch = NonNullable<NonNullable<PosterEditorProps['preview']>['value']>;
 
@@ -196,6 +198,8 @@ type Gesture =
   | { k: 'sticker'; pid: number; sid: string; mode: 'move' | 'resize' | 'rotate'; corner: Corner | null; start: Box; startSticker: Sticker; grab: Pt; aspect: number }
   | {
       k: 'size';
+      /** 横いっぱいの図: 引き始めに見えていた倍率 */
+      from?: number;
       pid: number;
       block: BlockId;
       rect: Rect;
@@ -275,7 +279,11 @@ export function createController(getProps: () => PosterEditorProps) {
   const slotHintSig = signal(!!props().slotHints);
   /** 空いている「絵を置ける場所」（ポスター座標）と、札を付ける見出しの四角 */
   /** tight = 文字の上にしか置けない（引いているときの的にはするが、〔使い方〕では描かない） */
-  const slotTargets = signal<{ slot: SlotId; rect: Rect; tight?: boolean }[]>([]);
+  /**
+   * snug = 広げずに、印の大きさのまま枠を出す（まわりの文字をかくさない）。
+   * filled = もうイラストが入っている場所（引いてきたイラストと入れ替える。引いているあいだだけ使う）
+   */
+  const slotTargets = signal<{ slot: SlotId; rect: Rect; tight?: boolean; snug?: boolean; filled?: boolean }[]>([]);
   const headingTarget = signal<Rect | null>(null);
   const notice = signal<Notice | null>(null);
   const partHover = signal<PartHL | null>(null);
@@ -868,6 +876,22 @@ export function createController(getProps: () => PosterEditorProps) {
       return '';
     }
   }
+  /** 図の中の置き場の名前（「図の「◯◯」の横」。イラストのタブと同じ言い方）。無ければ空 */
+  function placeName(slot: SlotId): string {
+    try {
+      return slotLabels(shownPack.peek(), renderDesign.peek())[slot]?.label ?? '';
+    } catch {
+      return '';
+    }
+  }
+  /** いま出ている図が、場面の図か（部分の呼び名が変わる） */
+  function sceneNow(): boolean {
+    try {
+      return isSceneFigure(packFor(shownPack.peek(), renderDesign.peek().orientation).blocks.kekka);
+    } catch {
+      return false;
+    }
+  }
   /** 左上の札の四角（画面 px）。上のふちにまたがって置く。描く側も同じ値を使う */
   function tagRect(b: BlockId, v?: View): SRect | null {
     const r = metrics.peek()?.blocks[b];
@@ -973,6 +997,12 @@ export function createController(getProps: () => PosterEditorProps) {
   const figText = () => {
     const k = metrics.peek()?.figureScale ?? 0;
     return k > 0 ? `図${Math.round(k * 100)}%` : '図の大きさ';
+  };
+  /** いまの幅で、図をどこまで大きく見せられるか（倍率）。上限の倍率をこれより上げても、図は大きくならない */
+  const figCap = (): number => {
+    const fig = posterEl()?.querySelector<HTMLElement>('[data-block="kekka"] .p-fig');
+    const wrap = fig?.parentElement;
+    return fig && wrap && fig.offsetWidth > 0 ? wrap.offsetWidth / fig.offsetWidth : Infinity;
   };
   function sizeText(b: BlockId, bs?: number): string {
     if (b === 'kekka') return figText();
@@ -1810,9 +1840,14 @@ export function createController(getProps: () => PosterEditorProps) {
         sizing.value = { block: g.block, text: figText(), atLimit: res.atLimit ? (grow > 0 ? 'max' : 'min') : null };
         return;
       }
-      const ms = Math.min(FIGURE_SCALE.max, Math.max(FIGURE_SCALE.min, Math.round(g.s0 * (1 + grow / Math.max(1, r.w)) * 20) / 20));
-      g.last = ms;
-      sizing.value = { block: g.block, text: figText(), atLimit: ms >= FIGURE_SCALE.max ? 'max' : ms <= FIGURE_SCALE.min ? 'min' : null };
+      // 横いっぱいの図: 上限の倍率だけを変える。見えている大きさから動かし、幅で止まる所を「これ以上大きくできません」にする
+      const cap = Math.min(FIGURE_SCALE.max, figCap());
+      const from = Math.min(g.s0, metrics.peek()?.figureScale || g.s0);
+      if (g.from === undefined) g.from = from;
+      const want = g.from * (1 + grow / Math.max(1, r.w));
+      const ms = Math.max(FIGURE_SCALE.min, Math.round(want * 20) / 20);
+      g.last = ms >= cap - 0.005 ? (g.s0 >= cap - 0.005 ? g.s0 : Math.min(FIGURE_SCALE.max, Math.ceil(cap * 20 - 0.1) / 20)) : ms;
+      sizing.value = { block: g.block, text: `図${Math.round(Math.min(ms, cap) * 100)}%`, atLimit: want > cap + 0.01 ? 'max' : want < FIGURE_SCALE.min - 0.01 ? 'min' : null };
       return;
     }
     // 文字のブロック: 文字が大きくなると、ブロックはおよそ同じ比で下へのびる。下へ引いた量（高さの比）を主に使う
@@ -1877,7 +1912,7 @@ export function createController(getProps: () => PosterEditorProps) {
       return;
     }
     // 上限で止まっている（幅にはまだ余りがある。自動調整のあとなど）: 上限を上げる
-    if (dir > 0 && d.figure.maxScale <= now + 0.005) {
+    if (dir > 0 && d.figure.maxScale <= now + 0.005 && figCap() > now + 0.012) {
       st.setFigureMaxScale(Math.min(FIGURE_SCALE.max, Math.round(want * 20) / 20));
       return;
     }
@@ -1885,7 +1920,7 @@ export function createController(getProps: () => PosterEditorProps) {
     const e = edgesOf('kekka');
     const side = e.right ? { ...e.right, sign: 1 } : e.left ? { ...e.left, sign: -1 } : null;
     const res = side ? moveDivider(d.layout, side.split, side.gap, side.sign * r.w * (want / now - 1), env()) : null;
-    if (!res || JSON.stringify(res.tree) === JSON.stringify(d.layout)) {
+    if (!res || Math.abs(res.delta) < r.w * 0.003) {
       // 幅では変えられない（横いっぱいの図など）: 小さくするときは、上限を下げる
       const next = Math.round(want * 20) / 20;
       if (dir < 0 && next >= FIGURE_SCALE.min - 1e-6) st.setFigureMaxScale(next);
@@ -1897,6 +1932,8 @@ export function createController(getProps: () => PosterEditorProps) {
       return;
     }
     st.setLayout(res.tree);
+    // 幅を広げても、上限の倍率で止まったままにならないように
+    if (dir > 0 && d.figure.maxScale < want - 1e-3) st.setFigureMaxScale(Math.min(FIGURE_SCALE.max, Math.ceil(want * 20 - 1e-6) / 20));
     give('layout');
   }
 
@@ -2678,6 +2715,15 @@ export function createController(getProps: () => PosterEditorProps) {
     const aspect = safeAspect(meta && meta.w > 0 && meta.h > 0 ? meta.w / meta.h : 1);
     // スタンプは、置かれる大きさのまま見せる（離した瞬間に縮まないように）
     const w = (dropWidth(store(), d.assetId) ?? defaultStickerW(sz.w, sz.h, aspect)) * view.peek().s;
+    // 絵の置き場の上: その場所に入る大きさで、場所のまんなかに見せる（見本が場所をかくさない・入った形が分かる）
+    const over = dragSlot.peek();
+    const at = over ? slotTargets.peek().find((t) => t.slot === over)?.rect : null;
+    if (at) {
+      const v = view.peek();
+      const k = Math.min(Math.max(20, at.w * v.s) / aspect, Math.max(20, at.h * v.s));
+      dropGhost.value = { x: v.tx + (at.x + at.w / 2) * v.s, y: v.ty + (at.y + at.h / 2) * v.s, w: k * aspect, h: k, src: meta ? store().assetSrc(meta.id).peek() ?? meta.thumb : null };
+      return;
+    }
     dropGhost.value = { x: l.x, y: l.y, w, h: w / aspect, src: meta ? store().assetSrc(meta.id).peek() ?? meta.thumb : null };
   }
 
@@ -3117,6 +3163,9 @@ export function createController(getProps: () => PosterEditorProps) {
   /** 画面 px（舞台の中）の点にある、空いている場所。小さい印は、少し広めに当てる */
   function slotAtLocal(lx: number, ly: number): SlotId | null {
     const v = view.peek();
+    // 小さい印どうしは、広めの当たりが重なる: いちばん近いものにする
+    let best: SlotId | null = null;
+    let near = Infinity;
     for (const t of slotTargets.peek()) {
       const r = t.rect;
       const x = v.tx + r.x * v.s;
@@ -3124,9 +3173,15 @@ export function createController(getProps: () => PosterEditorProps) {
       const w = r.w * v.s;
       const h = r.h * v.s;
       const pad = Math.max(0, (26 - Math.min(w, h)) / 2) + 4;
-      if (lx >= x - pad && lx <= x + w + pad && ly >= y - pad && ly <= y + h + pad) return t.slot;
+      if (lx >= x - pad && lx <= x + w + pad && ly >= y - pad && ly <= y + h + pad) {
+        const dist = Math.hypot(lx - x - w / 2, ly - y - h / 2);
+        if (dist < near) {
+          near = dist;
+          best = t.slot;
+        }
+      }
     }
-    return null;
+    return best;
   }
   /** 絵を引いているあいだ、ポインタの下にある空いている場所（光らせる） */
   const dragSlot = signal<SlotId | null>(null);
@@ -3137,7 +3192,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (!poster || !el) return;
     refreshRect();
     const d = renderDesign.peek();
-    const out: { slot: SlotId; rect: Rect; tight?: boolean }[] = [];
+    const out: { slot: SlotId; rect: Rect; tight?: boolean; snug?: boolean; filled?: boolean }[] = [];
     const R = (e: Element) => clientRectToPoster(e.getBoundingClientRect());
     try {
       if (!d.slots.group) {
@@ -3166,6 +3221,12 @@ export function createController(getProps: () => PosterEditorProps) {
       for (const id of ['self', 'screen', 'beyond'] as const) {
         const slot = `place:${id}` as SlotId;
         if (d.slots[slot]) continue;
+        // 場面の図は、空いている絵の置き場をそのまま知らせている
+        const spot = poster.querySelector(`[data-slot-empty="${slot}"]`);
+        if (spot) {
+          out.push({ slot, rect: R(spot) });
+          continue;
+        }
         const place = poster.querySelector(`.p-place[data-place="${id}"]`);
         if (!place) continue;
         const pr = R(place);
@@ -3184,12 +3245,23 @@ export function createController(getProps: () => PosterEditorProps) {
         const slot = `participant:${k}` as SlotId;
         if (d.slots[slot]) continue;
         // 図の中の印を先に（大きく見える）。無ければ文章の中の最初の印
-        const mk = poster.querySelector(`[data-block="kekka"] .p-mk[data-p="${k}"]`) ?? poster.querySelector(`.p-mk[data-p="${k}"]`);
+        // 場面の図では、印は言葉のあとの小さい「（だれ）」の中にしか無いので、協力者の一覧（方法）の印を使う
+        const row = poster.querySelector('.p-fig[data-form="scene"]') ? poster.querySelector(`.p-key[data-p="${k}"] .p-mk`) : null;
+        const mk = row ?? poster.querySelector(`[data-block="kekka"] .p-mk[data-p="${k}"]`) ?? poster.querySelector(`.p-mk[data-p="${k}"]`);
         if (!mk) continue;
         const r = R(mk);
         if (r.w < 1) continue;
-        const pad = Math.max(10, r.w * 0.35);
-        out.push({ slot, rect: { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, tight: true });
+        const pad = row ? 4 : Math.max(10, r.w * 0.35);
+        out.push({ ...(row ? { snug: true } : {}), slot, rect: { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, tight: true });
+      }
+      // イラストが入っている場所: 引いてきたイラストを重ねると、入れ替わる（スタンプは、上に重ねて置くものなので入れ替えない）
+      const drag = dragRef.peek()?.peek();
+      if (drag && dropWidth(store(), drag.assetId) === null) {
+        for (const slot of ['hero', 'group', 'place:self', 'place:screen', 'place:beyond'] as const) {
+          const e = d.slots[slot] ? poster.querySelector(`[data-slot="${slot}"]`) : null;
+          const r = e ? R(e) : null;
+          if (r && r.w > 1 && r.h > 1) out.push({ slot, rect: r, filled: true });
+        }
       }
     } catch {
       /* 測れないときは出さない */
@@ -3288,6 +3360,8 @@ export function createController(getProps: () => PosterEditorProps) {
     gripCenter,
     blockName,
     whoName,
+    placeName,
+    sceneNow,
     tagRect,
     cornerPt,
     edgesOf,

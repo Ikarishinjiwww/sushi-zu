@@ -14,7 +14,9 @@
  *   refs/items/{n}/cols/{i}
  *   kekka/ heads/{i}/text | places/{id}/{name|sub|who} | cards/{id}/{tag|pre|name|things} | relations/{id}/{label|detail}
  *          | groups/{id}/note/text | legend/{title|lines} | caption
- *   （kekka/cards/{id}/voice/lines は、見せるだけ。変えられない）
+ *   kekka（場面の図）/ places/{id}/{name|sub} | flow/label | flow/cells/{place}/{head|lines} | flow/steps/{i}/label | zones/{id}/label
+ *          | labels/{id}/text | kinds/{id}/{name|things} | says/{id}/lines | notes/{id}/{tag|head|lines} | caption
+ *   （kekka/…/voice/lines と notes/{id}/voices/{i}/lines は、見せるだけ。変えられない）
  * id に英数字・-・_ 以外が入っているときは、id の代わりに @番号。
  */
 import type { ContentPack } from './content.ts';

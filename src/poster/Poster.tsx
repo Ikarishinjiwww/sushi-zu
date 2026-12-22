@@ -4,6 +4,7 @@
  * DOM の約束は contracts/poster.ts。
  */
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { isSceneFigure } from '../contracts/content.ts';
 import type { BlockId, ContentPack, FigureBlock, Rect, TextBlock as TBlock, TitleBlock } from '../contracts/content.ts';
 import { POSTER_PAD, POSTER_SIZE, blockMinWidth, hasGround } from '../contracts/design.ts';
 import { packFor } from '../content/orientation.ts';
@@ -21,6 +22,7 @@ import type { RNode } from './layout.ts';
 import { measure } from './measure.ts';
 import { Paper } from './Paper.tsx';
 import { roughPolyline } from './rough.ts';
+import { SceneFigure } from './scene/SceneFigure.tsx';
 import { Stickers } from './Stickers.tsx';
 import { packWithSushi } from './rich.ts';
 import { TextBlock } from './TextBlock.tsx';
@@ -68,6 +70,7 @@ function Block({ id, grow, edgeTop }: { id: BlockId; grow?: number; edgeTop: boo
   const b = ctx.pack.blocks[id as keyof ContentPack['blocks']];
   if (!b) return null;
   // 横ならびの子の幅（flex-grow）は、ブロックの根の要素に付ける（間に要素を増やさない）
+  if (isSceneFigure(b)) return <SceneFigure block={b} grow={grow} />;
   if ((b as FigureBlock).kind === 'figure') return <Figure block={b as FigureBlock} grow={grow} />;
   // ブロックごとの大きさ: そのブロックの中だけ ctx.scale を差しかえる（根の要素は CSS 変数を付けなおす: blockVars）
   const own = blockTypeScale(ctx.design, id);

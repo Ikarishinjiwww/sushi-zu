@@ -19,7 +19,8 @@ import type { AiCard, AiOptions, AiRequest } from '../../contracts/ai.ts';
 import { REQUEST_TEXT_MAX } from '../../contracts/ai.ts';
 import type { AssetMeta } from '../../contracts/assets.ts';
 import type { DesignState } from '../../contracts/design.ts';
-import { PART_NAMES } from '../../contracts/poster.ts';
+import { PART_NAMES, partNameOf } from '../../contracts/poster.ts';
+import { sceneNow, shapeOnly, shapePick } from '../look/figureShape.tsx';
 import type { Member } from '../../contracts/room.ts';
 import { Avatar, Button, DRAG_ASSET, DRAG_OPTION, Icon, LikeButton, MiniSheet, Spinner, Sushi, cx } from '../../ui/index.ts';
 import { drawingProgress } from '../../ai/work.ts';
@@ -89,9 +90,9 @@ export function words(req: AiRequest, assets: readonly AssetMeta[]): string {
   return req.text ? `「${req.text}」` : WORDS.omakase;
 }
 
-function aboutText(req: AiRequest): string | null {
+function aboutText(req: AiRequest, scene: boolean): string | null {
   const a = req.about;
-  if (a?.part && PART_NAMES[a.part]) return `${PART_NAMES[a.part]}について`;
+  if (a?.part && PART_NAMES[a.part]) return `${partNameOf(a.part, scene)}について`;
   if (a?.block) return 'ブロックについて';
   if (a?.assetId) return 'このイラストについて';
   if (a?.card) return '前の案をもとにリクエスト';
@@ -206,7 +207,7 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
   const view = viewOf(req, options, alive);
   const m = store.members.value.find((x) => x.uid === req.by) ?? null;
   const name = req.by === store.uid ? 'あなた' : m?.name ?? GONE;
-  const about = aboutText(req);
+  const about = aboutText(req, sceneNow(ctx));
   const canAsk = !!store.me.value && alive;
   const working = view.state === 'working';
   const seen = notesOf(req.id, working ? view.note : null);
@@ -472,7 +473,9 @@ function ThemeCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest
   const design = useMemo(() => (look ? thumbDesign(d, { theme: look.theme, type: { scale: look.typeScale ?? d.type.scale } }) : null), [look, d]);
   const key = `opt:${req.id}:${index}`;
   const applied = !!look && sameTokens(look.theme, d.theme, ['density']);
-  const pick: LookPick | null = look ? { key, name: card.label || look.theme.name, look } : null;
+  // 図の形だけがちがう案は、スタイルのタブの「図の形」で選んだのと同じに扱う（名前と文字の大きさは今のまま・同じ知らせ）
+  const skin = look && look.typeScale === undefined && look.figureMaxScale === undefined ? shapeOnly(d.theme, look.theme) : null;
+  const pick: LookPick | null = !look ? null : skin ? shapePick(d.theme, skin, key, card.label || '図の形') : { key, name: card.label || look.theme.name, look };
   const hover = peekHandlers(
     ctx,
     () => pick,
