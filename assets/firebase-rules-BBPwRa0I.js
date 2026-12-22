@@ -16,6 +16,13 @@ var e=`{
           },
           "locked": { ".validate": "newData.isBoolean()" },
           "missionEndsAt": { ".validate": "newData.isNumber()" },
+          "missionAt": { ".validate": "newData.isNumber()" },
+          "decided": {
+            ".validate": "newData.hasChildren()",
+            "title": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 32" },
+            "orientation": { ".validate": "newData.val() === 'landscape' || newData.val() === 'portrait'" },
+            "$other": { ".validate": false }
+          },
           "helperAliveAt": { ".validate": "newData.isNumber()" },
           "createdAt": { ".validate": "newData.isNumber()" }
         },
@@ -38,6 +45,7 @@ var e=`{
             "name": { ".validate": "newData.isString() && newData.val().length <= 32" },
             "avatar": { ".validate": "newData.isString() && newData.val().length <= 32" },
             "device": { ".validate": "newData.isString() && newData.val().length <= 16" },
+            "owner": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 64" },
             "joinedAt": { ".validate": "newData.isNumber()" }
           }
         },
@@ -127,6 +135,7 @@ var e=`{
           ".write": "$room.length >= 16",
           ".validate": "newData.hasChildren()",
           "label": { ".validate": "newData.isString() && newData.val().length <= 100" },
+          "sampleId": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 32" },
           "at": { ".validate": "newData.isNumber()" }
         },
         "snapshots": {
