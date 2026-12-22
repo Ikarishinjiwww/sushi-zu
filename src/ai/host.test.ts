@@ -426,7 +426,7 @@ describe('見た目の案', () => {
     const id = p.guests[0].request('文字を大きく', 'theme');
     expect(await until(() => ended(p, id))).toBe(true);
     const o = p.host.options.value[id];
-    expect(Array.from(o.say).length).toBeLessThanOrEqual(24);
+    expect(Array.from(o.say).length).toBeLessThanOrEqual(40);
     const [a, b, c] = o.cards;
     if (a.kind !== 'theme' || b.kind !== 'theme' || c.kind !== 'theme') throw new Error('kind');
     expect(a.tokens.id).toBe(`x-${id}-0`);

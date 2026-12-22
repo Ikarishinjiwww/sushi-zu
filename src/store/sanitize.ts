@@ -3,7 +3,7 @@
  * どの関数も例外を投げない。
  */
 import type { AiCard, AiOptions, AiRequest, AiRequestStatus, AiTarget } from '../contracts/ai.ts';
-import { REQUEST_TEXT_MAX } from '../contracts/ai.ts';
+import { REQUEST_TEXT_MAX, SAY_MAX, TALK_MAX } from '../contracts/ai.ts';
 import type { AssetData, AssetKind, AssetMeta } from '../contracts/assets.ts';
 import { ASSET_LIMITS } from '../contracts/assets.ts';
 import { BLOCK_IDS } from '../contracts/content.ts';
@@ -371,9 +371,10 @@ export function readOptions(reqId: string, v: unknown, base: ThemeTokens = SHIRO
     if (card) cards.push(card);
     if (cards.length >= 6) break;
   }
-  const out: AiOptions = { reqId, say: cleanText(o.say, 40), cards, at: num(o.at) };
+  const out: AiOptions = { reqId, say: cleanText(o.say, o.talk === true ? TALK_MAX : SAY_MAX), cards, at: num(o.at) };
   if (o.refused === true) out.refused = true;
   if (o.advice === true) out.advice = true;
+  if (o.talk === true) out.talk = true;
   return out;
 }
 

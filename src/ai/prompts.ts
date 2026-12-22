@@ -14,7 +14,7 @@ import { BODY_FONT_IDS, FONT_IDS, THEME_ENUMS } from '../contracts/design.ts';
 import { PART_NAMES } from '../contracts/poster.ts';
 import type { FigureSkin, ThemeTokens } from '../contracts/design.ts';
 import type { BlockId } from '../contracts/content.ts';
-import { AUTO_ADVICE, AUTO_ARRANGE, AUTO_INTRO, AUTO_OUTPUT, AUTO_ROUTING, AUTO_TOUCH, AUTO_WORDS } from './prompts.auto.ts';
+import { AUTO_ADVICE, AUTO_ARRANGE, AUTO_INTRO, AUTO_OUTPUT, AUTO_ROUTING, AUTO_TALK, AUTO_TOUCH, AUTO_WORDS } from './prompts.auto.ts';
 
 /** 使う型番と強さ。ここ以外に書かない */
 export const READER = { model: 'claude-opus-5-6', effort: 'medium', maxTokens: 12000, apiVersion: '2023-06-01' } as const;
@@ -78,7 +78,7 @@ export interface ArrangeProposal {
   figureMaxScale: number;
 }
 
-export type PlanKind = 'themes' | 'art' | 'arrange' | 'advice' | 'choices' | 'refuse';
+export type PlanKind = 'themes' | 'art' | 'arrange' | 'advice' | 'choices' | 'refuse' | 'talk';
 
 /** 足りない欄（arranges・order）を空で埋める（練習用の役・テストの手づくりの返事に） */
 export function fullPlan(p: Omit<DirectorPlan, 'arranges' | 'order'> & Partial<Pick<DirectorPlan, 'arranges' | 'order'>>): DirectorPlan {
@@ -87,7 +87,7 @@ export function fullPlan(p: Omit<DirectorPlan, 'arranges' | 'order'> & Partial<P
 
 export interface DirectorPlan {
   kind: PlanKind;
-  /** 24字以内 */
+  /** 40字以内（talk は 140 字まで） */
   say: string;
   themes: LookProposal[];
   art: ArtJob[];
@@ -129,7 +129,7 @@ export const TOKENS_SCHEMA: Schema = obj({
 export const SCALABLE_BLOCKS: BlockId[] = ['title', 'toi', 'houhou', 'dokomade', 'chuumoku', 'kousatsu', 'genkai', 'anata', 'refs', 'shaji'];
 
 export const PLAN_SCHEMA: Schema = obj({
-  kind: oneOf(['themes', 'art', 'arrange', 'advice', 'choices', 'refuse']),
+  kind: oneOf(['themes', 'art', 'arrange', 'advice', 'choices', 'refuse', 'talk']),
   say: str,
   themes: { type: 'array', items: obj({ label: str, hint: str, why: str, tokens: TOKENS_SCHEMA, typeScale: num, figureMaxScale: num }) },
   arranges: {
@@ -348,12 +348,14 @@ ${AUTO_ARRANGE}
 
 ${AUTO_ADVICE}
 
+${AUTO_TALK}
+
 # The words you write (shown to the students)
 
 Natural everyday Japanese, as in the apps they use (LINE, Canva, Instagram). Write katakana and kanji as people normally do — do not spell everything in hiragana, and do not coin words.
 - \`label\` of a look: its name, ≤ 8 characters, something a student would say out loud: コバルト, レモンスカッシュ, 深夜営業, ゆうやけ, 活字, ネオン街.
 - \`hint\`: ≤ 30 characters, a short phrase that says what makes it this way: 「外側は青、ブロックは白。タイトルも白」「見出しを太い帯に」. No design theory.
-- \`say\`: one short polite line shown above the cards, ≤ 24 characters, about what they are looking at: 「あたたかい方向で3案です」「見出しを3段階で強くしました」「3つの画風で描きました」「ドット絵で3つ描きました」.
+- \`say\`: one short polite line shown above the cards, ≤ 40 characters: what you made of the wish and what they are looking at: 「あたたかい方向で3案です」「見出しを3段階で強くしました」「3つの画風で描きました」「ドット絵で3つ描きました」. (Kind "talk" has its own rule: up to 120 characters.)
 - Choices: \`label\` ≤ 12 characters, \`hint\` ≤ 30, \`followText\` is the wish as the student would have typed it.
 ${AUTO_WORDS}
 Parts of the poster go by the names the students see on screen, exactly these: ${Object.values(SCREEN_PART_NAMES).join('・')}. (For the pieces of the diagram, use \`design.diagram.words\` instead.) In a sentence, \`paper\` is 紙の色, \`ground\` is ブロックの外側の色 (外側 for short), and the interviewees' quotes are 協力者の言葉. Never write 台紙 or 語り.
@@ -428,4 +430,4 @@ export const IMAGE_LABELS = {
 } as const;
 
 /** 文字数の上限（画面に出す前に切る） */
-export const TEXT_LIMITS = { say: 24, label: 10, hint: 30, why: 40, choiceLabel: 12, choiceHint: 30, followText: 80 } as const;
+export const TEXT_LIMITS = { say: 40, talk: 140, label: 10, hint: 30, why: 40, choiceLabel: 12, choiceHint: 30, followText: 80 } as const;

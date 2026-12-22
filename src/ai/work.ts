@@ -7,7 +7,7 @@
  *
  * 内容包には触れない（このファイルからは読めない）。外へ出す絵は、部屋の絵と、ダミーで描いたポスターだけ。
  */
-import { madeStampTag } from '../contracts/ai.ts';
+import { TALK_MAX, madeStampTag } from '../contracts/ai.ts';
 import type { AiCard, AiOptions, AiRequest } from '../contracts/ai.ts';
 import type { CutoutApi, CutoutResult, LoadedImage } from '../contracts/assets.ts';
 import type { BlockId, ContentPack } from '../contracts/content.ts';
@@ -50,6 +50,8 @@ import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prom
 import { ART_REPERTOIRE, IMAGE_LABELS, STAMP_PAINT, STAMP_READER, STAMP_STYLE, TEXT_LIMITS } from './prompts.ts';
 import { compositionOf } from '../poster/scene/skin.ts';
 import { repairColors } from './repair.ts';
+import { smallTalk } from './smalltalk.ts';
+import type { SmallTalk } from './smalltalk.ts';
 import type { ImageBlock, LabelledImage, ReaderMessage } from './services.ts';
 import { arrangeMessages, callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBlock, readerBody, reviewMessages } from './services.ts';
 
@@ -69,8 +71,11 @@ export const NOTE = {
   drawing: (done: number, all: number) => `描いています（${done}/${all}）`,
 } as const;
 
-/** 受けたときに最初に出す文 */
-export const firstNote = (req: Pick<AiRequest, 'target'>): string => (req.target === 'stamp' ? NOTE.shaping : NOTE.reading);
+/** その場で返せる言葉（あいさつ・テストなど）なら、返事。どこにも送らない */
+export const localTalk = (req: Pick<AiRequest, 'target' | 'text'>): SmallTalk | null => (req.target === 'auto' ? smallTalk(req.text) : null);
+
+/** 受けたときに最初に出す文（その場で返すものには出さない） */
+export const firstNote = (req: Pick<AiRequest, 'target' | 'text'>): string => (localTalk(req) ? '' : req.target === 'stamp' ? NOTE.shaping : NOTE.reading);
 
 /** NOTE.drawing の文から、描き終えた数と全体の数を取り出す（画面の側が文の形に頼らずに済むように） */
 export function drawingProgress(note: string | null | undefined): { done: number; all: number } | null {
@@ -85,6 +90,7 @@ export const SAY_DEFAULT = {
   advice: '気になった点をまとめました',
   choices: 'どれのことですか？',
   refuse: '文章はここでは変更できません',
+  talk: 'ポスターの見た目のことなら、言葉でどうぞ。',
 } as const;
 
 /** アドバイスの数が分かっているとき */
@@ -754,6 +760,12 @@ function choiceCard(c: DirectorPlan['choices'][number]): AiCard {
   return card;
 }
 
+/** 言葉だけの返事。形はことわりと同じで、印が talk */
+function talkOptions(req: AiRequest, t: { say: string; choices: { label: string; followText: string; hint?: string }[] }, max: number, now: number): AiOptions {
+  const cards = t.choices.slice(0, 3).map((c) => choiceCard({ label: c.label, hint: '', followText: c.followText }));
+  return { reqId: req.id, say: cut(t.say || SAY_DEFAULT.talk, max), cards, at: now, talk: true };
+}
+
 function choiceOptions(req: AiRequest, plan: DirectorPlan, now: number): AiOptions {
   const cards: AiCard[] = plan.choices.map((c) => {
     return choiceCard(c);
@@ -1035,6 +1047,9 @@ async function doAdvice(
 export async function processRequest(ctx: WorkContext, req: AiRequest): Promise<AiOptions> {
   // 「ポスターを見ています」は受けたとき（working にするとき）に書いてある
   alive(ctx);
+  const local = localTalk(req);
+  // こちらで用意した文は、切らずにそのまま出す
+  if (local) return talkOptions(req, local, TALK_MAX, ctx.store.now());
   if (req.target === 'stamp') return processStamp(ctx, req);
   const auto = req.target === 'auto';
   const basis = basisOf(ctx.store, req);
@@ -1084,6 +1099,8 @@ export async function processRequest(ctx: WorkContext, req: AiRequest): Promise<
       return doArrange(ctx, req, plan, { message, answer: got.text }, packs.real, realMetrics);
     case 'advice':
       return doAdvice(ctx, req, basis, plan, { message, answer: got.text }, packs, realMetrics, shot.metrics);
+    case 'talk':
+      return talkOptions(req, plan, TEXT_LIMITS.talk, ctx.store.now());
     case 'choices':
     case 'refuse':
       return choiceOptions(req, plan, ctx.store.now());

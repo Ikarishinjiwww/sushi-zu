@@ -1,6 +1,7 @@
 /**
  * 絵の操作（置く・場所に使う・しあげる・ことばで直す・けす）。レーン・場所のタイル・選んだ絵・出てきた案が、同じものを使う。
  */
+import { HELPER_NAME } from '../../ui/helperName.ts';
 import type { AppContext } from '../../contracts/app.ts';
 import type { SlotId } from '../../contracts/design.ts';
 import { POSTER_SIZE } from '../../contracts/design.ts';
@@ -294,7 +295,7 @@ export function finishAsset(ctx: AppContext, assetId: string): string {
   // 進みぐあいと、届いた案が見えるように、案の一覧を開く
   if (id) ctx.board.value = { reqId: id };
   ctx.toast({
-    text: ctx.store.helperAlive.peek() ? 'リクエストしました。描き直した絵が、案として届きます' : 'リクエストしました。ホストのパソコンが受け付けると、案が届きます',
+    text: ctx.store.helperAlive.peek() ? `リクエストしました。描き直した絵は、ポスターの下の${HELPER_NAME}とのやりとりに出ます` : 'リクエストしました。ホストのパソコンが受け付けると、案が届きます',
     tone: 'info',
     ttl: 6000,
   });

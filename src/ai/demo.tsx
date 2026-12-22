@@ -262,7 +262,7 @@ function Ask() {
             id="text"
             data-k="text"
             type="text"
-            maxLength={80}
+            maxLength={200}
             value={text}
             placeholder="もっとあったかい感じ / まぐろの絵がほしい"
             onInput={(e) => setText((e.target as HTMLInputElement).value)}

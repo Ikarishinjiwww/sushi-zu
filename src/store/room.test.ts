@@ -812,11 +812,11 @@ describe('requests', () => {
   it('request trims text, keeps newest 30 shown, updateRequest / publishOptions / helperAlive', async () => {
     const p = await room(1);
     const [h, g] = p.all;
-    const id = g.request('  ' + 'あ'.repeat(100) + '  ', 'participant:A', { about: { part: 'heading' }, follow: { reqId: 'x', card: 1 } });
+    const id = g.request('  ' + 'あ'.repeat(250) + '  ', 'participant:A', { about: { part: 'heading' }, follow: { reqId: 'x', card: 1 } });
     const empty = g.request('', 'sticker');
     await p.settle();
     const r = h.requests.value.find((x) => x.id === id)!;
-    expect(r.text).toBe('あ'.repeat(80));
+    expect(r.text).toBe('あ'.repeat(200));
     expect(r).toMatchObject({ status: 'queued', target: 'participant:A', about: { part: 'heading' }, follow: { reqId: 'x', card: 1 }, by: g.uid });
     expect(h.requests.value.find((x) => x.id === empty)?.text).toBe('');
     h.updateRequest(id, { status: 'working', note: 'よみとっている' });
@@ -927,7 +927,7 @@ describe('garbage from the database never breaks the store', () => {
     p.hub.poke(p.roomId, 'design/theme/name', 'ふ'.repeat(10_000));
     await p.settle();
     expect(a.members.value.find((m) => m.uid === b.uid)?.name.length).toBeLessThanOrEqual(8);
-    expect(a.requests.value[0].text.length).toBe(80);
+    expect(a.requests.value[0].text.length).toBe(200);
     expect(a.design.value.theme.name.length).toBe(12);
   });
 });

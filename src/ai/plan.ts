@@ -40,7 +40,8 @@ export function screenText(s: string, fallback = ''): string {
 function safePlan(plan: DirectorPlan): DirectorPlan {
   return {
     ...plan,
-    say: screenText(plan.say),
+    // 言葉だけの返事は長いので、出してはいけない言葉のある文だけを落とす
+    say: plan.kind === 'talk' ? (plan.say.match(/[^。.!?！？]+[。.!?！？]*\s*/g) ?? []).map((x) => screenText(x)).join('').trim() : screenText(plan.say),
     themes: plan.themes.map((t, i) => ({ ...t, label: screenText(t.label, `案${i + 1}`), hint: screenText(t.hint), why: screenText(t.why ?? '') })),
     art: plan.art.map((a, i) => ({ ...a, label: screenText(a.label, `イラスト${i + 1}`), styleLabel: screenText(a.styleLabel) })),
     arranges: plan.arranges.map((a, i) => ({ ...a, label: screenText(a.label, `配置${i + 1}`), hint: screenText(a.hint), why: screenText(a.why) })),
@@ -113,7 +114,7 @@ export function parseOrder(s: string): { kind: 'theme' | 'arrange' | 'choice'; i
   return m ? { kind: m[1] as 'theme' | 'arrange' | 'choice', index: Number(m[2]) } : null;
 }
 
-const KINDS: PlanKind[] = ['themes', 'art', 'arrange', 'advice', 'choices', 'refuse'];
+const KINDS: PlanKind[] = ['themes', 'art', 'arrange', 'advice', 'choices', 'refuse', 'talk'];
 
 export interface CheckedPlan {
   plan: DirectorPlan;
@@ -174,6 +175,8 @@ export function checkPlan(raw: string): CheckedPlan | null {
       return { plan, complete: art.length >= 1, usable: art.length >= 1 };
     case 'choices':
       return { plan, complete: choices.length >= 1, usable: choices.length >= 1 };
+    case 'talk':
+      return { plan: { ...plan, choices: plan.choices.slice(0, 3) }, complete: text(o.say) !== '', usable: text(o.say) !== '' };
     case 'refuse':
       return { plan, complete: true, usable: true };
   }

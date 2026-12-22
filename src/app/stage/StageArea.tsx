@@ -32,6 +32,7 @@ import { loadEditor, type EditorComponent } from '../seams.ts';
 import { sweepTick } from '../room/events.ts';
 import { useConnection } from '../room/hooks.ts';
 import { stageNoteKind } from '../room/lines.ts';
+import { HELPER_NAME } from '../../ui/helperName.ts';
 import { PosterFallback } from './Fallback.tsx';
 import { decideHooks, isOverflowTrial, voteTrialOf } from '../guide/voteTrial.ts';
 import { makeHandleRefs } from './handle.ts';
@@ -614,7 +615,7 @@ function AskSlot({ ctx }: { ctx: AppContextX }) {
       {ctx.abilities.value && (
         <p class={s.askAbility} data-testid="ability-ask">
           <Icon name="arrowDown" size={14} stroke={2.6} />
-          ここに入力すると、言葉でリクエストできます（例：図をもっと目立たせて）
+          {HELPER_NAME}に言葉で頼めます。案は、ここの上のやりとりに出ます（例：図をもっと目立たせて）
         </p>
       )}
       <ErrorBoundary where="ask-dock" compact>

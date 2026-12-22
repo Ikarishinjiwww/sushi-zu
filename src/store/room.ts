@@ -15,7 +15,7 @@
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { AiOptions, AiRequest, AiTarget } from '../contracts/ai.ts';
-import { REQUEST_TEXT_MAX } from '../contracts/ai.ts';
+import { cleanRequestText } from '../contracts/ai.ts';
 import type { AssetData, AssetKind, AssetMeta, CutoutResult } from '../contracts/assets.ts';
 import { ASSET_LIMITS } from '../contracts/assets.ts';
 import { BLOCK_IDS, PARTICIPANT_KEYS } from '../contracts/content.ts';
@@ -2885,7 +2885,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
             id,
             by: uid,
             at: now(),
-            text: chars(typeof text === 'string' ? text.trim() : '', REQUEST_TEXT_MAX),
+            text: cleanRequestText(text),
             target: isAiTarget(target) ? target : 'theme',
             status: 'queued',
           };

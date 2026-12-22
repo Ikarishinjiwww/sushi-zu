@@ -27,7 +27,7 @@ export type ReaderMessage = { role: 'user'; content: UserContent } | { role: 'as
 
 /** 読みとり役にもう一度たのむときの、追いの一言（数の決まりを守らなかったとき） */
 export const REMINDER =
-  '\n\nReminder: answer with the JSON object only. For kind "themes" give exactly three complete proposals; for kind "arrange" exactly three arrangements; for kind "art" at least one complete job; for kind "advice" fill `order`.';
+  '\n\nReminder: answer with the JSON object only. For kind "themes" give exactly three complete proposals; for kind "arrange" exactly three arrangements; for kind "art" at least one complete job; for kind "advice" fill `order`; for kind "talk" fill `say`.';
 
 export function readerHeaders(key: string): Record<string, string> {
   return {

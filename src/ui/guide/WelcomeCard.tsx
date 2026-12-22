@@ -6,6 +6,7 @@
 import { Button } from '../primitives/Button.tsx';
 import { Dialog } from '../primitives/overlay.tsx';
 import { Sushi } from '../art/sushi.tsx';
+import { HELPER_NAME } from '../helperName.ts';
 import s from './welcome.module.css';
 
 export interface WelcomeCardProps {
@@ -48,7 +49,7 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
             <p class={s.askHead}>
               <Sushi kind="maguro" size={40} class={s.askChar} />
               <span>
-                <b>このポスターを見て、気になった点が3つ届いています</b>
+                <b>{HELPER_NAME}がこのポスターを見て、気になった点を3つ出しています</b>
                 <small>カードにカーソルを合わせると、自分の画面だけで試せます</small>
               </span>
             </p>
@@ -63,8 +64,8 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
             <p class={s.askHead}>
               <Sushi kind="maguro" size={40} class={s.askChar} />
               <span>
-                <b>ホストメニューでAPIキーを入力すると、言葉でリクエストできます</b>
-                <small>「夜の回転ずしみたいに」のように入力すると、ポスターの案が届きます</small>
+                <b>ホストメニューでAPIキーを入力すると、{HELPER_NAME}に言葉で頼めます</b>
+                <small>「夜の回転ずしみたいに」のように入力すると、ポスターの下のやりとりに案が出ます</small>
               </span>
             </p>
             <div class={s.examples}>
@@ -78,8 +79,8 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
             <p class={s.askHead}>
               <Sushi kind="maguro" size={40} class={s.askChar} />
               <span>
-                <b>言葉でリクエストすると、ポスターの案が3つ届きます</b>
-                <small>ポスターの下の欄に入力します。例をクリックすると、そのまま送れます</small>
+                <b>{HELPER_NAME}に言葉で頼むと、ポスターの案が3つ出ます</b>
+                <small>ポスターの下の欄に入力すると、その上のやりとりに案が出ます。例をクリックすると、そのまま送れます</small>
               </span>
             </p>
             <div class={s.examples}>

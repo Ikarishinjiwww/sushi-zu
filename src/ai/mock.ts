@@ -14,6 +14,7 @@ import { Raster, bytesToBase64, encodePng } from './png.ts';
 import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
 import { ART_REPERTOIRE, PAINTER, READER, fullPlan, skinName } from './prompts.ts';
 import { hexToOklch, oklchToHex } from './repair.ts';
+import { smallTalk } from './smalltalk.ts';
 import { ANTHROPIC_MODELS_URL, ANTHROPIC_URL, OPENAI_MODELS_URL, OPENAI_URL } from './services.ts';
 
 type Tokens = Omit<ThemeTokens, 'v' | 'id' | 'name'>;
@@ -352,9 +353,21 @@ function artPlan(s: Situation): DirectorPlan {
 /** 練習用のスタンプの形（mockPicture が読む） */
 const STAMP_SHAPES = ['circle', 'star', 'arrow'] as const;
 
+/** 「何も作らないで」と言われたときの返事（練習用） */
+function noMaking(text: string): { say: string; choices: [] } | null {
+  if (/何も(作ら|つくら|し)ない|作らないで|つくらないで|作らなくて/.test(text)) return { say: 'わかりました。何も作りません。ポスターの見た目のことなら、いつでも言葉でどうぞ。', choices: [] };
+  if (/(不要|不用|别)(生成|做|画)/.test(text)) return { say: '好的，什么都不做。想改海报的外观时，直接说就行。', choices: [] };
+  if (/(don't|do not) (make|create|generate) (anything|any)/i.test(text)) return { say: 'All right, I will not make anything. Tell me any time how the poster should look.', choices: [] };
+  return null;
+}
+
 export function mockPlan(s: Situation): DirectorPlan {
   const text = s.request?.text ?? '';
   const target = s.request?.target ?? 'theme';
+  if (target === 'auto') {
+    const t = smallTalk(text) ?? noMaking(text);
+    if (t) return fullPlan({ kind: 'talk', say: t.say, themes: [], art: [], choices: t.choices.map((c) => ({ ...c, hint: '', why: '' })) });
+  }
   if (target === 'stamp') {
     const label = Array.from(text.trim() || 'スタンプ').slice(0, 8).join('');
     return fullPlan({
