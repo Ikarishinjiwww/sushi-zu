@@ -12,7 +12,7 @@
  *   participants 対 paper ≥ 2.5
  * #rrggbb でない値は触らない（sanitizeTheme が基準の色にする）。
  */
-import { contrast, isHex, luminance } from '../contracts/design.ts';
+import { contrast, isHex, luminance, onColor, sameHex } from '../contracts/design.ts';
 import type { ThemeTokens } from '../contracts/design.ts';
 
 /** 通すときの余裕 */
@@ -193,6 +193,29 @@ export function repairColors<T>(tokens: T, base?: Pick<ThemeTokens, 'palette'>):
   for (const k of ['accent', 'line'] as const) {
     const c = val(k);
     if (c) out[k] = passAgainst(c, paper, 3, REPAIR_TARGET.accent, awayDir(c, paper));
+  }
+
+  // 台紙: 紙と同じ（＝台紙なし）なら、直した紙について行く。台紙ありなら、台紙の上の文字（紙か文字の色）と 4.5 以上に
+  const gIn = val('ground');
+  const g2In = val('ground2');
+  const flat = !gIn || (paperIn !== null && sameHex(gIn, paperIn));
+  if (gIn) {
+    if (flat) out.ground = paper;
+    else {
+      const on = onColor(gIn, paper, ink);
+      if (contrast(gIn, on) < 4.5) out.ground = passAgainst(gIn, on, 4.5, 4.7, awayDir(gIn, on));
+    }
+  }
+  if (g2In) {
+    if (paperIn !== null && sameHex(g2In, paperIn)) out.ground2 = paper;
+    else if (gIn && sameHex(g2In, gIn)) out.ground2 = out.ground;
+    else {
+      // グラデーションの行き先: 台紙なしなら本文がじかにのる（文字と 7）、台紙ありなら台紙の上の文字と 4.5
+      const g = (out.ground as string | undefined) ?? paper;
+      const on = flat ? ink : onColor(g, paper, ink);
+      const rule = flat ? 7 : 4.5;
+      if (contrast(g2In, on) < rule) out.ground2 = passAgainst(g2In, on, rule, rule + 0.2, awayDir(g2In, on));
+    }
   }
 
   const res: Record<string, unknown> = { ...t, palette: out };

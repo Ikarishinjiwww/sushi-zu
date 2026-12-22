@@ -4,7 +4,7 @@
  * 選んだ色がそのままでは読めなかったら、直したことを知らせる（corrected）。
  * 紙の色を変えて文字が読めなくなるときは、文字の色のほうを読める色に替える（紙の色はそのまま）。
  */
-import { contrast, sanitizeTheme } from '../../contracts/design.ts';
+import { contrast, sameHex, sanitizeTheme } from '../../contracts/design.ts';
 import type { ThemeTokens } from '../../contracts/design.ts';
 import type { DeepPartial } from '../../contracts/store.ts';
 import { SWATCHES } from '../../presets/themes.ts';
@@ -82,6 +82,13 @@ export function applyChoice(shown: ThemeTokens, patch: ThemePatch): DraftResult 
       }
     }
   }
+  // 台紙なし（ground = paper）のまま紙の色を変えたら、台紙も紙について行く（もとの紙の色が「台紙」として残らないように）。
+  // グラデーションの行き先が紙と同じ（＝使っていない）なら、それも同じ
+  if (typeof paper === 'string' && p.palette?.ground === undefined && sameHex(shown.palette.ground, shown.palette.paper)) {
+    const follow: Record<string, string> = { ground: paper };
+    if (p.palette?.ground2 === undefined && sameHex(shown.palette.ground2, shown.palette.paper)) follow.ground2 = paper;
+    p = deepMerge(p, { palette: follow }) as ThemePatch;
+  }
   const merged = deepMerge(shown, p);
   const theme = sanitizeTheme(merged, shown);
   let corrected = false;
@@ -94,7 +101,7 @@ export function applyChoice(shown: ThemeTokens, patch: ThemePatch): DraftResult 
 
 /** 当てるときの名前: もとの名前に「＋」（12 字まで） */
 export function plusName(name: string): string {
-  const n = Array.from((name || 'ふんいき').trim());
+  const n = Array.from((name || 'スタイル').trim());
   if (n[n.length - 1] === '＋') return n.slice(0, 12).join('');
   return `${n.slice(0, 11).join('')}＋`;
 }

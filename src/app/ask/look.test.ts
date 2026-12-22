@@ -53,7 +53,7 @@ describe('look: ふんいきをためす', () => {
   it('測る係が無ければ、すぐ今の大きさでためす', async () => {
     const f = fakeCtx({ probe: false });
     await tryLook(f.ctx, { key: 'k', name: 'のれん', look: { theme: THEMES[1]! } });
-    expect(f.trying.value?.label).toBe('ふんいき「のれん」');
+    expect(f.trying.value?.label).toBe('スタイル「のれん」');
     expect(f.trying.value?.patch.type?.scale).toBe(1);
   });
   it('おさまる大きさに下げてためし、当てると applyLook（大きさつき）とお知らせ', async () => {
@@ -62,23 +62,23 @@ describe('look: ふんいきをためす', () => {
     expect(fittingKey(f.ctx).value).toBe('k');
     await p;
     expect(fittingKey(f.ctx).value).toBeNull();
-    expect(f.trying.value?.label).toBe('「のれん」文字を2段小さく');
+    expect(f.trying.value?.label).toBe('「のれん」・文字10.6→9.5mm');
     expect(f.trying.value?.patch.type?.scale).toBe(0.9);
     f.trying.value!.apply();
-    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[1], typeScale: 0.9 }, 'のれん');
-    expect(f.toast.mock.calls[0]![0].text).toBe('おさまるように、文字を2段小さくした');
+    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[1], typeScale: 0.9 }, 'のれん', 'style');
+    expect(f.toast.mock.calls[0]![0].text).toBe('用紙に収まるように、文字サイズを小さくしました（10.6→9.5mm）');
   });
   it('大きさが変わらなければ、typeScale を付けない', async () => {
     const f = fakeCtx();
     await tryLook(f.ctx, { key: 'k', name: 'のれん', look: { theme: THEMES[1]! } });
     f.trying.value!.apply();
-    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[1] }, 'のれん');
+    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[1] }, 'のれん', 'style');
     expect(f.toast).not.toHaveBeenCalled();
   });
   it('下限でもおさまらなければ、そう言う', async () => {
     const f = fakeCtx({ fit: () => ({ typeScale: 0.85, fits: false, overflowY: 120 }) });
     await tryLook(f.ctx, { key: 'k', name: 'のれん', look: { theme: THEMES[1]! } });
-    expect(f.trying.value?.label).toContain('はみ出す');
+    expect(f.trying.value?.label).toContain('入りきりません');
     f.trying.value!.apply();
     expect(f.toast.mock.calls.some((c) => /はみ出して/.test(c[0].text))).toBe(true);
   });
@@ -87,7 +87,7 @@ describe('look: ふんいきをためす', () => {
     const a = tryLook(f.ctx, { key: 'a', name: 'のれん', look: { theme: THEMES[1]! } });
     const b = tryLook(f.ctx, { key: 'b', name: 'わさび', look: { theme: THEMES[5]! } });
     await Promise.all([a, b]);
-    expect(f.trying.value?.label).toBe('ふんいき「わさび」');
+    expect(f.trying.value?.label).toBe('スタイル「わさび」');
   });
   it('待っているあいだにパネルが替わったら、ためしを始めない', async () => {
     const f = fakeCtx({ delay: 30 });
@@ -100,17 +100,17 @@ describe('look: ふんいきをためす', () => {
   it('待っているあいだに ほかのものをためしはじめたら、じゃましない', async () => {
     const f = fakeCtx({ delay: 30 });
     const a = tryLook(f.ctx, { key: 'a', name: 'のれん', look: { theme: THEMES[1]! } });
-    f.ctx.tryOut({ label: '題目', patch: { titleVariant: 'katari' }, apply: () => undefined });
+    f.ctx.tryOut({ label: 'タイトル', patch: { titleVariant: 'katari' }, apply: () => undefined });
     await a;
-    expect(f.trying.value?.label).toBe('題目');
+    expect(f.trying.value?.label).toBe('タイトル');
   });
   it('時間がかかるときは、先に見せてから差しかえる', async () => {
     const f = fakeCtx({ delay: 1200, fit: () => ({ typeScale: 0.95, fits: true, overflowY: -1 }) });
     const a = tryLook(f.ctx, { key: 'a', name: 'のれん', look: { theme: THEMES[1]! } });
     await sleep(1000);
-    expect(f.trying.value?.label).toContain('はかっている');
+    expect(f.trying.value?.label).toContain('サイズを確認中');
     await a;
-    expect(f.trying.value?.label).toBe('「のれん」文字を1段小さく');
+    expect(f.trying.value?.label).toBe('「のれん」・文字10.6→10.1mm');
   });
   it('打ち切られた答えは使わない', async () => {
     const f = fakeCtx({ fit: (d) => ({ typeScale: d.type.scale, fits: false, overflowY: Number.NaN, cancelled: true }) });
@@ -132,5 +132,106 @@ describe('look: ならべ方をためす', () => {
     f.trying.value!.apply();
     expect(f.applyPreset).toHaveBeenCalledTimes(1);
     expect(f.applyPreset.mock.calls[0]![0].type).toEqual({ scale: 0.85 });
+  });
+});
+
+/** 測る係のにせもの: 始まりの大きさ（d.type.scale）から下に探し、limit より大きい倍率は収まらない */
+const fitBelow = (limit: number) => (d: DesignState) => {
+  const s = Math.min(d.type.scale, limit);
+  return { typeScale: Math.max(0.85, Math.round(s * 100) / 100), fits: limit >= 0.85, overflowY: limit >= 0.85 ? -1 : 50 };
+};
+const withScale = (f: ReturnType<typeof fakeCtx>, scale: number) => {
+  f.design.value = { ...f.design.value, type: { scale } };
+};
+
+describe('look: スタイルを替えても、文字が小さいままにならない', () => {
+  it('0.9 が反映されているときに、標準で収まるスタイルを選ぶと 1.0 でプレビューし、反映すると typeScale: 1', async () => {
+    const f = fakeCtx({ fit: fitBelow(1.15) });
+    withScale(f, 0.9);
+    await tryLook(f.ctx, { key: 'k', name: 'ミント', look: { theme: THEMES[2]! } });
+    expect(f.fitCalls[0]!.type.scale).toBe(1);
+    expect(f.trying.value?.patch.type?.scale).toBe(1);
+    expect(f.trying.value?.label).toBe('「ミント」・文字9.5→10.6mm');
+    f.trying.value!.apply();
+    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[2], typeScale: 1 }, 'ミント', 'style');
+    expect(f.toast.mock.calls[0]![0].text).toBe('用紙に余裕があるので、文字サイズを大きくしました（9.5→10.6mm）');
+  });
+  it('1.1 が反映されているときは、1.1 から探す（メンバーが大きくした分は引きつぐ）', async () => {
+    const f = fakeCtx({ fit: fitBelow(1.15) });
+    withScale(f, 1.1);
+    await tryLook(f.ctx, { key: 'k', name: 'ミント', look: { theme: THEMES[2]! } });
+    expect(f.fitCalls[0]!.type.scale).toBe(1.1);
+    expect(f.trying.value?.patch.type?.scale).toBe(1.1);
+    expect(f.trying.value?.label).toBe('スタイル「ミント」');
+    f.trying.value!.apply();
+    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[2] }, 'ミント', 'style');
+    expect(f.toast).not.toHaveBeenCalled();
+  });
+  it('収まらないスタイルは、今までどおり下に探す（いま反映されている大きさとくらべて言う）', async () => {
+    const f = fakeCtx({ fit: fitBelow(0.95) });
+    withScale(f, 0.9);
+    await tryLook(f.ctx, { key: 'k', name: 'よる', look: { theme: THEMES[3]! } });
+    expect(f.fitCalls[0]!.type.scale).toBe(1);
+    expect(f.trying.value?.patch.type?.scale).toBe(0.95);
+    expect(f.trying.value?.label).toBe('「よる」・文字9.5→10.1mm');
+    f.trying.value!.apply();
+    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[3], typeScale: 0.95 }, 'よる', 'style');
+  });
+  it('標準でも収まらないなら、いまの大きさより小さくして、そう言う', async () => {
+    const f = fakeCtx({ fit: fitBelow(0.9) });
+    await tryLook(f.ctx, { key: 'k', name: 'よる', look: { theme: THEMES[3]! } });
+    expect(f.trying.value?.patch.type?.scale).toBe(0.9);
+    f.trying.value!.apply();
+    expect(f.toast.mock.calls[0]![0].text).toBe('用紙に収まるように、文字サイズを小さくしました（10.6→9.5mm）');
+  });
+  it('リクエストの案が大きさも決めているときは、その大きさから探す（今のまま）', async () => {
+    const f = fakeCtx({ fit: fitBelow(1.15) });
+    withScale(f, 1.1);
+    await tryLook(f.ctx, { key: 'k', name: '案', look: { theme: THEMES[2]!, typeScale: 0.95 } });
+    expect(f.fitCalls[0]!.type.scale).toBe(0.95);
+    expect(f.trying.value?.patch.type?.scale).toBe(0.95);
+  });
+  it('レイアウトの tryPreset は、今のまま（レイアウトの大きさから探す）', async () => {
+    const f = fakeCtx({ fit: fitBelow(1.15) });
+    withScale(f, 0.9);
+    await tryPreset(f.ctx, LAYOUT_PRESETS[0]!);
+    expect(f.fitCalls[0]!.type.scale).toBe(1);
+    withScale(f, 1.1);
+    await tryPreset(f.ctx, LAYOUT_PRESETS[1]!);
+    expect(f.fitCalls[1]!.type.scale).toBe(0.85);
+  });
+  it('測る係が無いときも、テーマだけの案は標準より小さいままにしない', async () => {
+    const f = fakeCtx({ probe: false });
+    withScale(f, 0.9);
+    await tryLook(f.ctx, { key: 'k', name: 'ミント', look: { theme: THEMES[2]! } });
+    expect(f.trying.value?.patch.type?.scale).toBe(0.9);
+  });
+});
+
+describe('look: 色だけ・フォントだけ（what）', () => {
+  it('色だけは測らず、大きさはそのまま。帯は「色「いちご」」、反映は applyLook(…, \'color\')', async () => {
+    const f = fakeCtx({ fit: fitBelow(1.15) });
+    withScale(f, 0.9);
+    await tryLook(f.ctx, { key: 'c', name: 'いちご', look: { theme: THEMES[2]! }, what: 'color' });
+    expect(f.fitCalls.length).toBe(0);
+    expect(f.trying.value?.patch.type?.scale).toBe(0.9);
+    expect(f.trying.value?.label).toBe('色「いちご」');
+    f.trying.value!.apply();
+    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[2] }, 'いちご', 'color');
+    expect(f.toast).not.toHaveBeenCalled();
+  });
+  it('フォントは、スタイルと同じ道で max(いまの倍率, 1) から合わせ直す', async () => {
+    const f = fakeCtx({ fit: fitBelow(0.95) });
+    withScale(f, 0.9);
+    await tryLook(f.ctx, { key: 'f', name: '明朝', look: { theme: THEMES[2]! }, what: 'font' });
+    expect(f.fitCalls[0]!.type.scale).toBe(1);
+    expect(f.trying.value?.label).toBe('「明朝」・文字9.5→10.1mm');
+    f.trying.value!.apply();
+    expect(f.applyLook).toHaveBeenCalledWith({ theme: THEMES[2], typeScale: 0.95 }, '明朝', 'font');
+  });
+  it('フォントで大きさが同じなら「フォント「明朝」」', async () => {
+    const f = fakeCtx({ fit: fitBelow(1.15) });
+    await tryLook(f.ctx, { key: 'f', name: '明朝', look: { theme: THEMES[2]! }, what: 'font' });
+    expect(f.trying.value?.label).toBe('フォント「明朝」');
   });
 });

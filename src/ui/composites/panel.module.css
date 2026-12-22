@@ -1,4 +1,4 @@
-/* ── 右のパネル: 白木の品書き ── */
+/* ── 右のパネル: うすいミントの面。見出し → いまやること → 中身 → 下に固定 ── */
 .panel {
   box-sizing: border-box;
   container-type: size;
@@ -8,46 +8,71 @@
   flex-direction: column;
   min-height: 0;
   height: 100%;
-  background: var(--ui-shari);
-  /* 左のふちは白木の板 */
-  border-left: 1px solid rgba(169, 131, 82, 0.45);
-  box-shadow: inset 5px 0 0 var(--ui-hinoki-100), -12px 0 24px -20px rgba(60, 40, 20, 0.35);
+  background: var(--ui-panel);
+  border-left: 1px solid var(--ui-hair);
 }
 .head {
   box-sizing: border-box;
   flex: none;
-  padding: 16px 20px 12px 22px;
+  padding: 18px 20px 14px;
+}
+.headRow {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
 }
 .kicker {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-  font-size: var(--ui-fs-12);
+  font-size: 11.5px;
   font-weight: 700;
-  color: var(--ui-ink-2);
+  letter-spacing: 0.08em;
+  color: var(--ui-primary-ink);
 }
 .kickerNum {
+  margin-left: 5px;
+  font-family: var(--ui-font-num);
+  font-size: 12px;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
 .title {
   margin: 0;
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-weight: 700;
-  font-size: var(--ui-fs-22);
-  line-height: 1.3;
-  letter-spacing: 0.02em;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: var(--ui-fs-21);
+  line-height: 1.35;
+  letter-spacing: var(--ui-tracking-display);
   color: var(--ui-ink);
 }
 .goal {
-  margin: 4px 0 0;
+  margin: 6px 0 0;
   font-size: var(--ui-fs-13);
+  font-weight: 700;
   line-height: 1.55;
   color: var(--ui-ink-2);
 }
+.who {
+  display: flex;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 3px 0 0;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ui-ink-3);
+}
+.who svg {
+  margin-top: 3px;
+  color: var(--ui-ink-3);
+}
 .peek {
   margin-top: 10px;
+}
+/* いまやること: 見出しのすぐ下で、スクロールしない（いつも見える）。のぞくすしの分、上を空ける */
+.guide {
+  flex: none;
+  position: relative;
+  z-index: 2;
+  padding: 0 20px 2px;
 }
 .scroll {
   position: relative;
@@ -57,22 +82,61 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: var(--ui-hinoki-400) transparent;
-  padding: 4px 20px 20px 22px;
+  scrollbar-color: var(--ui-hair) transparent;
+  padding: 4px 20px 20px;
+}
+/* スクロールしているあいだだけの境目（線とフェード）。スクロールの量で出す（scroll-driven animation）。
+   それが使えないブラウザでは出さない（いつも出ていると、スクロールしていないのに線が見える） */
+.fadeTop {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 0;
+  margin: 0 -20px;
+  pointer-events: none;
+}
+.fadeTop::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 18px;
+  background: linear-gradient(var(--ui-surface) 20%, rgba(255, 255, 255, 0));
   border-top: 1px solid var(--ui-line);
+  opacity: 0;
+}
+@supports (animation-timeline: scroll()) {
+  .fadeTop::before {
+    animation: fadeTopIn linear both;
+    animation-timeline: scroll(nearest block);
+    animation-range: 0 16px;
+  }
+}
+@keyframes fadeTopIn {
+  to {
+    opacity: 1;
+  }
 }
 .foot {
   box-sizing: border-box;
   flex: none;
-  padding: 12px 20px 14px 22px;
-  background: var(--ui-shari);
-  border-top: 1px solid var(--ui-line);
-  box-shadow: 0 -10px 18px -14px rgba(60, 40, 20, 0.25);
+  padding: 12px 16px 14px;
+  background: var(--ui-surface);
+  border-top: 1px solid var(--ui-hair);
+}
+.foot + .askFoot {
+  padding-top: 0;
+  border-top: 0;
+}
+.askFoot {
+  padding: 10px 12px 12px 14px;
 }
 .footNote {
   margin: 0 0 8px;
   font-size: var(--ui-fs-12);
-  color: var(--ui-ink-2);
+  font-weight: 700;
+  color: var(--ui-ink-3);
   text-align: center;
 }
 
@@ -88,20 +152,24 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 0 10px;
+  margin: 0 4px 10px;
 }
 .sectionTitle {
   margin: 0;
-  font-size: var(--ui-fs-15);
-  font-weight: 700;
+  font-family: var(--ui-font-pop);
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+  font-weight: var(--ui-weight-head);
+  letter-spacing: var(--ui-tracking-display);
   color: var(--ui-ink);
 }
 .sectionNote {
   font-size: var(--ui-fs-12);
+  font-weight: 700;
   color: var(--ui-ink-3);
 }
 
-/* ── 部屋の枠 ── */
+/* ── ルームの枠: 上のバー / 舞台 / 右のパネル ── */
 .room {
   box-sizing: border-box;
   display: grid;
@@ -111,7 +179,7 @@
   height: 100%;
   min-height: 0;
   overflow: hidden;
-  background: var(--ui-stage);
+  background: var(--ui-wall);
   container-type: inline-size;
   container-name: room;
 }
@@ -134,34 +202,42 @@
   z-index: 2;
   min-height: 0;
 }
-@container room (max-width: 1180px) {
+@container room (max-width: 1200px) {
   .room {
-    --ui-panel-w: 316px;
+    --ui-panel-w: 336px;
+  }
+}
+/* 低い画面: 上のバーを少し低く */
+@media (max-height: 600px) {
+  .room {
+    --ui-bar-h: 56px;
   }
 }
 
-/* 高さ 640px 以下の画面（1280×600 など。パネルは 584px 以下）: 見出し（ミッション・題・説明）を 96px 以内に。
- * 説明の 1 行は消さない（初めての人が読む）。中身（主役のカード・レーン・表）を広く */
+/* 高さ 584px 以下のパネル（1280×600 など）: 見出しを 1 行に（番号と題を横に）。一言は残す */
 @container panel (max-height: 584px) {
   .head {
-    padding: 10px 18px 8px 22px;
+    padding: 10px 18px 8px;
+  }
+  .headRow {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
   }
   .kicker {
-    margin-bottom: 1px;
     font-size: var(--ui-fs-11);
-  }
-  .kicker > :first-child {
-    width: 18px;
-    height: 18px;
+    flex: none;
   }
   .title {
-    font-size: 19px;
-    line-height: 1.3;
+    font-size: 18px;
   }
   .goal {
     margin-top: 2px;
     font-size: var(--ui-fs-12);
     line-height: 1.5;
+  }
+  .who {
+    display: none;
   }
   .peek {
     margin-top: 8px;
@@ -176,29 +252,26 @@
     padding-top: 10px;
     padding-bottom: 10px;
   }
+  .askFoot {
+    padding-top: 6px;
+    padding-bottom: 6px;
+  }
 }
 
-/* 低い画面（1093×520 など）: 見出しをつめて、中身を広く */
+/* 低い画面（1093×520 など）: 一言もたたむ（いまやることが代わりに言う） */
 @container panel (max-height: 480px) {
   .head {
-    padding-top: 10px;
-    padding-bottom: 8px;
-  }
-  .kicker {
-    display: none;
-  }
-  .title {
-    font-size: var(--ui-fs-18);
+    padding-top: 8px;
+    padding-bottom: 6px;
   }
   .goal {
-    margin-top: 2px;
-    font-size: var(--ui-fs-12);
+    display: none;
   }
   .footNote {
     display: none;
   }
   .foot {
-    padding-top: 10px;
-    padding-bottom: 10px;
+    padding-top: 8px;
+    padding-bottom: 8px;
   }
 }

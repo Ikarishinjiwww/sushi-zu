@@ -62,7 +62,7 @@ export function PreviewPane({ image, lineArt, bg, paper, ink, busy, empty, large
 
   return (
     <div class={`${s.preview} ${large ? s.previewLarge : ''} ${cls ?? ''}`} style={{ background: bgColor(bg, paper) }} data-bg={bg} data-testid="cutout-preview">
-      {image ? <canvas ref={cv} class={s.previewCanvas} role="img" aria-label="できあがり" /> : <Spinner size={26} label="できあがりを作っている" />}
+      {image ? <canvas ref={cv} class={s.previewCanvas} role="img" aria-label="完成イメージ" /> : <Spinner size={26} label="完成イメージを作成中" />}
       {busy && image && (
         <span class={s.previewBusy} aria-hidden="true">
           <Spinner size={16} />
@@ -71,7 +71,7 @@ export function PreviewPane({ image, lineArt, bg, paper, ink, busy, empty, large
       {empty && !busy && (
         <p class={s.previewEmpty} role="status" data-testid="cutout-empty">
           <Icon name="alert" size={16} />
-          このままだと、何も残らない。「線の濃さ」を上げるか、ちがう種類にしてみて
+          このままでは何も残りません。「線の濃さ」を上げるか、別の種類を選んでください
         </p>
       )}
     </div>

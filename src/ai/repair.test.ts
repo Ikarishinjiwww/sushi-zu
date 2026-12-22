@@ -24,11 +24,13 @@ function plausible(r: () => number, L: number): string {
   return oklchToHex({ L, C: r() * 0.2, h: r() * 360 });
 }
 
-function themeWith(palette: ThemeTokens['palette'], participants: ThemeTokens['participants']): ThemeTokens {
-  return { ...THEMES[1], palette, participants };
+function themeWith(palette: Omit<ThemeTokens['palette'], 'ground' | 'ground2'>, participants: ThemeTokens['participants']): ThemeTokens {
+  // 台紙なし（ground = paper）
+  return { ...THEMES[1], palette: { ...palette, ground: palette.paper, ground2: palette.paper }, participants };
 }
 
 const KEYS = ['paper', 'ink', 'accent', 'mark', 'soft', 'line'] as const;
+// （ground・ground2 は紙について行くか、台紙として読めるように直す。下の「台紙」の確かめを見る）
 
 function checkOne(input: ThemeTokens, base: ThemeTokens) {
   const out = repairColors(input, base);
@@ -142,3 +144,22 @@ describe('repairColors', () => {
     expect(repairColors({ palette: 3 }, SHIROKURO)).toEqual({ palette: 3 });
   });
 });
+
+describe('repairColors: 台紙', () => {
+  it('台紙なし（ground = paper）は、直した紙について行く（sanitizeTheme で台紙が生まれない）', () => {
+    const t = themeWith({ paper: '#777777', ink: '#888888', accent: '#777777', mark: '#777777', soft: '#777777', line: '#777777' }, { A: '#777777', B: '#777777', C: '#777777' });
+    const out = repairColors(t, SHIROKURO);
+    expect(out.palette.ground).toBe(out.palette.paper);
+    expect(out.palette.ground2).toBe(out.palette.paper);
+    expect(sanitizeTheme(out, SHIROKURO).palette).toEqual(out.palette);
+  });
+  it('台紙ありで、台紙の上の文字が読めない色は、読める台紙に直す（台紙は残る）', () => {
+    const base = themeWith({ paper: '#ffffff', ink: '#111111', accent: '#c2185b', mark: '#fde2ec', soft: '#f5f5f5', line: '#111111' }, { A: '#c2185b', B: '#1f46e0', C: '#2b8a3e' });
+    const t = { ...base, palette: { ...base.palette, ground: '#8a8a8a', ground2: '#8a8a8a' } };
+    const out = repairColors(t, SHIROKURO);
+    expect(out.palette.ground).not.toBe(out.palette.paper);
+    const clean = sanitizeTheme(out, SHIROKURO);
+    expect(clean.palette.ground).toBe(out.palette.ground);
+  });
+});
+

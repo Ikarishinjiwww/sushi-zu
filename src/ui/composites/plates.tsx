@@ -1,5 +1,7 @@
 /**
- * ミッションのお皿。回転ずしのお皿の色で、6 つのミッションを見分ける。
+ * ステップの印（古い名前は「お皿」）。B では、上のバーと同じ「ビーズ」で描く:
+ *   done = ミントのチェック / current = ミントの輪にミントの粒 / upcoming = へこんだ薄い丸 / plain = きりの丸
+ * MISSION_PLATE の色は、古い画面のために残している（新しい画面では使わない）。
  */
 import type { MissionId } from '../../contracts/room.ts';
 
@@ -14,25 +16,30 @@ export const MISSION_PLATE: Record<MissionId, { rim: string; dish: string; mark:
 
 export type PlateState = 'done' | 'current' | 'upcoming' | 'plain';
 
-/** 少し上から見たお皿。done = 食べおわり（印）、current = 乗っている */
-export function Plate({ mission, state, size = 30, light }: { mission: MissionId; state: PlateState; size?: number; /** 明るい地の上 */ light?: boolean }) {
-  const c = MISSION_PLATE[mission];
-  const up = state === 'upcoming';
-  const faint = light ? '#b3bbcd' : 'rgba(185,195,217,.55)';
-  const faint2 = light ? '#d3d8e3' : 'rgba(185,195,217,.35)';
-  const h = size * 0.62;
+/** ステップのビーズ 1 つ（size は幅。高さも同じ） */
+export function Plate({ mission: _mission, state, size = 30 }: { mission: MissionId; state: PlateState; size?: number; /** 明るい地の上（いまは、どの地でも同じ） */ light?: boolean }) {
+  const d = Math.round(size * 0.74);
   return (
-    <svg width={size} height={h} viewBox="0 0 40 25" aria-hidden="true" style={{ display: 'block', flex: 'none', overflow: 'visible' }}>
-      {state === 'current' && <ellipse cx="20" cy="17" rx="19" ry="6.5" fill="rgba(0,0,0,.28)" />}
-      <ellipse cx="20" cy="13" rx="18.5" ry="10" fill={up ? 'transparent' : c.dish} stroke={up ? faint : c.rim} stroke-width={up ? 1.6 : 3.2} />
-      <ellipse cx="20" cy="12.4" rx="11.5" ry="5.6" fill="none" stroke={up ? faint2 : c.rim} stroke-width="1.4" opacity={up ? 1 : 0.55} />
-      {state === 'done' && <path d="M14.5 12.6l3.6 3.2 7.6-6.6" fill="none" stroke={c.mark} stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" />}
+    <svg width={d} height={d} viewBox="0 0 24 24" aria-hidden="true" style={{ display: 'block', flex: 'none', overflow: 'visible' }}>
+      {state === 'done' && (
+        <>
+          <circle cx="12" cy="12" r="11" fill="#19b394" />
+          <path d="M3 15a11 11 0 0 0 18 0" fill="none" stroke="#11977c" stroke-width="2" opacity=".6" />
+          <path d="M6.6 12.4l3.6 3.4 7.2-7.4" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+        </>
+      )}
       {state === 'current' && (
-        <g>
-          {/* お皿の上の小さなにぎり */}
-          <path d="M11.5 10.6c0-3.4 3.8-4.8 8.5-4.8s8.5 1.4 8.5 4.8c0 2.6-3.6 3.8-8.5 3.8s-8.5-1.2-8.5-3.8z" fill="#fffdf7" stroke="#2a2420" stroke-width="1.3" />
-          <path d="M9.6 7.4c0-2.8 4.6-5 10.4-5s10.6 2 10.4 4.6c-.1 1.1-1.3 1.3-2.4.9-2.4-.9-5-1.3-8-1.3s-5.8.5-8 1.4c-1.2.4-2.4.2-2.4-.6z" fill={c.rim === '#d8b25a' ? '#c8344a' : c.rim} stroke="#2a2420" stroke-width="1.3" stroke-linejoin="round" />
-        </g>
+        <>
+          <circle cx="12" cy="12" r="10.5" fill="#e2f5ee" stroke="#19b394" stroke-width="2.4" />
+          <circle cx="12" cy="12" r="4.6" fill="#19b394" />
+        </>
+      )}
+      {state === 'upcoming' && <circle cx="12" cy="12" r="10" fill="#edf2f6" stroke="rgba(42,47,69,.16)" stroke-width="2" />}
+      {state === 'plain' && (
+        <>
+          <circle cx="12" cy="12" r="11" fill="#edf2f6" />
+          <path d="M3 15a11 11 0 0 0 18 0" fill="none" stroke="#dce4eb" stroke-width="2" />
+        </>
       )}
     </svg>
   );

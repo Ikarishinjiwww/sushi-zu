@@ -9,7 +9,7 @@
  */
 import { BLOCK_IDS } from '../contracts/content.ts';
 import type { BlockId } from '../contracts/content.ts';
-import { BLOCK_MIN_W, GAP, POSTER_PAD, POSTER_SIZE, isLeaf, normalizeLayout } from '../contracts/design.ts';
+import { BLOCK_MIN_W, GAP, blockMinWidth, POSTER_PAD, POSTER_SIZE, isLeaf, normalizeLayout } from '../contracts/design.ts';
 import type { LayoutLeaf, LayoutNode, LayoutSplit, Orientation } from '../contracts/design.ts';
 
 export type Edge = 'left' | 'right' | 'top' | 'bottom';
@@ -24,6 +24,23 @@ export interface TreeEnv {
   density: number;
   /** 描かれているブロック。省くと木の中のすべて */
   present?: ReadonlySet<BlockId> | null;
+  /**
+   * その向きで描く内容包（packFor を当てたもの）。図の幅の下限は内容包ごと・向きごとにちがう（blockMinWidth）。
+   * 省くと、決め打ちの BLOCK_MIN_W のまま。
+   */
+  pack?: MinPack | null;
+}
+
+/** blockMinWidth が読む所だけ（内容包の形に頼りすぎない） */
+type MinPack = Parameters<typeof blockMinWidth>[1];
+
+/** ブロックのいちばん狭くできる幅（内容包があれば、それに合わせる） */
+function minOf(id: BlockId, pack?: MinPack | null): number {
+  try {
+    return pack ? blockMinWidth(id, pack) : (BLOCK_MIN_W[id] ?? 0);
+  } catch {
+    return BLOCK_MIN_W[id] ?? 0;
+  }
 }
 
 export interface Drop {
@@ -107,12 +124,12 @@ export function innerWidth(orientation: Orientation): number {
 }
 
 /** 描かれる形のある節の、いちばん狭くできる幅 */
-function vMin(v: VNode, isRoot: boolean, parentIsRoot: boolean, density: number): number {
-  if (v.kind === 'leaf') return BLOCK_MIN_W[v.block] ?? 0;
+function vMin(v: VNode, isRoot: boolean, parentIsRoot: boolean, density: number, pack?: MinPack | null): number {
+  if (v.kind === 'leaf') return minOf(v.block, pack);
   if (v.children.length === 0) return 0;
-  if (v.dir === 'col') return Math.max(...v.children.map((c) => vMin(c, false, isRoot, density)));
+  if (v.dir === 'col') return Math.max(...v.children.map((c) => vMin(c, false, isRoot, density, pack)));
   const gap = gapOf('row', isRoot, parentIsRoot, density);
-  return v.children.reduce((a, c) => a + vMin(c, false, isRoot, density), 0) + gap * (v.children.length - 1);
+  return v.children.reduce((a, c) => a + vMin(c, false, isRoot, density, pack), 0) + gap * (v.children.length - 1);
 }
 
 /**
@@ -121,7 +138,7 @@ function vMin(v: VNode, isRoot: boolean, parentIsRoot: boolean, density: number)
  */
 export function minWidth(tree: LayoutNode, env?: Partial<TreeEnv>): number {
   const v = viewTree(tree, presentOf(tree, env));
-  return vMin(v, true, false, env?.density ?? 1);
+  return vMin(v, true, false, env?.density ?? 1, env?.pack);
 }
 
 export interface Geometry {
@@ -191,7 +208,7 @@ export function geometry(tree: LayoutNode, env: TreeEnv): Geometry {
 export function fitsMin(tree: LayoutNode, env: TreeEnv, tol = 0.01): boolean {
   const g = geometry(tree, env);
   for (const [id, w] of Object.entries(g.blocks)) {
-    if ((w as number) < (BLOCK_MIN_W[id as BlockId] ?? 0) - tol) return false;
+    if ((w as number) < minOf(id as BlockId, env.pack) - tol) return false;
   }
   return true;
 }
@@ -287,7 +304,7 @@ function fitInPlace(tree: LayoutNode, env: TreeEnv, only?: LayoutSplit | null): 
     const free = w - gap * (n - 1);
     const sum = v.weights.reduce((a, x) => a + x, 0) || 1;
     let shares = v.weights.map((x) => (free * x) / sum);
-    const mins = v.children.map((c) => vMin(c, false, isRoot, d) + SLACK);
+    const mins = v.children.map((c) => vMin(c, false, isRoot, d, env.pack) + SLACK);
     const bad = shares.some((s, i) => s < mins[i] - EPS);
     if (on && bad && v.node) {
       const total = mins.reduce((a, x) => a + x, 0);
@@ -367,7 +384,7 @@ export function moveBlock(
   const fresh = idMaker(t);
   const geo = geometry(t, env);
   const myW = widths?.[block] ?? geo.blocks[block] ?? BLOCK_MIN_W[block] ?? 600;
-  const minB = BLOCK_MIN_W[block] ?? 0;
+  const minB = minOf(block, env.pack);
   const present = presentOf(t, env);
 
   // 1. 抜く（枝はつぶさない。あとで normalize がならす）
@@ -496,12 +513,12 @@ function layoutHasPresent(n: LayoutNode, present: ReadonlySet<BlockId>): boolean
 }
 
 function nodeMin(n: LayoutNode, env: TreeEnv, present: ReadonlySet<BlockId>): number {
-  if (isLeaf(n)) return present.has(n.block) ? (BLOCK_MIN_W[n.block] ?? 0) : 0;
+  if (isLeaf(n)) return present.has(n.block) ? minOf(n.block, env.pack) : 0;
   const v = viewTree({ id: '_w', dir: 'col', children: [n], weights: [1] }, present);
   // 仮の根の子として測る（入れ子の row のすき間は innerX）
   const only = v.children[0];
   if (!only) return 0;
-  return vMin(only, false, false, env.density);
+  return vMin(only, false, false, env.density, env.pack);
 }
 
 /** row の子の幅（px）。描かれない子は、いまの 1 weight あたりの px で換算する */
@@ -637,8 +654,8 @@ export function moveDivider(tree: LayoutNode, splitId: string, gap: number, delt
   const free = w - g * (v.children.length - 1);
   const sum = v.weights.reduce((a, x) => a + x, 0) || 1;
   const shares = v.weights.map((x) => (free * x) / sum);
-  const minA = vMin(v.children[gap], false, isRoot, d) + SLACK;
-  const minB = vMin(v.children[gap + 1], false, isRoot, d) + SLACK;
+  const minA = vMin(v.children[gap], false, isRoot, d, env.pack) + SLACK;
+  const minB = vMin(v.children[gap + 1], false, isRoot, d, env.pack) + SLACK;
   const lo = Math.min(0, minA - shares[gap]);
   const hi = Math.max(0, shares[gap + 1] - minB);
   const want = Number.isFinite(delta) ? delta : 0;

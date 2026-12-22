@@ -47,7 +47,7 @@ function useFresh(ids: string[]): string[] {
   return fresh;
 }
 
-export function LaneStrip({ ctx, onAdd, addLabel = '絵をいれる' }: LaneStripProps) {
+export function LaneStrip({ ctx, onAdd, addLabel = 'イラストを追加' }: LaneStripProps) {
   const { store } = ctx;
   const assets = store.assets.value;
   const design = store.design.value;
@@ -145,17 +145,17 @@ export function AssetMenu({ ctx, assetId, anchor, onClose }: { ctx: AppContext; 
   if (!a) return null;
 
   const rows: Row[] = [
-    { icon: 'image', label: 'ポスターに置く', testid: 'menu-place', disabled: !canEdit, run: () => (placeOnSheet(ctx, a.id), onClose()) },
-    { icon: 'people', label: '場所に使う', testid: 'menu-slots', more: true, disabled: !canEdit, run: () => setView('slots') },
-    { icon: 'fan', label: 'しあげる', testid: 'menu-finish', run: () => (finishAsset(ctx, a.id), onClose()) },
-    { icon: 'ask', label: 'ことばで直す', testid: 'menu-ask', run: () => (askAboutAsset(ctx, a.id, a.label), onClose()) },
-    { icon: 'sheet', label: '名前を変える', testid: 'menu-rename', run: () => setView('rename') },
-    { icon: 'close', label: 'けす', testid: 'menu-remove', danger: true, disabled: !canEdit, run: () => setConfirm(true) },
+    { icon: 'image', label: 'ポスターに配置', testid: 'menu-place', disabled: !canEdit, run: () => (placeOnSheet(ctx, a.id), onClose()) },
+    { icon: 'people', label: 'アイコンに使う', testid: 'menu-slots', more: true, disabled: !canEdit, run: () => setView('slots') },
+    { icon: 'fan', label: '清書する', testid: 'menu-finish', run: () => (finishAsset(ctx, a.id), onClose()) },
+    { icon: 'ask', label: '言葉で修正', testid: 'menu-ask', run: () => (askAboutAsset(ctx, a.id, a.label), onClose()) },
+    { icon: 'sheet', label: '名前を変更', testid: 'menu-rename', run: () => setView('rename') },
+    { icon: 'close', label: '削除', testid: 'menu-remove', danger: true, disabled: !canEdit, run: () => setConfirm(true) },
   ];
 
   return (
     <>
-      <Popover open={!confirm} anchor={anchor} onClose={onClose} label={`「${a.label}」でできること`} prefer={['left', 'bottom', 'top', 'right']} width={252} autoFocus data-testid="asset-menu">
+      <Popover open={!confirm} anchor={anchor} onClose={onClose} label={`「${a.label}」のメニュー`} prefer={['left', 'bottom', 'top', 'right']} width={252} autoFocus data-testid="asset-menu">
         <div class={s.menuHead}>
           <span class={s.menuThumb} style={{ background: store.design.value.theme.palette.paper }}>
             <img src={a.thumb} alt="" />
@@ -198,7 +198,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
     <div class={s.sub}>
       <button type="button" class={s.back} onClick={onBack} data-autofocus="">
         <Icon name="chevronLeft" size={16} />
-        どの場所に使う？
+        どこのアイコンに使いますか？
       </button>
       <ul class={s.menuList} role="menu">
         {SLOT_IDS.map((id: SlotId) => {
@@ -221,7 +221,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
                 </span>
                 <span class={s.slotText}>
                   {labels[id].label}
-                  <small>{here ? 'いまこの絵。もう一度でもどす' : taken ? `${labels[id].sub}（ほかの絵と入れかわる）` : labels[id].sub}</small>
+                  <small>{here ? 'このイラストを使用中です。もう一度押すと外します' : taken ? `${labels[id].sub}（今のイラストと入れ替わります）` : labels[id].sub}</small>
                 </span>
               </button>
             </li>
@@ -245,12 +245,12 @@ function Rename({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: AssetM
     <div class={s.sub}>
       <button type="button" class={s.back} onClick={onBack}>
         <Icon name="chevronLeft" size={16} />
-        名前を変える
+        名前を変更
       </button>
-      <TextField label="絵の名前" hideLabel value={v} onInput={setV} max={12} onEnter={save} enterKeyHint="done" autoFocus data-testid="rename-input" />
+      <TextField label="イラストの名前" hideLabel value={v} onInput={setV} max={12} onEnter={save} enterKeyHint="done" autoFocus data-testid="rename-input" />
       <div class={s.subActions}>
         <Button size="sm" variant="primary" disabled={!ok} onClick={save} data-testid="rename-save">
-          これにする
+          変更する
         </Button>
       </div>
     </div>
@@ -264,12 +264,12 @@ export function RemoveConfirm({ ctx, asset, onClose }: { ctx: AppContext; asset:
     <Dialog
       open
       onClose={onClose}
-      title={`「${asset.label}」をけす？`}
-      text={text ?? 'レーンから消える。みんなの画面からも消える'}
+      title={`「${asset.label}」を削除しますか？`}
+      text={text ?? 'イラスト一覧から削除されます。全員の画面からも消えます'}
       actions={
         <>
           <Button variant="quiet" onClick={onClose}>
-            やめる
+            キャンセル
           </Button>
           <Button
             variant="danger"
@@ -280,7 +280,7 @@ export function RemoveConfirm({ ctx, asset, onClose }: { ctx: AppContext; asset:
             }}
             data-testid="remove-confirm"
           >
-            けす
+            削除
           </Button>
         </>
       }

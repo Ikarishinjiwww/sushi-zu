@@ -15,8 +15,10 @@ import { FitLine, Marker, R } from './Rich.tsx';
 import { parseRich, whoText } from './rich.ts';
 import type { P } from './rough.ts';
 import { polylinePath, roughPolyline } from './rough.ts';
-import { Heading, Label, panelFrame } from './TextBlock.tsx';
-import { panelInset } from './theme.ts';
+import { blockBox, Heading, Label, panelFrame } from './TextBlock.tsx';
+import { cardBleed, panelInset } from './theme.ts';
+import { hasGround } from '../contracts/design.ts';
+import type { Sides } from './layout.ts';
 
 const arr = <T,>(v: T[] | undefined | null): T[] => (Array.isArray(v) ? v : []);
 const num = (v: unknown, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -40,9 +42,14 @@ export function cardPad(bw: number): { y: number; x: number } {
 }
 
 /** 図の倍率（ブロックの中の幅から、計算で決める。測らない） */
-export function figureScaleFor(fig: FigureBlock, blockW: number, theme: ThemeTokens, maxScale: number): { scale: number; contentW: number } {
+export function figureScaleFor(fig: FigureBlock, blockW: number, theme: ThemeTokens, maxScale: number, sides?: Sides): { scale: number; contentW: number } {
   const inset = panelInset(theme, false);
-  const contentW = Math.max(0, blockW + 2 * inset.bleedX - 2 * (inset.x + inset.border));
+  // 台紙ありでは、張り出しが辺ごとにちがう（となりのカードの側は少ない）
+  const bleed = hasGround(theme) ? (() => {
+    const b = cardBleed(theme, sides);
+    return b.l + b.r;
+  })() : 2 * inset.bleedX;
+  const contentW = Math.max(0, blockW + bleed - 2 * (inset.x + inset.border));
   return { scale: figureScale(contentW, num(fig.size?.w, 0), maxScale), contentW };
 }
 
@@ -264,11 +271,11 @@ export function Figure({ block, grow }: { block: FigureBlock; grow?: number }) {
   const ctx = useContext(Ctx)!;
   const fw = num(block.size?.w, 0);
   const fh = num(block.size?.h, 0);
-  const { scale, contentW } = figureScaleFor(block, ctx.widths.kekka ?? 0, ctx.theme, ctx.design.figure.maxScale);
+  const { scale, contentW } = figureScaleFor(block, ctx.widths.kekka ?? 0, ctx.theme, ctx.design.figure.maxScale, ctx.sides?.kekka);
   const off = Math.max(0, (contentW - fw * scale) / 2);
   const st = strokes(ctx.theme);
   const rough = ctx.theme.shape.stroke === 'rough';
-  const inset = panelInset(ctx.theme, false);
+  const box = blockBox(ctx, 'kekka', false, true);
   const pf = panelFrame(ctx, 'panel-kekka', true, false);
   const legend = block.legend;
   return (
@@ -280,8 +287,8 @@ export function Figure({ block, grow }: { block: FigureBlock; grow?: number }) {
       data-frame={pf.frameAttr}
       style={{
         '--pb': pf.border ? `${pf.border}px` : undefined,
-        padding: inset.x || inset.y ? `${inset.y}px ${inset.x}px` : undefined,
-        margin: inset.bleedX || inset.bleedY ? `${-inset.bleedY}px ${-inset.bleedX}px` : undefined,
+        padding: box.padding,
+        margin: box.margin,
         flexGrow: grow != null ? String(grow) : undefined,
       }}
     >

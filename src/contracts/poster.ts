@@ -191,7 +191,7 @@ export interface PosterProbe {
 // ───────────── ポスターの「部分」（さわって変える） ─────────────
 
 /**
- * ポスターの上で指させる部分。組員は、変えたいところをタップする。するとその部分だけの選択肢が横に出る。
+ * ポスターの上で指させる部分。メンバーは、変えたいところをタップする。するとその部分だけの選択肢が横に出る。
  * 描く側は、それぞれの要素の根に data-part="<PosterPart>" を付ける（入れ子になってよい。内側が先に選ばれる）。
  */
 export const POSTER_PARTS = ['title', 'heading', 'label', 'body', 'voice', 'panel', 'card', 'relation', 'place', 'paper'] as const;
@@ -199,16 +199,16 @@ export type PosterPart = (typeof POSTER_PARTS)[number];
 
 /** 画面に出す呼び名 */
 export const PART_NAMES: Record<PosterPart, string> = {
-  title: '題目',
+  title: 'タイトル',
   heading: '見出し',
-  label: '小さいラベル',
+  label: '番号ラベル',
   body: '本文',
   voice: '語り',
-  panel: 'ブロックの囲み',
+  panel: 'ブロックの枠',
   card: '図のカード',
   relation: '図の線と矢印',
-  place: '図の行の札',
-  paper: '紙と色',
+  place: '図の行ラベル',
+  paper: '台紙と配色',
 };
 
 /**
@@ -216,16 +216,16 @@ export const PART_NAMES: Record<PosterPart, string> = {
  * palette は、どの部分からでも変えられる色を挙げる。
  */
 export const PART_TOKENS: Record<PosterPart, { tokens: string[]; palette: string[] }> = {
-  title: { tokens: ['fonts.title', 'titleWeight', 'titleBand', 'titleAlign'], palette: ['ink', 'accent'] },
+  title: { tokens: ['fonts.title', 'titleWeight', 'titleBand', 'titleStyle', 'titleAlign'], palette: ['ink', 'accent', 'mark'] },
   heading: { tokens: ['fonts.heading', 'heading'], palette: ['accent', 'mark'] },
   label: { tokens: ['label'], palette: ['accent'] },
   body: { tokens: ['fonts.body'], palette: ['ink'] },
   voice: { tokens: ['fonts.voice', 'voice'], palette: ['mark'] },
-  panel: { tokens: ['panel', 'shape.radius', 'density'], palette: ['soft', 'line'] },
+  panel: { tokens: ['panel', 'panelShadow', 'shape.radius', 'density'], palette: ['soft', 'line', 'ground'] },
   card: { tokens: ['card.fill', 'card.shadow', 'shape.radius', 'shape.line', 'shape.strong'], palette: ['soft', 'line', 'accent'] },
   relation: { tokens: ['shape.line', 'shape.strong', 'shape.stroke'], palette: ['line', 'accent'] },
   place: { tokens: [], palette: ['soft', 'accent'] },
-  paper: { tokens: ['background.kind', 'background.strength'], palette: ['paper', 'ink', 'accent', 'mark', 'soft', 'line'] },
+  paper: { tokens: ['background.kind', 'background.strength'], palette: ['paper', 'ink', 'accent', 'mark', 'soft', 'line', 'ground', 'ground2'] },
 };
 
 // ───────────── 編集の舞台（src/editor） ─────────────

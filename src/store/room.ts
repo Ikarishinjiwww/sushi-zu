@@ -19,7 +19,7 @@ import { REQUEST_TEXT_MAX } from '../contracts/ai.ts';
 import type { AssetData, AssetKind, AssetMeta, CutoutResult } from '../contracts/assets.ts';
 import { ASSET_LIMITS } from '../contracts/assets.ts';
 import type { TitleVariantId } from '../contracts/content.ts';
-import { SLOT_IDS, STICKER_LIMITS, makeDesign, normalizeDesign, normalizeLayout, sanitizeTheme } from '../contracts/design.ts';
+import { SLOT_IDS, STICKER_LIMITS, makeDesign, normalizeDesign, normalizeLayout, remapPageStickers, sanitizeTheme } from '../contracts/design.ts';
 import type { DesignState, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from '../contracts/design.ts';
 import { HISTORY_KEEP, LOCK_TTL_MS, MISSIONS, P } from '../contracts/room.ts';
 import type {
@@ -44,6 +44,7 @@ import { LocalAdapter } from './adapters/local.ts';
 import { isValidKey } from './adapters/tree.ts';
 import type { SyncAdapterX } from './adapters/types.ts';
 import { pushId } from './pushid.ts';
+import { lookHistoryLabel } from './lookLabel.ts';
 import {
   NAME_MAX,
   TITLE_IDS,
@@ -52,6 +53,7 @@ import {
   cleanText,
   isAiTarget,
   isAvatar,
+  isUid,
   isMissionId,
   isVoteValue,
   jsonEqual,
@@ -108,7 +110,7 @@ const SCOPE_OF: Record<HistoryEntry['kind'], DesignKey[]> = {
 /** 同じ人が同じ種類の操作をこの時間の中で続けたら、履歴を 1 つにまとめる */
 export const HISTORY_MERGE_MS = 10_000;
 /** 〔紙におさめる〕の履歴の説明（ほかの人には「〇〇が 紙におさめた」と出る） */
-export const FIT_LABEL = '紙におさめた';
+export const FIT_LABEL = 'はみ出しを自動調整';
 /** 履歴に、もどす欄（scope）を足したもの。データベースにもこの形で入る（契約の HistoryEntry に欄を 1 つ足しただけ） */
 export type HistoryEntryX = HistoryEntry & { scope?: DesignKey[] };
 
@@ -129,11 +131,11 @@ const EXPORT_READ_MS = 30_000;
 /** 読みこみ: 素材 1 つの書きこみを待つ長さと、ファイルの素材を見る上限 */
 const IMPORT_WRITE_MS = 20_000;
 const IMPORT_MAX_ITEMS = 1000;
-const IMPORT_BAD = 'このファイルは読めなかった。作品のファイルか、もう一度たしかめてね';
-const IMPORT_LOCKED = 'いまは鍵がかかっているので、読みこめない';
-const IMPORT_OFFLINE = 'つながっていないので、読みこめなかった。つながってから、もう一度ためして';
-const IMPORT_WEAK = 'つながりが弱くて、絵を入れきれなかった。もう一度ためして';
-const IMPORT_CLOSED = '部屋が閉じている。もう一度開いてね';
+const IMPORT_BAD = 'このファイルは読み込めませんでした。書き出したファイル（.json）か確認してください';
+const IMPORT_LOCKED = 'ホストがロック中のため、読み込めません';
+const IMPORT_OFFLINE = 'オフラインのため、読み込めませんでした。接続してから、もう一度お試しください';
+const IMPORT_WEAK = '通信が不安定なため、イラストをすべて読み込めませんでした。もう一度お試しください';
+const IMPORT_CLOSED = 'ルームが閉じています。もう一度開いてください';
 
 /** data URL の文字数の上限（中身の大きさ maxBytes から。base64 と前置きのぶん） */
 function dataUrlMaxLen(maxBytes: number): number {
@@ -141,11 +143,11 @@ function dataUrlMaxLen(maxBytes: number): number {
 }
 
 /** もどす確かめができなかったとき（回線が切れた・時間切れ）の知らせ */
-const UNDO_OFFLINE = 'つながっていないので、もどせなかった';
+const UNDO_OFFLINE = 'オフラインのため、元に戻せませんでした';
 
 const FLAG_LABEL = {
-  anata: { true: 'シールの欄を出した', false: 'シールの欄をしまった' },
-  participantNames: { sushi: '呼び名をすしにした', letter: '呼び名を文字にした' },
+  anata: { true: 'シール欄を表示', false: 'シール欄を非表示に' },
+  participantNames: { sushi: '協力者の呼び方をすしの名前に変更', letter: '協力者の呼び方をアルファベットに変更' },
 } as const;
 
 const TITLE_LABEL: Record<TitleVariantId, string> = { toi: '問いかけ', ketsuron: '結論', katari: '語り' };
@@ -290,9 +292,14 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   const isHost = computed(() => !claiming.value && meta.value !== null && meta.value.hostUid !== '' && meta.value.hostUid === uid);
   const me = computed(() => joined.value);
   const byNewest = <T extends { at: number; id: string }>(a: T, b: T): number => b.at - a.at || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
-  const members = computed(() =>
+  const allMembers = computed(() =>
     Object.values(membersMap.value).sort((a, b) => a.joinedAt - b.joinedAt || (a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0)),
   );
+  // つないだスマホ（owner のある人）は、メンバーに数えない（人数・投票・♡・並べる所が、ぜんぶそのまま正しくなる）
+  const members = computed(() => allMembers.value.filter((m) => !m.owner));
+  const companions = computed(() => allMembers.value.filter((m) => !!m.owner));
+  /** このタブが、だれかのつないだスマホか */
+  const isCompanion = (): boolean => !!joined.peek()?.owner;
   const assets = computed(() => Object.values(assetsMap.value).sort(byNewest));
   const requests = computed(() => Object.values(requestsMap.value).sort(byNewest).slice(0, REQUESTS_SHOWN));
   const snapshots = computed(() => Object.values(snapshotsMap.value).sort(byNewest));
@@ -311,6 +318,8 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     const a = artStyleRaw.value;
     if (!a || !a.anchorAssetId || assetsMap.value[a.anchorAssetId]) return a;
     const rest: ArtStyle = { label: a.label, promptEn: a.promptEn, at: a.at };
+    // 決めた絵が消えても、棚で選んだ見本は残す（見本にそろえて描きつづける）
+    if (a.sampleId) rest.sampleId = a.sampleId;
     return rest;
   });
   const helperAlive = computed(() => {
@@ -629,7 +638,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   /** のこした形の書きこみ（上限をこえたら、自動のものから古い順に消す） */
   function snapshotPatch(name: string, auto: boolean, d: DesignState): { id: string; patch: Record<string, unknown> } {
     const id = pushId(now());
-    const snap: Snapshot = { id, name: cleanText(name, 12) || 'のこした形', by: uid, at: now(), design: JSON.stringify(storedDesign(d)) };
+    const snap: Snapshot = { id, name: cleanText(name, 12) || '保存したデザイン', by: uid, at: now(), design: JSON.stringify(storedDesign(d)) };
     if (auto) snap.auto = true;
     const patch: Record<string, unknown> = { [P.snapshot(id)]: snap };
     const all = Object.values(snapshotsMap.peek());
@@ -753,7 +762,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     const patch: Record<string, unknown> = {};
     if (path === 'layout') {
       if (!jsonEqual(stored.layout, cur.layout)) patch[P.layout] = JSON.stringify(cur.layout);
-      if (!jsonEqual(before.layout, cur.layout)) Object.assign(patch, historyPatch('layout', 'ならべかえた', before, cur, ['layout']));
+      if (!jsonEqual(before.layout, cur.layout)) Object.assign(patch, historyPatch('layout', 'ブロックを移動', before, cur, ['layout']));
     } else {
       // つまみを動かして元の値にもどしただけなら、id も元にもどす（'custom' にしない）
       if (!jsonEqual(before.theme, cur.theme) && jsonEqual(before.theme, { ...cur.theme, id: before.theme.id })) {
@@ -761,7 +770,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       }
       const fin = design.peek();
       if (!jsonEqual(stored.theme, fin.theme)) patch[P.theme] = fin.theme;
-      if (!jsonEqual(before.theme, fin.theme)) Object.assign(patch, historyPatch('theme', 'ふんいきを少し変えた', before, fin, ['theme']));
+      if (!jsonEqual(before.theme, fin.theme)) Object.assign(patch, historyPatch('theme', 'スタイルを調整', before, fin, ['theme']));
     }
     if (Object.keys(patch).length > 0) void wUpdate('', patch);
   }
@@ -1281,7 +1290,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   /** 読みこんだデザインを当てる（importDesign と importProject の共通） */
   function applyImported(d: unknown): void {
     const next = dropMissingAssets(normalizeDesign(d, BASE));
-    commitWhole(next, { kind: 'restore', label: 'ファイルから読みこんだ' }, '読みこむ前の形');
+    commitWhole(next, { kind: 'restore', label: 'ファイルから復元' }, '読み込む前のデザイン');
   }
 
   const canUndo = computed(() => status.value === 'online' && canEdit.value && !undoBusy.value && history.value.length > 0);
@@ -1298,6 +1307,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     isHost,
     me,
     members,
+    companions,
     cursors,
     locks,
     design,
@@ -1367,11 +1377,13 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       const p = rec(profile);
       const m: Member = {
         uid,
-        name: cleanText(p.name, NAME_MAX) || 'だれか',
+        name: cleanText(p.name, NAME_MAX) || 'ゲスト',
         avatar: isAvatar(p.avatar) ? p.avatar : 'maguro',
         device: p.device === 'phone' ? 'phone' : 'pc',
         joinedAt: joined.peek()?.joinedAt ?? now(),
       };
+      // つないだスマホとして入る（持ち主のカメラ）。自分を指す・形のおかしい owner は無視して、ふつうのメンバー
+      if (isUid(p.owner) && p.owner !== uid) m.owner = p.owner;
       joined.value = m;
       ax.removeOnDisconnect(P.member(uid));
       await wSet(P.member(uid), m);
@@ -1439,12 +1451,13 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       const prev = m.mission;
       if (prev !== 'lobby' && prev !== id) {
         const name = MISSIONS.find((x) => x.id === prev)?.name ?? '';
-        store.saveSnapshot(`「${name}」のおわり`, true);
+        store.saveSnapshot(`「${name}」の終わり`, true);
       }
       const std = MISSIONS.find((x) => x.id === id)?.minutes ?? 0;
       const mins = typeof minutes === 'number' && Number.isFinite(minutes) ? Math.max(0, Math.min(180, minutes)) : std;
       const endsAt = mins > 0 ? Math.round(now() + mins * 60_000) : 0;
-      await wUpdate(P.meta, { mission: id, missionEndsAt: endsAt });
+      // ステップが変わったときだけ、始まりの時刻を書く（同じステップでタイマーをかけ直しても、始まりは動かさない）
+      await wUpdate(P.meta, prev !== id ? { mission: id, missionEndsAt: endsAt, missionAt: Math.round(now()) } : { mission: id, missionEndsAt: endsAt });
     },
 
     addMinutes(n: number) {
@@ -1463,10 +1476,27 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       void wSet(`${P.meta}/locked`, locked === true);
     },
 
+    // 「決定」の記録（デザインは変えない）。ホストだけ。知らない値は書かない
+    decide(topic: 'title' | 'orientation', value: string | null) {
+      safe(() => {
+        if (destroyed || !isHost.peek() || !meta.peek()) return;
+        if (topic !== 'title' && topic !== 'orientation') return;
+        const path = `${P.meta}/decided/${topic}`;
+        if (value === null) {
+          void wRemove(path);
+          return;
+        }
+        const ok = topic === 'title' ? value === 'toi' || value === 'ketsuron' || value === 'katari' : value === 'landscape' || value === 'portrait';
+        if (ok) void wSet(path, value);
+      });
+    },
+
     // ───── 投票・いいね ─────
     vote(topic: VoteTopic, value: VoteValue | null) {
       safe(() => {
         if (destroyed || (topic !== 'title' && topic !== 'orientation')) return;
+        // つないだスマホは投票しない（持ち主がパソコンで投票する。1 人を 2 票に数えない）
+        if (isCompanion()) return;
         if (value === null) void wRemove(P.vote(topic, uid));
         else if (isVoteValue(topic, value)) void wSet(P.vote(topic, uid), value);
       });
@@ -1480,6 +1510,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     toggleLike(targetId: string) {
       safe(() => {
         if (destroyed || !okKey(targetId)) return;
+        if (isCompanion()) return;
         const liked = (likes.peek()[targetId] ?? []).includes(uid);
         if (liked) void wRemove(P.like(targetId, uid));
         else void wSet(P.like(targetId, uid), true);
@@ -1490,29 +1521,48 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     setTitleVariant(id: TitleVariantId) {
       safe(() => {
         if (!editable() || !TITLE_IDS.includes(id)) return;
+        // ホストがタイトルを決めたあとは、ホストでない人は替えない（決定の前から開いていたプレビューの「全員に反映」で、決定がこわれない）
+        if (meta.peek()?.decided?.title && !isHost.peek()) return;
         const d = design.peek();
         if (d.titleVariant === id) return;
         commitDesign({ ...d, titleVariant: id }, (n) => ({ [`${P.design}/titleVariant`]: n.titleVariant }), {
           kind: 'title',
           scope: ['titleVariant'],
-          label: `題目を「${TITLE_LABEL[id]}」に変えた`,
+          label: `タイトルを「${TITLE_LABEL[id]}」に変更`,
         });
       });
     },
 
-    applyPreset(preset: LayoutPreset) {
+    applyPreset(preset: LayoutPreset, opts?: { density?: number }) {
       safe(() => {
         if (!editable() || !preset || typeof preset !== 'object') return;
         const d = design.peek();
+        // 向きの決定・「向きを変更」は、自動調整の答え（文字・余白・図）ごと 1 回で当てる。
+        // 余白は 0.9〜1.1 の数だけ受ける（範囲の外・数でないものは無視して、今までと同じ書きこみ）
+        const dens = opts && typeof opts.density === 'number' && Number.isFinite(opts.density) && opts.density >= 0.9 - 1e-9 && opts.density <= 1.1 + 1e-9 ? opts.density : null;
+        const theme = dens !== null && Math.abs(dens - d.theme.density) > 1e-9 ? sanitizeTheme({ ...d.theme, density: dens }, d.theme) : null;
+        const orientation = preset.orientation === 'portrait' ? 'portrait' : 'landscape';
+        // ホストが向きを決めたあとは、ホストでない人は向きを変えない（同じ向きの中のならべ方は、今までどおりだれでも）
+        if (orientation !== d.orientation && meta.peek()?.decided?.orientation && !isHost.peek()) return;
+        // 向きが変わるとき、紙から測っている絵は、新しい紙の同じ割合の場所へ移す（そのままだと、紙の外のふちに固まる）。
+        // 同じ履歴 1 件に入れるので、元に戻すと、絵の場所もいっしょに戻る（そのあとで動かした絵は、戻さない）。
+        const moved = orientation !== d.orientation ? remapPageStickers(d.stickers, d.orientation, orientation) : null;
+        const movedIds = moved ? moved.ids : [];
         const cand: DesignState = {
           ...d,
-          orientation: preset.orientation === 'portrait' ? 'portrait' : 'landscape',
+          orientation,
           layout: normalizeLayout(preset.layout, d.layout),
           type: preset.type ? { scale: preset.type.scale } : d.type,
           figure: preset.figure ? { maxScale: preset.figure.maxScale } : d.figure,
+          ...(moved && movedIds.length > 0 ? { stickers: moved.all } : {}),
+          ...(theme ? { theme } : {}),
         };
         dropThrottle('layout');
         holdPaths.delete('layout');
+        if (theme) {
+          dropThrottle('theme');
+          holdPaths.delete('theme');
+        }
         commitDesign(
           cand,
           (n) => ({
@@ -1520,11 +1570,20 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
             [P.layout]: JSON.stringify(n.layout),
             [`${P.design}/type`]: n.type,
             [`${P.design}/figure`]: n.figure,
+            ...Object.fromEntries(movedIds.map((id) => [P.sticker(id), n.stickers[id] ?? null])),
+            ...(theme ? { [P.theme]: n.theme } : {}),
           }),
           {
             kind: 'layout',
-            label: `ならべ方を「${cleanText(preset.name, 16) || 'べつの形'}」に変えた`,
-            scope: ['orientation', 'layout', ...(preset.type ? (['type'] as const) : []), ...(preset.figure ? (['figure'] as const) : [])],
+            label: `レイアウトを「${cleanText(preset.name, 16) || '別の配置'}」に変更`,
+            scope: [
+              'orientation',
+              'layout',
+              ...(preset.type ? (['type'] as const) : []),
+              ...(preset.figure ? (['figure'] as const) : []),
+              ...(movedIds.length > 0 ? (['stickers'] as const) : []),
+              ...(theme ? (['theme'] as const) : []),
+            ],
           },
         );
       });
@@ -1556,7 +1615,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         const d = design.peek();
         commitDesign({ ...d, type: { scale } }, (n) => ({ [`${P.design}/type`]: n.type }), {
           kind: 'size',
-          label: '文字の大きさを変えた',
+          label: '文字サイズを変更',
           scope: ['type', 'figure'],
         });
       });
@@ -1568,7 +1627,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         const d = design.peek();
         commitDesign({ ...d, figure: { maxScale: scale } }, (n) => ({ [`${P.design}/figure`]: n.figure }), {
           kind: 'size',
-          label: '図の大きさを変えた',
+          label: '図のサイズを変更',
           scope: ['type', 'figure'],
         });
       });
@@ -1581,7 +1640,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         const labels = FLAG_LABEL[key] as Record<string, string>;
         commitDesign({ ...d, flags: { ...d.flags, [key]: value } }, (n) => ({ [`${P.flags}/${key}`]: n.flags[key] }), {
           kind: 'flag',
-          label: labels[String(value)] ?? '表示を変えた',
+          label: labels[String(value)] ?? '表示を変更',
           scope: ['flags'],
         });
       });
@@ -1597,12 +1656,14 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         commitDesign({ ...d, theme: t }, (n) => ({ [P.theme]: n.theme }), {
           kind: 'theme',
           scope: ['theme'],
-          label: `ふんいきを「${cleanText(label, 16) || t.name}」に変えた`,
+          label: lookHistoryLabel('style', label, t.name),
+          // 「全員に反映」は 1 回ずつがはっきりした操作。10 秒以内に続けても、元に戻す 1 回で 1 つ前に戻るように、まとめない
+          alone: true,
         });
       });
     },
 
-    applyLook(look: { theme: ThemeTokens; typeScale?: number; figureMaxScale?: number }, label?: string) {
+    applyLook(look: { theme: ThemeTokens; typeScale?: number; figureMaxScale?: number }, label?: string, what?: 'style' | 'color' | 'font') {
       safe(() => {
         const l = rec(look);
         if (!editable() || !l.theme || typeof l.theme !== 'object') return;
@@ -1616,7 +1677,10 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         commitDesign(cand, (n) => ({ [P.theme]: n.theme, [`${P.design}/type`]: n.type, [`${P.design}/figure`]: n.figure }), {
           kind: 'theme',
           scope: ['theme', 'type', 'figure'],
-          label: `ふんいきを「${cleanText(label, 16) || t.name}」に変えた`,
+          // 色だけ・フォントだけを替えたときは、そう言う（「スタイルを変更」と言うと、何が変わったのか分からない）
+          // 文の形は lookLabel.ts の 1 か所で決める（「いまやること」が同じ関数で読み返す）
+          label: lookHistoryLabel(what, label, t.name),
+          alone: true,
         });
       });
     },
@@ -1853,9 +1917,9 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
 
     // ───── 素材 ─────
     async addAsset(info: { kind: AssetKind; label: string; mock: boolean; reqId?: string; lineArt?: boolean }, images: CutoutResult): Promise<string> {
-      if (destroyed) throw new Error('部屋が閉じている。もう一度開いてね。');
+      if (destroyed) throw new Error('ルームが閉じています。もう一度開いてください。');
       if (Object.keys(assetsMap.peek()).length >= ASSET_LIMITS.maxAssets) {
-        throw new Error(`絵は ${ASSET_LIMITS.maxAssets} 枚まで。使わない絵を消してから入れてね。`);
+        throw new Error(`イラストは${ASSET_LIMITS.maxAssets}個までです。使わないイラストを削除してから追加してください。`);
       }
       const im = rec(images);
       const why = checkThumb(im.thumb) ?? checkAssetData(im.screen, ASSET_LIMITS.screen, '画面用') ?? checkAssetData(im.orig, ASSET_LIMITS.orig, '印刷用');
@@ -1867,8 +1931,9 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       const meta0: AssetMeta = {
         id,
         kind: i.kind === 'drawing' || i.kind === 'request' || i.kind === 'upload' ? i.kind : 'upload',
-        label: cleanText(i.label, 12) || '絵',
-        by: uid,
+        label: cleanText(i.label, 12) || 'イラスト',
+        // つないだスマホで撮ったイラストは、持ち主（パソコンの人）が追加したものとして出す
+        by: joined.peek()?.owner ?? uid,
         at: now(),
         w: Math.round(screen.w),
         h: Math.round(screen.h),
@@ -2011,7 +2076,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       });
     },
 
-    setArtStyle(style: { label: string; promptEn: string; anchorAssetId?: string } | null) {
+    setArtStyle(style: { label: string; promptEn: string; anchorAssetId?: string; sampleId?: string } | null) {
       safe(() => {
         if (destroyed) return;
         if (style === null) {
@@ -2056,7 +2121,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           return;
         }
         const next = dropMissingAssets(normalizeDesign(parsed, BASE));
-        commitWhole(next, { kind: 'restore', label: `「${s.name}」にもどした` }, 'もどす前の形');
+        commitWhole(next, { kind: 'restore', label: `「${s.name}」を復元` }, '復元前のデザイン');
       });
     },
 
@@ -2134,7 +2199,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
                 const base = derive();
                 const plan = planUndo(base, ov);
                 const patch: Record<string, unknown> = { [`${P.history}/${entry.id}`]: null, ...plan.patch };
-                if (entry.kind === 'restore') Object.assign(patch, autoSnapshotPatch('もどす前の形', base));
+                if (entry.kind === 'restore') Object.assign(patch, autoSnapshotPatch('元に戻す前のデザイン', base));
                 void wUpdate('', patch);
                 applyInbound();
               }, undefined, 'undo'),

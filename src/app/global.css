@@ -6,7 +6,7 @@ body,
   margin: 0;
 }
 body {
-  background: #1e2a44;
+  background: var(--ui-wall, #e6e7e9);
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -14,5 +14,5 @@ body {
   position: fixed;
   inset: 0;
   overflow: hidden;
-  background: var(--ui-shari);
+  background: var(--ui-surface);
 }

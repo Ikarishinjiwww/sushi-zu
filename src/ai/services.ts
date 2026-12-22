@@ -124,17 +124,29 @@ export function painterBody(job: ArtJob, refs: string[]): Record<string, unknown
     reasoning: { effort: PAINTER.effort },
     tools: [{ type: 'image_generation', background: 'transparent', quality: PAINTER.quality, size: PAINTER.size }],
     tool_choice: { type: 'image_generation' },
+    // 参照つきだと、1 回のたのみで 2〜3 回描くことがある（80 秒かかり、2 枚目が別の物になる例も見た）。1 回で終わらせる
+    max_tool_calls: 1,
   };
 }
 
-/** 描き役の返事から、絵（base64 の PNG）を取り出す */
+/** 返事の中の、絵の呼び出し（数を数える・確かめる用） */
+export function painterCalls(json: unknown): Record<string, unknown>[] {
+  const o = json && typeof json === 'object' ? (json as Record<string, unknown>) : {};
+  const out = Array.isArray(o.output) ? o.output : [];
+  return out.filter((i): i is Record<string, unknown> => !!i && typeof i === 'object' && (i as Record<string, unknown>).type === 'image_generation_call');
+}
+
+/**
+ * 描き役の返事から、絵（base64 の PNG）を取り出す。
+ * 絵の呼び出しが 2 つ以上あっても、完了した最初の 1 枚を使う（完了の印が無い古い形の返事なら、最初に絵のあるもの）。
+ */
 export function painterImage(json: unknown): string {
   const o = json && typeof json === 'object' ? (json as Record<string, unknown>) : {};
   const out = Array.isArray(o.output) ? o.output : [];
-  for (const item of out) {
-    const it = item && typeof item === 'object' ? (item as Record<string, unknown>) : {};
-    if (it.type === 'image_generation_call' && typeof it.result === 'string' && it.result.length > 100) return it.result;
-  }
+  const calls = painterCalls(json);
+  const has = (c: Record<string, unknown>) => typeof c.result === 'string' && c.result.length > 100;
+  const done = calls.find((c) => c.status === 'completed' && has(c)) ?? calls.find((c) => (c.status === undefined || c.status === null) && has(c));
+  if (done) return done.result as string;
   const err = o.error && typeof o.error === 'object' ? (o.error as Record<string, unknown>) : null;
   const sig = `${String(err?.code ?? '')} ${String(err?.message ?? '')}`.toLowerCase();
   if (/moderation|safety|content_policy|content policy/.test(sig)) throw new AiFailure('refused-art');

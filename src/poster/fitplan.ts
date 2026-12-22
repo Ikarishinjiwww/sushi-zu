@@ -105,17 +105,17 @@ export function bodyMmText(scale: number): string {
 }
 
 export function densityLabel(v: number): string {
-  return Math.abs(v - 1) < 0.005 ? 'ふつう' : `${Math.round(v * 100)}%`;
+  return Math.abs(v - 1) < 0.005 ? '標準' : `${Math.round(v * 100)}%`;
 }
 
 export function changeList(from: FitKnobs, to: FitKnobs): FitChange[] {
   const out: FitChange[] = [];
   if (Math.abs(from.typeScale - to.typeScale) > 1e-6)
-    out.push({ kind: 'type', from: from.typeScale, to: to.typeScale, text: `文字 ${bodyMmText(from.typeScale)} → ${bodyMmText(to.typeScale)}mm` });
+    out.push({ kind: 'type', from: from.typeScale, to: to.typeScale, text: `文字サイズ：${bodyMmText(from.typeScale)}→${bodyMmText(to.typeScale)}mm` });
   if (Math.abs(from.density - to.density) > 1e-6)
-    out.push({ kind: 'density', from: from.density, to: to.density, text: `すき間 ${densityLabel(from.density)} → ${densityLabel(to.density)}` });
+    out.push({ kind: 'density', from: from.density, to: to.density, text: `余白：${densityLabel(from.density)}→${densityLabel(to.density)}` });
   if (Math.abs(from.figureMaxScale - to.figureMaxScale) > 1e-6)
-    out.push({ kind: 'figure', from: from.figureMaxScale, to: to.figureMaxScale, text: `図 ${Math.round(from.figureMaxScale * 100)}% → ${Math.round(to.figureMaxScale * 100)}%` });
+    out.push({ kind: 'figure', from: from.figureMaxScale, to: to.figureMaxScale, text: `図のサイズ：${Math.round(from.figureMaxScale * 100)}%→${Math.round(to.figureMaxScale * 100)}%` });
   return out;
 }
 
@@ -243,15 +243,15 @@ export async function planFit(design: DesignState, measure: MeasureFn, opts: Pla
     // ── 目もりだけでは、おさまって読める形が無い。えらぶ道を、それぞれ測って返す
     const options: FitOption[] = [];
     if (found.i >= 0 && found.m) {
-      // おさまるが、読める大きさを割る（組員がわかって選ぶときだけ）
-      options.push(option('small', 'このまま小さくしておさめる', found.m, { kind: 'knobs', knobs: ladder[found.i]! }));
+      // おさまるが、読める大きさを割る（メンバーがわかって選ぶときだけ）
+      options.push(option('small', 'このまま縮小して収める', found.m, { kind: 'knobs', knobs: ladder[found.i]! }));
     }
     if (design.flags.anata) {
       // シールの欄をしまう（いまの目もりのまま。履歴 1 件で当たるように、ほかは変えない）
       const nd: DesignState = { ...design, flags: { ...design.flags, anata: false } };
       const m = await run(nd);
       if (m) {
-        const o = option('anata', 'シールの欄をしまう', m, { kind: 'anata' });
+        const o = option('anata', 'シール欄を非表示にする', m, { kind: 'anata' });
         if (!o.fits && ladder.length) {
           // しまったうえで目もりを端まで使えば、おさまって読めるか
           const mb = await run(withKnobs(nd, bestKnobs));
@@ -283,10 +283,10 @@ export async function planFit(design: DesignState, measure: MeasureFn, opts: Pla
       options.push(option(id, label, pick.m, { kind: 'preset', presetId: p.id, typeScale: pick.knobs.typeScale, figureMaxScale: pick.knobs.figureMaxScale }));
     };
     const own = presets.find((p) => p.orientation === design.orientation);
-    if (own && !sameLayout(normalizeLayout(own.layout, design.layout), design.layout)) await presetOption('preset', 'さいしょのならべ方にもどす', own);
+    if (own && !sameLayout(normalizeLayout(own.layout, design.layout), design.layout)) await presetOption('preset', '最初のレイアウトに戻す', own);
     if (design.orientation === 'portrait') {
       const yoko = presets.find((p) => p.orientation === 'landscape');
-      if (yoko) await presetOption('landscape', 'よこにもどす', yoko);
+      if (yoko) await presetOption('landscape', '横向きに戻す', yoko);
     }
     return {
       fits: false,

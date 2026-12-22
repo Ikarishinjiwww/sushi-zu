@@ -1,26 +1,148 @@
-/* すしと絵 */
+/* ステップ 5「イラスト」。白い面・1px の線。色がつくのは、選んだもの（ミント）と、落とせる場所の光だけ */
 .hint {
   margin: 8px 2px 0;
   font-size: var(--ui-fs-12);
   line-height: 1.55;
   color: var(--ui-ink-3);
 }
-.foot {
+
+/* ── 3 つの入口 ── */
+.ways {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 2px 0 4px;
+  border-radius: var(--ui-r-md);
+}
+.way {
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
+  align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 0;
+  min-height: 78px;
+  padding: 10px 4px 9px;
+  border: 0;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  letter-spacing: var(--ui-tracking);
+  cursor: pointer;
+  transition: background var(--ui-d-fast) var(--ui-ease), box-shadow var(--ui-d-fast) var(--ui-ease), transform var(--ui-d-fast) var(--ui-squish);
+}
+.way:disabled {
+  cursor: not-allowed;
+  color: var(--ui-ink-3);
+  background: var(--ui-mist);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+}
+.way:disabled .wayIcon {
+  color: var(--ui-ink-4);
+  background: transparent;
+}
+.waysOff {
+  margin: 6px 2px 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-3);
+}
+.way:hover:not(:disabled) {
+  background: var(--ui-mint-pale);
+  box-shadow: inset 0 0 0 1px var(--ui-mint-soft);
+}
+.way:active {
+  transform: translateY(1px);
+}
+.way:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.wayIcon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+}
+/* 低い形（イラストが 1 個でも入ったあと）: アイコンと文字を横に 1 行 */
+.ways[data-compact='true'] .way {
+  flex-direction: row;
+  gap: 6px;
+  min-height: 48px;
+  padding: 6px 6px;
+}
+.ways[data-compact='true'] .wayIcon {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  background: transparent;
+}
+.ways[data-compact='true'] .wayLabel {
+  text-align: left;
+}
+.wayLabel {
+  max-width: 100%;
+  line-height: 1.25;
+  text-align: center;
+}
+/* 折ってよいのは、区切りの間だけ（「言葉で／リクエスト」）。区切りの中では折らない */
+.wayPart {
+  display: inline-block;
+  white-space: nowrap;
 }
 
-/* ── ことばの欄（落とせる） ── */
+.lane {
+  border-radius: var(--ui-r-md);
+}
+.empty {
+  margin: 0;
+  padding: 14px 14px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
+  font-size: var(--ui-fs-13);
+  line-height: 1.6;
+  color: var(--ui-ink-2);
+}
+
+/* 「スマホで撮る」の窓 */
+.camQr {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.camTip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--ui-fs-13);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.paperIcon {
+  flex: none;
+  color: var(--ui-ink-2);
+}
+
+/* ── ことばの欄（イラストを落とせる） ── */
 .askDrop {
   position: relative;
-  border-radius: 18px;
+  border-radius: var(--ui-r-lg);
   transition: box-shadow var(--ui-d) var(--ui-ease), background var(--ui-d) var(--ui-ease);
 }
 .askDrop[data-drop-over],
 .askDrop[data-over] {
-  box-shadow: 0 0 0 3px var(--ui-ai-600);
-  background: var(--ui-ai-50);
+  box-shadow: 0 0 0 2px var(--ui-mint);
+  background: var(--ui-mint-pale);
 }
 .results {
   display: block;
@@ -34,92 +156,72 @@
   opacity: 0.4;
 }
 
-/* ── 選んだ絵 ── */
-.selected {
+/* ── タッチ ── */
+.shelfWrap {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px;
+  gap: 6px;
+  /* ほかのまとまり（PanelSection）と同じ上の間 */
+  padding-top: 16px;
+}
+.shelfFoot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.touchNow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 8px;
   border-radius: var(--ui-r-md);
-  background: var(--ui-ai-50);
-  box-shadow: inset 0 0 0 1px var(--ui-ai-200);
-  animation: rise var(--ui-d-slow) var(--ui-spring) both;
+  box-shadow: inset 0 0 0 1px var(--ui-line);
 }
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-.tools {
+.touchThumb {
+  flex: none;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+  background: var(--ui-mist);
+  color: var(--ui-primary-ink);
+  overflow: hidden;
 }
-.tool {
-  box-sizing: border-box;
+.touchThumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.touchText {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
   gap: 2px;
-  min-height: 52px;
-  padding: 6px 4px;
-  border: 0;
-  border-radius: var(--ui-r-sm);
-  background: var(--ui-shari);
-  box-shadow: var(--ui-shadow-1);
+}
+.touchText b {
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
   color: var(--ui-ink);
-  font: inherit;
+}
+.touchText span {
   font-size: var(--ui-fs-12);
-  font-weight: 700;
-  line-height: 1.25;
-  text-align: center;
-  cursor: pointer;
-  transition: transform var(--ui-d-fast) var(--ui-ease), background var(--ui-d-fast) var(--ui-ease);
-}
-.tool:hover:not(:disabled) {
-  background: #fff;
-}
-.tool:active:not(:disabled) {
-  transform: scale(0.96);
-}
-.tool:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
-}
-.tool:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.flip {
-  transform: scaleX(-1);
-}
-.toolRow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.lockNote {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: var(--ui-fs-12);
-  font-weight: 700;
-  color: var(--ui-tamago-ink);
+  line-height: 1.45;
+  color: var(--ui-ink-3);
 }
 
-/* ── 場所 ── */
+/* ── アイコン（場所） ── */
 .slotGroups {
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
 .slotGroup {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
 }
 .slotGroupTitle {
   font-size: var(--ui-fs-12);
@@ -136,60 +238,61 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   min-width: 0;
-  padding: 6px 4px 6px;
+  padding: 5px 3px 5px;
   border: 0;
-  border-radius: var(--ui-r-md);
-  background: var(--ui-shari-2);
+  border-radius: var(--ui-r-sm);
+  background: var(--ui-surface);
   color: var(--ui-ink);
   font: inherit;
   cursor: pointer;
   transition: background var(--ui-d-fast) var(--ui-ease), box-shadow var(--ui-d) var(--ui-ease), transform var(--ui-d) var(--ui-spring);
 }
 .tile:hover {
-  background: var(--ui-hinoki-100);
+  background: var(--ui-mist);
 }
 .tile:focus-visible {
   outline: none;
   box-shadow: var(--ui-focus-ring);
 }
 .slotGroups[data-dragging] .tile {
-  box-shadow: inset 0 0 0 2px var(--ui-ai-200);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint-soft);
 }
 .tile[data-drop-over] {
-  background: var(--ui-ai-100);
-  box-shadow: inset 0 0 0 2.5px var(--ui-ai-700) !important;
+  background: var(--ui-mint-pale);
+  box-shadow: inset 0 0 0 2px var(--ui-mint) !important;
   transform: scale(1.05);
 }
 .tileArt {
   display: grid;
   place-items: center;
-  width: 64px;
-  height: 60px;
+  width: 48px;
+  height: 44px;
   border-radius: 10px;
   box-shadow: inset 0 0 0 1px var(--ui-line);
 }
 .tileEmpty {
   display: grid;
   place-items: center;
-  width: 60px;
-  height: 56px;
+  width: 46px;
+  height: 42px;
   border-radius: 10px;
-  border: 1.5px dashed var(--ui-hinoki-400);
-  color: var(--ui-hinoki-600);
+  border: 1.5px dashed var(--ui-ink-4);
+  color: var(--ui-ink-3);
 }
 .tileLabel {
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--ui-fs-12);
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  text-align: center;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  font-size: var(--ui-fs-11);
   font-weight: 700;
   line-height: 1.3;
-}
-.slotGroup[data-group='group'] .slotRow {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 .thumbImg {
   display: block;
@@ -198,48 +301,47 @@
 .lineThumb {
   display: block;
   mask-size: contain;
-  -webkit-mask-size: contain;
   mask-repeat: no-repeat;
-  -webkit-mask-repeat: no-repeat;
   mask-position: center;
+  -webkit-mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
   -webkit-mask-position: center;
 }
 
-/* ── 場所のえらび ── */
+/* ── アイコンを選ぶポップオーバー ── */
 .popTitle {
   margin: 0 0 8px;
   font-size: var(--ui-fs-13);
   font-weight: 700;
+  color: var(--ui-ink);
 }
 .pickGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 6px;
-  max-height: 260px;
-  overflow-y: auto;
+  max-height: 240px;
+  overflow: auto;
   padding: 2px;
 }
 .pick {
-  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 2px;
-  min-height: 74px;
-  padding: 6px 4px 4px;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px 4px;
   border: 0;
   border-radius: var(--ui-r-sm);
-  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
   color: var(--ui-ink);
   font: inherit;
   cursor: pointer;
 }
 .pick[aria-selected='true'] {
-  box-shadow: inset 0 0 0 2.5px var(--ui-ai-700);
+  box-shadow: inset 0 0 0 2px var(--ui-mint);
 }
 .pick:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 2px var(--ui-ai-300);
+  box-shadow: inset 0 0 0 1px var(--ui-mint-soft);
 }
 .pick:focus-visible {
   outline: none;
@@ -250,89 +352,11 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: var(--ui-fs-11);
   font-weight: 700;
-  /* 紙の色がこくても読めるように */
-  padding: 0 4px;
-  border-radius: 6px;
-  background: rgba(255, 253, 249, 0.86);
 }
 .popActions {
   display: flex;
   justify-content: flex-end;
   margin-top: 8px;
-}
-
-/* ── ふんいき ── */
-.styleRow {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-/* ── 絵をいれる ── */
-.ways {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.way {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 64px;
-  padding: 10px 12px;
-  border: 0;
-  border-radius: var(--ui-r-md);
-  background: var(--ui-shari-2);
-  color: var(--ui-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--ui-d-fast) var(--ui-ease);
-}
-.way:hover {
-  background: var(--ui-hinoki-100);
-}
-.way:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
-}
-.wayIcon {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: #fff;
-  color: var(--ui-ai-700);
-  box-shadow: var(--ui-shadow-1);
-}
-.wayText {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  line-height: 1.4;
-}
-.wayText b {
-  font-size: var(--ui-fs-15);
-}
-.wayText span {
-  font-size: var(--ui-fs-12);
-  color: var(--ui-ink-2);
-}
-.camQr {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  min-width: 0;
-}
-.camQr > * {
-  min-width: 0;
 }

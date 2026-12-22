@@ -22,6 +22,11 @@ export interface ButtonProps {
   class?: string;
   'aria-label'?: string;
   'data-testid'?: string;
+  /** 案内の「いま」の行と結ぶ名前（tokens.css の光の輪が付く） */
+  'data-guide'?: string;
+  /** 押せる行の印（e2e が選ぶため。HostChecklist の行のボタンなど） */
+  'data-action'?: string;
+  'aria-describedby'?: string;
 }
 
 export function Button({
@@ -82,6 +87,8 @@ export interface IconButtonProps {
   class?: string;
   children?: ComponentChildren;
   'data-testid'?: string;
+  /** 案内の「いま」の行と結ぶ名前 */
+  'data-guide'?: string;
 }
 
 export function IconButton({ icon, label, onClick, tone = 'ghost', round, size = 'md', pressed, disabled, nativeTitle = true, class: cls, children, ...rest }: IconButtonProps) {

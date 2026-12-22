@@ -40,7 +40,7 @@ export function bodyMm(scale: number): string {
 }
 
 export function densityText(v: number): string {
-  if (Math.abs(v - 1) < 0.005) return 'ふつう';
+  if (Math.abs(v - 1) < 0.005) return '標準';
   return `${Math.round(v * 100)}%`;
 }
 

@@ -10,13 +10,13 @@ import { placePopover, type Box, type Placement, type Side } from './placement.t
 import { useFocusTrap, usePresence } from './presence.ts';
 import s from './overlay.module.css';
 
-function Portal({ children }: { children: ComponentChildren }) {
+export function Portal({ children }: { children: ComponentChildren }) {
   const host = getLayer();
   if (!host) return null;
   return createPortal(children as preact.VNode, host);
 }
 
-function viewportBox(): Box {
+export function viewportBox(): Box {
   const vv = typeof window !== 'undefined' ? window.visualViewport : null;
   if (vv) return { x: 0, y: 0, w: vv.width, h: vv.height };
   return { x: 0, y: 0, w: typeof window !== 'undefined' ? window.innerWidth : 1280, h: typeof window !== 'undefined' ? window.innerHeight : 720 };

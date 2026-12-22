@@ -14,7 +14,8 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AiCard, AiOptions, AiRequest, AiTarget } from '../../contracts/ai.ts';
 import { PART_NAMES } from '../../contracts/poster.ts';
 import type { Member } from '../../contracts/room.ts';
-import { Avatar, Button, DRAG_ASSET, DRAG_OPTION, Icon, LikeButton, MiniSheet, Spinner, cx } from '../../ui/index.ts';
+import { Avatar, Button, DRAG_ASSET, DRAG_OPTION, Icon, LikeButton, MiniSheet, ProgressDots, Spinner, cx } from '../../ui/index.ts';
+import { drawingProgress } from '../../ai/work.ts';
 import type { AppContextX } from '../context.ts';
 import { cardCount, expandedIds, lookFromCard, optionLikeId, requestsFor, viewOf, WORDS, type RequestView } from './logic.ts';
 import { fittingKey, stepAt, tryLook } from './look.ts';
@@ -77,15 +78,15 @@ export function AskResults({ ctx, target, filter, onUse, limit = 12, class: cls 
 
 function who(members: Member[], uid: string, me: string): { member: Member | null; name: string } {
   const m = members.find((x) => x.uid === uid) ?? null;
-  return { member: m, name: uid === me ? 'あなた' : m?.name ?? 'だれか' };
+  return { member: m, name: uid === me ? 'あなた' : m?.name ?? 'ほかのメンバー' };
 }
 
 function aboutText(req: AiRequest): string | null {
   const a = req.about;
   if (!a) return null;
-  if (a.part && PART_NAMES[a.part]) return `${PART_NAMES[a.part]} について`;
-  if (a.assetId) return 'この絵 について';
-  if (a.card) return '前の案 について';
+  if (a.part && PART_NAMES[a.part]) return `${PART_NAMES[a.part]}について`;
+  if (a.assetId) return 'このイラストについて';
+  if (a.card) return '前の案について';
   return null;
 }
 
@@ -98,15 +99,15 @@ function summary(view: RequestView): string {
     case 'working':
       return view.note;
     case 'paused':
-      return 'とちゅうで止まっている';
+      return '途中で止まっています';
     case 'error':
-      return 'うまくいかなかった';
+      return 'うまくいきませんでした';
     case 'arriving':
       return WORDS.arriving;
     case 'refused':
-      return 'ほかのやり方';
+      return '代わりの方法';
     case 'done':
-      return `${cardCount(view.options)} つの案`;
+      return `${cardCount(view.options)}つの案`;
   }
 }
 
@@ -146,6 +147,8 @@ function RequestBlock({
   const ref = useRef<HTMLDivElement>(null);
   const canAsk = !!store.me.value && alive;
   const about = aboutText(req);
+  // 描いている数は文から自分で読まず、drawingProgress で受ける（done = 描き終えた数）
+  const progress = view.state === 'working' ? drawingProgress(view.note) : null;
 
   // この端末で出したたのみごとが終わったら、見えるところへ
   const announced = useRef(false);
@@ -155,7 +158,7 @@ function RequestBlock({
       announced.current = true;
       sentHere.delete(req.id);
       try {
-        ref.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        ref.current?.scrollIntoView({ block: 'start', behavior: 'smooth' });
       } catch {
         /* なくてよい */
       }
@@ -179,14 +182,14 @@ function RequestBlock({
             {about && <span class={s.headAbout}>{about}</span>}
           </span>
         </span>
-        <button type="button" class={s.fold} onClick={onCollapse} aria-label="たたむ" aria-expanded="true">
+        <button type="button" class={s.fold} onClick={onCollapse} aria-label="折りたたむ" aria-expanded="true">
           <Icon name="chevronDown" size={16} />
         </button>
       </div>
 
       {view.state === 'working' && (
         <p class={s.state} role="status" data-testid="ask-working">
-          <Spinner size={16} />
+          {progress ? <ProgressDots total={progress.all} done={progress.done} label="イラストを描いています" /> : <Spinner size={16} />}
           <span>{view.note}</span>
         </p>
       )}
@@ -217,7 +220,7 @@ function RequestBlock({
         <div class={s.refused} data-testid="ask-refused">
           <p class={s.say}>
             {view.options.say ? `${view.options.say}。` : ''}
-            {view.options.cards.length > 0 ? 'かわりに、こうできる' : '見た目のことなら、たのめる'}
+            {view.options.cards.length > 0 ? '代わりにこんなことができます' : '見た目の変更ならリクエストできます'}
           </p>
           <Cards ctx={ctx} req={req} options={view.options} canAsk={canAsk} onUse={onUse} />
         </div>
@@ -234,11 +237,21 @@ function RequestBlock({
 
 // ───── カード ─────
 
+/**
+ * ♡をつけた人のうち、いまルームにいる人だけ（スタイルの一覧・「みんなの♡」と同じ数え方。
+ * 抜けた人の♡を数えると、一覧と数がずれる）
+ */
+function hereLikers(uids: readonly string[] | undefined, members: readonly Member[]): string[] {
+  if (!Array.isArray(uids)) return [];
+  const here = new Set(members.map((m) => m.uid));
+  return [...new Set(uids.filter((u) => here.has(u)))];
+}
+
 function Cards({ ctx, req, options, canAsk, onUse }: { ctx: AppContextX; req: AiRequest; options: AiOptions; canAsk: boolean; onUse?: AskResultsProps['onUse'] }) {
   const cards = options.cards.slice(0, 6);
   const images = cards.filter((c) => c.kind === 'image');
   return (
-    <div class={cx(s.cards, images.length === cards.length && s.cardsGrid)}>
+    <div class={cx(s.cards, images.length === cards.length && s.cardsGrid, cards.length > 0 && cards.every((c) => c.kind === 'theme') && s.cardsTheme)}>
       {cards.map((c, i) =>
         c.kind === 'theme' ? (
           <ThemeResult ctx={ctx} req={req} card={c} index={i} all={cards} />
@@ -282,7 +295,7 @@ function ThemeResult({ ctx, req, card, index, all }: { ctx: AppContextX; req: Ai
   const design = useMemo(() => (look ? thumbDesign(d, { theme: look.theme, type: { scale: look.typeScale ?? d.type.scale } }) : null), [look, d]);
   const thumb = useThumb(ctx, design, visible);
   const likeId = optionLikeId(req.id, index);
-  const likers = store.likes.value[likeId] ?? [];
+  const likers = hereLikers(store.likes.value[likeId], store.members.value);
   const key = `opt:${req.id}:${index}`;
   const fitting = fittingKey(ctx).value === key;
   const tryingTheme = ctx.trying.value?.patch.theme;
@@ -310,7 +323,7 @@ function ThemeResult({ ctx, req, card, index, all }: { ctx: AppContextX; req: Ai
       data-testid="ask-theme-card"
       data-index={index}
     >
-      <button type="button" class={s.optHit} onClick={onTry} aria-pressed={trying ? 'true' : 'false'} aria-label={`${card.label}をためす`} disabled={!look}>
+      <button type="button" class={s.optHit} onClick={onTry} aria-pressed={trying ? 'true' : 'false'} aria-label={`${card.label}をプレビュー`} disabled={!look}>
         <span class={s.optMedia}>
           <MiniSheet orientation={d.orientation}>
             {look && <ThumbOrSketch src={thumb.url} onBroken={thumb.broken} sketch={<ThemeSketch theme={look.theme} orientation={d.orientation} boxes={boxes} />} />}
@@ -324,11 +337,11 @@ function ThemeResult({ ctx, req, card, index, all }: { ctx: AppContextX; req: Ai
         <span class={s.optText}>
           <span class={s.optLabel}>{card.label}</span>
           {card.hint && <span class={s.optHint}>{card.hint}</span>}
-          {!canEdit && <span class={s.optHint}>見るだけ（いまは当てられない）</span>}
+          {!canEdit && <span class={s.optHint}>閲覧のみ（いまは反映できません）</span>}
         </span>
       </button>
       <span class={s.optFoot}>
-        <span class={s.grip} aria-hidden="true" title="ことばの欄へ引きもどすと、続きをたのめる">
+        <span class={s.grip} aria-hidden="true" title="リクエスト欄にドラッグすると、この案の続きをリクエストできます">
           <Icon name="grip" size={14} />
         </span>
         <LikeButton liked={likers.includes(store.uid)} count={likers.length} onToggle={() => store.toggleLike(likeId)} of={card.label} />
@@ -354,7 +367,7 @@ function ImageResult({
   const src = store.assetSrc(card.assetId).value;
   const paper = store.design.value.theme.palette.paper;
   const likeId = optionLikeId(req.id, index);
-  const likers = store.likes.value[likeId] ?? [];
+  const likers = hereLikers(store.likes.value[likeId], store.members.value);
   const ab = ctx.askAbout.value;
   const isAbout = !!ab && ((ab.card && ab.card.reqId === req.id && ab.card.index === index) || (!ab.card && ab.assetId === card.assetId));
   return (

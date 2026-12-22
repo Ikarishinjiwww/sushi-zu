@@ -17,7 +17,7 @@ const SAVED_KEY = 'pack';
 export const PLACEHOLDER_PACK: ContentPack = {
   v: 1,
   kind: 'dummy',
-  name: 'よみこみ中',
+  name: '読み込み中',
   participants: { A: { letter: 'A', sushi: 'まぐろ' }, B: { letter: 'B', sushi: 'えび' }, C: { letter: 'C', sushi: 'たまご' } },
   blocks: {
     title: {
@@ -106,13 +106,13 @@ export function createPackStore(opts: PackStoreOptions = {}): PackStore {
 
     async loadFile(file: Blob) {
       try {
-        if (!file || typeof (file as Blob).size !== 'number') return { ok: false as const, reason: 'ファイルが読めなかった。' };
-        if (file.size > PACK_BYTES_MAX * 2) return { ok: false as const, reason: '内容のファイルが大きすぎる（1MB まで）。' };
+        if (!file || typeof (file as Blob).size !== 'number') return { ok: false as const, reason: 'ファイルを読み込めませんでした。' };
+        if (file.size > PACK_BYTES_MAX * 2) return { ok: false as const, reason: '文章ファイルが大きすぎます（1.5MBまで）。' };
         let json: unknown;
         try {
           json = JSON.parse(await file.text());
         } catch {
-          return { ok: false as const, reason: '内容のファイルが JSON として読めなかった。ファイルをまちがえていないか確かめてね。' };
+          return { ok: false as const, reason: '文章ファイルをJSONとして読み込めませんでした。ファイルが正しいか確認してください。' };
         }
         const r = validatePack(json);
         if (!r.ok) return { ok: false as const, reason: r.reason };
@@ -122,7 +122,7 @@ export function createPackStore(opts: PackStoreOptions = {}): PackStore {
         if (kv) await kv.set(SAVED_KEY, r.pack); // 保存できなくても、このページでは使える
         return { ok: true as const };
       } catch {
-        return { ok: false as const, reason: 'ファイルが読めなかった。' };
+        return { ok: false as const, reason: 'ファイルを読み込めませんでした。' };
       }
     },
 

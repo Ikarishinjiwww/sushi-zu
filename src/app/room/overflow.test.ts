@@ -50,9 +50,12 @@ describe('はみ出しの知らせ', () => {
   }
 
   it('ことば', () => {
-    expect(actionPhrase('呼び名をすしにした')).toBe('すしの名前にしたら');
-    expect(actionPhrase('文字の大きさを変えた')).toBe('文字の大きさを変えたら');
-    expect(nudgeText('呼び名をすしにした', 79.4)).toBe('すしの名前にしたら 2.1cm はみ出した');
+    expect(actionPhrase('協力者の呼び方をすしの名前に変更')).toBe('協力者の呼び方をすしの名前に変更したため');
+    expect(actionPhrase('文字サイズを変更')).toBe('文字サイズを変更したため');
+    // 12/22 より前のルームの説明も読みかえる
+    expect(actionPhrase('呼び名をすしにした')).toBe('協力者の呼び方をすしの名前に変更したため');
+    expect(actionPhrase('文字の大きさを変えた')).toBe('文字サイズを変更したため');
+    expect(nudgeText('協力者の呼び方をすしの名前に変更', 79.4)).toBe('協力者の呼び方をすしの名前に変更したため、用紙から2.1cmはみ出しています');
   });
 
   it('すしの名前にしてはみ出したら、した本人に〔紙におさめる〕つきで知らせ、押すと測った答えを 1 回で当てる', async () => {
@@ -65,10 +68,10 @@ describe('はみ出しの知らせ', () => {
     await sleep(20);
     host.setMetrics(metrics(79.4));
     guest.setMetrics(metrics(79.4));
-    const t = host.toasts.value.find((x) => x.text.includes('はみ出した'));
-    expect(t?.text).toBe('すしの名前にしたら 2.1cm はみ出した');
-    expect(t?.action?.label).toBe('紙におさめる');
-    expect(guest.toasts.value.some((x) => x.text.includes('はみ出した'))).toBe(false);
+    const t = host.toasts.value.find((x) => x.text.includes('はみ出しています'));
+    expect(t?.text).toBe('協力者の呼び方をすしの名前に変更したため、用紙から2.1cmはみ出しています');
+    expect(t?.action?.label).toBe('はみ出しを自動調整');
+    expect(guest.toasts.value.some((x) => x.text.includes('はみ出しています'))).toBe(false);
     const hist = host.store.history.value.length;
     t!.action!.run();
     expect(await until(() => host.store.design.value.type.scale === 0.9)).toBe(true);
@@ -83,8 +86,8 @@ describe('はみ出しの知らせ', () => {
     host.store.setTypeScale(1.05);
     await sleep(20);
     host.setMetrics(metrics(500));
-    const t = host.toasts.value.find((x) => x.text.includes('はみ出した'));
-    expect(t?.action?.label).toBe('紙におさめる');
+    const t = host.toasts.value.find((x) => x.text.includes('はみ出しています'));
+    expect(t?.action?.label).toBe('はみ出しを自動調整');
     const before = JSON.stringify(host.store.design.value);
     t!.action!.run();
     expect(await until(() => host.panel.value === 'narabe')).toBe(true);
@@ -99,14 +102,14 @@ describe('はみ出しの知らせ', () => {
     host.setMetrics(metrics(30));
     host.setMetrics(metrics(-5));
     host.setMetrics(metrics(40));
-    expect(host.toasts.value.filter((x) => x.text.includes('はみ出した')).length).toBe(1);
+    expect(host.toasts.value.filter((x) => x.text.includes('はみ出しています')).length).toBe(1);
     // ためし中
     host.setMetrics(metrics(-5));
     host.tryOut({ label: 'x', patch: { type: { scale: 1.1 } }, apply: () => undefined });
     host.store.setFigureMaxScale(1.0);
     await sleep(20);
     host.setMetrics(metrics(90));
-    expect(host.toasts.value.filter((x) => x.text.includes('図の大きさ')).some((x) => x.text.includes('はみ出した'))).toBe(false);
+    expect(host.toasts.value.filter((x) => x.text.includes('図のサイズ')).some((x) => x.text.includes('はみ出しています'))).toBe(false);
   });
 });
 
@@ -114,9 +117,11 @@ import { undoText } from './events.ts';
 describe('もどすの説明（結合で見つかったこと: 小さな変更も履歴に入るので、いちばん新しいのが人のものになりやすい）', () => {
   const h = { id: 'h1', kind: 'layout' as const, label: 'ならべかえた', by: 'u2', at: 0, before: '{}' };
   it('だれの、なにをもどすか', () => {
-    expect(undoText(h, [{ uid: 'u2', name: 'みつ' }], 'u1')).toBe('みつ の『ならべかえた』をもどす');
-    expect(undoText(h, [], 'u2')).toBe('じぶん の『ならべかえた』をもどす');
-    expect(undoText(h, [], 'u1')).toBe('だれか の『ならべかえた』をもどす');
+    // h の説明は古いルームの形（「ならべかえた」）。画面では今の言い方に読みかえる
+    expect(undoText(h, [{ uid: 'u2', name: 'みつ' }], 'u1')).toBe('元に戻す（みつさん：ブロックを移動）');
+    expect(undoText(h, [], 'u2')).toBe('元に戻す（自分：ブロックを移動）');
+    expect(undoText(h, [], 'u1')).toBe('元に戻す（ほかのメンバー：ブロックを移動）');
+    expect(undoText({ ...h, label: 'スタイルを「ミント」に変更' }, [], 'u2')).toBe('元に戻す（自分：スタイルを「ミント」に変更）');
     expect(undoText(undefined, [], 'u1')).toBeUndefined();
   });
 });

@@ -43,8 +43,8 @@ export interface FitPlanViewModel {
   note?: string;
 }
 
-const NOTE_UNMEASURED = 'おさめ方を測れなかった。『こまかく』で文字やすき間を下げるか、ブロックの場所を変える';
-const NOTE_AT_END = '目もりはもう端まで使っている。ブロックの場所を変えると、おさまることがある';
+const NOTE_UNMEASURED = '収める方法を計算できませんでした。「細かく調整」で文字サイズや余白を小さくするか、ブロックの配置を変えてください';
+const NOTE_AT_END = '文字サイズと余白はこれ以上小さくできません。ブロックの配置を変えると収まる場合があります';
 
 const knobsOf = (d: DesignState): FitKnobs => ({ typeScale: d.type.scale, density: d.theme.density, figureMaxScale: d.figure.maxScale });
 
@@ -100,7 +100,7 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
   const choose = (o: FitOption) => {
     if (!(o.fits || o.thenFits) || pending || planKey(store.design.peek()) !== key) return;
     setPendingKey(key);
-    applyOption(store, o.apply);
+    applyOption(store, o.apply, ctx.packs.pack.peek());
   };
   const overflowCmNow = m ? Math.round(Math.max(0, m.overflowY) * 0.02646 * 10) / 10 : 0;
   const base: FitPlanViewModel = { state: 'idle', plan: null, knobs: null, changes: [], ownSub: false, drift: false, pending, choose, overflowCmNow };
@@ -108,7 +108,7 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
   if (!probe) return { ...base, state: 'failed', ownSub: true, note: NOTE_UNMEASURED };
   const cur = got?.key === key ? got : null;
   if (!cur || !cur.done) {
-    return { ...base, state: 'wait', meterFix: { label: '紙におさめる', onClick: () => undefined, busy: true } };
+    return { ...base, state: 'wait', meterFix: { label: 'はみ出しを自動調整', onClick: () => undefined, busy: true } };
   }
   const plan = cur.plan;
   if (!plan) return { ...base, state: 'failed', ownSub: true, note: NOTE_UNMEASURED };
@@ -132,7 +132,7 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
       changes,
       drift,
       meterFix: {
-        label: '紙におさめる',
+        label: 'はみ出しを自動調整',
         busy: pending,
         onClick: () => {
           if (pending || planKey(store.design.peek()) !== key) return;
@@ -146,11 +146,11 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
 }
 
 function optionResult(o: FitOption): string {
-  if (!o.fits && o.thenFits) return 'このあと〔紙におさめる〕でおさまる';
-  if (!o.fits) return `あと ${o.overflowCm.toFixed(1)}cm`;
-  if (o.readable) return 'おさまる';
-  if (o.minBodyMm > 0 && o.minBodyMm < 8.95) return `おさまる。本文が ${o.minBodyMm.toFixed(1)}mm になる`;
-  return `おさまる。小さい字が ${o.minTextMm.toFixed(1)}mm になる`;
+  if (!o.fits && o.thenFits) return 'このあと「はみ出しを自動調整」で収まります';
+  if (!o.fits) return `あと${o.overflowCm.toFixed(1)}cm`;
+  if (o.readable) return '収まります';
+  if (o.minBodyMm > 0 && o.minBodyMm < 8.95) return `収まります（本文が${o.minBodyMm.toFixed(1)}mmになります）`;
+  return `収まります（いちばん小さい文字が${o.minTextMm.toFixed(1)}mmになります）`;
 }
 
 export function FitPlanView({ view }: { view: FitPlanViewModel }) {
@@ -159,7 +159,7 @@ export function FitPlanView({ view }: { view: FitPlanViewModel }) {
     return (
       <p class={s.quiet} data-testid="fit-plan-wait">
         <Spinner size={14} />
-        おさめ方をさがしている…
+        収める方法を探しています…
       </p>
     );
   }
@@ -185,8 +185,8 @@ export function FitPlanView({ view }: { view: FitPlanViewModel }) {
   if (!plan || plan.fits) return null;
   const head =
     plan.best.overflowY > 0
-      ? `目もりを端まで使っても、あと ${plan.best.overflowCm.toFixed(1)}cm 入りきらない`
-      : '目もりだけでおさめると、字が小さくなりすぎる';
+      ? `文字サイズと余白を限界まで小さくしても、あと${plan.best.overflowCm.toFixed(1)}cm収まりません`
+      : '文字サイズと余白だけで収めると、文字が小さくなりすぎます';
   return (
     <div class={s.plan} data-testid="fit-plan-options">
       <p class={s.planHead}>{head}</p>
@@ -214,7 +214,7 @@ export function FitPlanView({ view }: { view: FitPlanViewModel }) {
           ))}
         </ul>
       ) : (
-        <p class={s.quiet}>ブロックの場所を変えると、おさまることがある</p>
+        <p class={s.quiet}>ブロックの配置を変えると収まる場合があります</p>
       )}
     </div>
   );

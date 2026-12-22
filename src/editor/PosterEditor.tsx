@@ -16,7 +16,7 @@ import type { RoomStore } from '../contracts/store.ts';
 import type { Member } from '../contracts/room.ts';
 import { Poster } from '../poster/index.ts';
 import type { PosterInternalProps } from '../poster/index.ts';
-import { Avatar, Icon, SushiCursor } from '../ui/index.ts';
+import { Avatar, Icon, SushiCursor, type IconName } from '../ui/index.ts';
 import { createController, rotateHandle } from './controller.ts';
 import { placeSpillTag } from './spill.ts';
 import { shapeKey } from './tree.ts';
@@ -24,7 +24,19 @@ import type { Controller } from './controller.ts';
 import type { View } from './view.ts';
 import s from './editor.module.css';
 
-export type PosterEditorAllProps = PosterEditorProps & { ref?: Ref<PosterEditorHandle> };
+/** 選んだイラストのそばの帯に、外から足すボタン（清書する・言葉で修正 など）。帯の左に、この順で並ぶ */
+export interface StickerToolItem {
+  id: string;
+  label: string;
+  icon?: IconName;
+  onClick: () => void;
+}
+
+export type PosterEditorAllProps = PosterEditorProps & {
+  ref?: Ref<PosterEditorHandle>;
+  /** 選んでいるイラスト（ステッカーの id）に出す、足しのボタン。無ければ「文字の後ろへ」「外す」だけ */
+  stickerTools?: (stickerId: string) => readonly StickerToolItem[];
+};
 
 export function PosterEditor(props: PosterEditorAllProps) {
   const propsRef = useRef(props);
@@ -44,7 +56,7 @@ export function PosterEditor(props: PosterEditorAllProps) {
   useImperativeHandle(props.ref, () => ctrl.handle, [ctrl]);
 
   return (
-    <div ref={stage} class={s.stage} tabIndex={0} role="application" aria-label="ポスター" aria-roledescription="編集の舞台" data-editor-stage="" data-tool={props.tool}>
+    <div ref={stage} class={s.stage} tabIndex={0} role="application" aria-label="ポスター" aria-roledescription="編集エリア" data-editor-stage="" data-tool={props.tool}>
       <div class={s.shadow} aria-hidden="true" />
       <div ref={world} class={s.world}>
         <div ref={slot} class={`ui-poster-slot ${s.slot}`} style={{ pointerEvents: 'none' }}>
@@ -52,7 +64,7 @@ export function PosterEditor(props: PosterEditorAllProps) {
         </div>
       </div>
       <div class={s.edge} aria-hidden="true" />
-      <Overlay ctrl={ctrl} store={props.store} />
+      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} />
       <Cursors ctrl={ctrl} store={props.store} />
     </div>
   );
@@ -118,7 +130,7 @@ const scr = (v: View, r: Rect) => ({ left: v.tx + r.x * v.s, top: v.ty + r.y * v
 const px = (n: number) => `${Math.round(n * 10) / 10}px`;
 const boxStyle = (b: { left: number; top: number; width: number; height: number }) => ({ left: px(b.left), top: px(b.top), width: px(b.width), height: px(b.height) });
 
-function Overlay({ ctrl, store }: { ctrl: Controller; store: RoomStore }) {
+function Overlay({ ctrl, store, extraTools }: { ctrl: Controller; store: RoomStore; extraTools?: PosterEditorAllProps['stickerTools'] }) {
   const v = ctrl.view.value;
   const m = ctrl.metrics.value;
   const tool = ctrl.tool.value;
@@ -135,7 +147,7 @@ function Overlay({ ctrl, store }: { ctrl: Controller; store: RoomStore }) {
         </>
       ) : null}
       {tool === 'layout' && editable ? <LayoutLayer ctrl={ctrl} store={store} v={v} /> : null}
-      <StickerLayer ctrl={ctrl} store={store} v={v} active={tool === 'stickers' && editable} />
+      <StickerLayer ctrl={ctrl} store={store} v={v} active={tool === 'stickers' && editable} extraTools={extraTools} />
       {tool === 'style' ? <StyleLayer ctrl={ctrl} v={v} /> : null}
       <DropGhostView ctrl={ctrl} />
       <DistanceCaption ctrl={ctrl} />
@@ -204,7 +216,7 @@ function SpillTag({ cm, left, top }: { cm: number; left: number; top: number }) 
   return (
     <div ref={ref} class={s.spillTag} data-ed-spill={String(cm)} style={{ left: px(left), top: px(top) }}>
       <Icon name="alert" size={16} />
-      紙から {cm.toFixed(1)} cm はみ出している
+      用紙から{cm.toFixed(1)}cmはみ出しています
     </div>
   );
 }
@@ -225,7 +237,7 @@ function LayoutLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v
     out.push(
       <div key="lock" class={s.lockPill} data-ed-lock="layout" data-owner={owner} style={{ left: px(v.tx + (sheet.w * v.s) / 2), top: px(v.ty >= 52 ? v.ty - 44 : Math.max(8, v.ty + 10)) }}>
         <Avatar kind={mem?.avatar ?? 'maguro'} name={mem?.name} size={28} />
-        {mem?.name ?? 'だれか'} がならべかえ中
+        {mem?.name ? `${mem.name}さん` : 'ほかのメンバー'}が並べ替え中
       </div>,
     );
     return <>{out}</>;
@@ -268,7 +280,7 @@ function LayoutLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v
       out.push(
         <div key="grip" class={s.grip} data-ed-grip={hb} style={{ left: px(g.x), top: px(g.y) }}>
           <Icon name="grip" size={16} />
-          {touchBlock === hb ? 'おしたまま動かす' : null}
+          {touchBlock === hb ? '長押しで移動' : null}
         </div>,
       );
     }
@@ -304,7 +316,7 @@ function LayoutLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v
     if (drag.refused) {
       out.push(
         <div key="no" class={`${s.tag} ${s.tagDim}`} data-ed-refused="" style={{ left: px(g.x), top: px(g.y + g.h + 8) }}>
-          ここには入らない
+          ここには置けません
         </div>,
       );
     }
@@ -313,7 +325,7 @@ function LayoutLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v
   return <>{out}</>;
 }
 
-function StickerLayer({ ctrl, store, v, active }: { ctrl: Controller; store: RoomStore; v: View; active: boolean }) {
+function StickerLayer({ ctrl, store, v, active, extraTools }: { ctrl: Controller; store: RoomStore; v: View; active: boolean; extraTools?: PosterEditorAllProps['stickerTools'] }) {
   const d = store.design.value;
   const locks = store.locks.value;
   const lifted = ctrl.lifted.value;
@@ -332,7 +344,7 @@ function StickerLayer({ ctrl, store, v, active }: { ctrl: Controller; store: Roo
       out.push(
         <div key={`lk-${id}`} class={s.lockWindow} data-ed-lock={id} data-owner={l.uid} data-other-window="" style={{ left: px(v.tx + b.cx * v.s), top: px(v.ty + (b.cy - b.h / 2) * v.s - 6) }}>
           <Icon name="lock" size={14} />
-          ほかの窓で使っている
+          別のウィンドウで操作中
         </div>,
       );
       continue;
@@ -408,19 +420,37 @@ function StickerLayer({ ctrl, store, v, active }: { ctrl: Controller; store: Roo
       const by = Math.min(vp.h - 48, v.ty + (b.cy + half) * v.s + 14);
       out.push(
         <div key="tools" class={s.tools} data-ed-ui="" style={{ left: px(cx), top: px(by) }}>
-          <button type="button" class={s.toolBtn} data-ed-layer={st.layer} onClick={() => ctrl.toggleLayer()} title={st.layer === 'front' ? '文字のうしろに回す' : '文字の上に出す'}>
+          {safeTools(extraTools, sel).map((t) => (
+            <button type="button" key={t.id} class={s.toolBtn} data-ed-tool={t.id} onClick={() => t.onClick()}>
+              {t.icon ? <Icon name={t.icon} size={16} /> : null}
+              {t.label}
+            </button>
+          ))}
+          {safeTools(extraTools, sel).length > 0 ? <span class={s.toolSep} aria-hidden="true" /> : null}
+          <button type="button" class={s.toolBtn} data-ed-layer={st.layer} onClick={() => ctrl.toggleLayer()} title={st.layer === 'front' ? '文字の後ろに移動' : '文字の前に移動'}>
             <Icon name="layout" size={16} />
-            {st.layer === 'front' ? '文字のうしろへ' : '文字の上へ'}
+            {st.layer === 'front' ? '文字の後ろへ' : '文字の前へ'}
           </button>
-          <button type="button" class={`${s.toolBtn} ${s.toolDanger}`} data-ed-remove="" onClick={() => ctrl.removeSelected()} title="この絵をはずす">
+          <button type="button" class={`${s.toolBtn} ${s.toolDanger}`} data-ed-remove="" onClick={() => ctrl.removeSelected()} title="このイラストを外す">
             <Icon name="close" size={16} />
-            はずす
+            外す
           </button>
         </div>,
       );
     }
   }
   return <>{out}</>;
+}
+
+/** 足しのボタンを読む（外の関数がこけても、帯は出す） */
+function safeTools(fn: PosterEditorAllProps['stickerTools'], id: string): readonly StickerToolItem[] {
+  if (!fn) return [];
+  try {
+    const r = fn(id);
+    return Array.isArray(r) ? r : [];
+  } catch {
+    return [];
+  }
 }
 
 function StyleLayer({ ctrl, v }: { ctrl: Controller; v: View }) {
@@ -436,7 +466,7 @@ function StyleLayer({ ctrl, v }: { ctrl: Controller; v: View }) {
       const r = scr(v, same.rects[0]);
       out.push(
         <div key="kt" class={s.partTag} data-ed-keypart={key} style={{ left: px(Math.max(4, r.left)), top: px(Math.max(28, r.top - 4)) }}>
-          {PART_NAMES[key]}　Enter でえらぶ
+          {PART_NAMES[key]}　Enter で選択
         </div>,
       );
     }
@@ -464,9 +494,9 @@ function DropGhostView({ ctrl }: { ctrl: Controller }) {
 }
 
 const DIST_TEXT: Record<string, string> = {
-  '3m': '3 m はなれて見たときの大きさ（画面から 50 cm で見たとき。目安）',
-  '1.5m': '1.5 m はなれて見たときの大きさ（画面から 50 cm で見たとき。目安）',
-  actual: '印刷したときと同じ大きさ（画面によって少しちがう。目安）',
+  '3m': '3m離れて見たときの大きさ（画面から50cmで見た場合の目安）',
+  '1.5m': '1.5m離れて見たときの大きさ（画面から50cmで見た場合の目安）',
+  actual: '印刷したときと同じ大きさ（画面によって少し異なります。目安）',
 };
 
 function DistanceCaption({ ctrl }: { ctrl: Controller }) {
@@ -534,7 +564,7 @@ function Cursors({ ctrl, store }: { ctrl: Controller; store: RoomStore }) {
       if (id === store.uid) continue;
       const m = members.find((x) => x.uid === id);
       if (!m) continue;
-      const note = locks.layout?.uid === id ? 'ならべ中' : Object.entries(locks).some(([k, l]) => k !== 'layout' && k !== 'theme' && l.uid === id) ? 'うごかし中' : undefined;
+      const note = locks.layout?.uid === id ? '並べ替え中' : Object.entries(locks).some(([k, l]) => k !== 'layout' && k !== 'theme' && l.uid === id) ? '移動中' : undefined;
       out.push({ id, avatar: m.avatar, name: m.name, note });
     }
     return JSON.stringify(out);

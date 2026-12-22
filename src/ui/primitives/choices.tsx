@@ -115,7 +115,7 @@ export function Swatch({ color, name, selected, onClick, disabled, role = 'butto
     >
       <span class={s.swatchDisc} style={{ background: discBackground(color) }} />
       {selected && (
-        <span class={s.swatchCheck} style={{ color: dark ? '#fff' : '#2a2420' }}>
+        <span class={s.swatchCheck} style={{ color: dark ? '#fff' : '#2a2f45' }}>
           <Icon name="check" size={16} stroke={2.6} />
         </span>
       )}

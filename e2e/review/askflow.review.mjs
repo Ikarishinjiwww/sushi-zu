@@ -1,9 +1,9 @@
 /**
  * レビュー: 「ことばでたのむ」を練習用の鍵（mock）で、本物の Firebase の部屋で動かす。
- *  - 組員が画面からたのむ → 進行役の処理役が受けて、案が返る
+ *  - メンバーが画面からたのむ → 進行役の処理役が受けて、案が返る
  *  - 外（api.anthropic.com / api.openai.com）へのリクエストが 0 件
  *  - 進行役が処理の途中で読みこみ直す → たのみごとが「動いている」のまま残らない
- *  - 進行役が処理役を止める（helper off）→ 組員の欄が送れないまま固まらない
+ *  - 進行役が処理役を止める（helper off）→ メンバーの欄が送れないまま固まらない
  *   node e2e/review/askflow.review.mjs
  */
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -28,9 +28,9 @@ await withQuietServer(5198, async (base) => {
     await M.context.route(/api\.(anthropic|openai)\.com/, (r) => { outside.push(r.request().url()); r.abort(); });
     await until(M.page, () => window.__app?.store?.me.value && window.__app.store.phase.value === 'ready', null, 20000);
     await H.page.evaluate(() => window.__app.store.setMission('funiki'));
-    check('組員から見て、進行役が受けつけている', await until(M.page, () => window.__app.store.helperAlive.value, null, 30000));
+    check('メンバーから見て、進行役が受けつけている', await until(M.page, () => window.__app.store.helperAlive.value, null, 30000));
     await sleep(1500);
-    // 組員がふんいきの欄でたのむ
+    // メンバーがふんいきの欄でたのむ
     const box = M.page.locator('[data-testid=ask][data-target=theme] textarea, [data-testid=ask][data-target=theme] input').first();
     await box.fill('もう少しあたたかく');
     await box.press('Enter');
@@ -48,14 +48,14 @@ await withQuietServer(5198, async (base) => {
     const ended = await until(M.page, (n) => { const r = window.__app.store.requests.peek(); return r.length > n && r.every((x) => x.status === 'done' || x.status === 'error'); }, before, 120000);
     check('進行役が読みこみ直しても、たのみごとが終わる（done か error）', ended, JSON.stringify(await M.page.evaluate(() => window.__app.store.requests.peek().map((r) => [r.status, r.note, r.error]))));
 
-    // 処理役を止める（設定で off）→ 組員の欄
+    // 処理役を止める（設定で off）→ メンバーの欄
     await H.page.evaluate(() => window.__app.ctx.helperSig.peek()?.stop?.());
     await M.page.evaluate(() => window.__app.store.request('みどりっぽく', 'theme'));
     await sleep(2000);
     await H.page.evaluate(() => window.__app.ctx.helperSig.peek()?.destroy?.());
     await H.page.close();
     const off = await until(M.page, () => !window.__app.store.helperAlive.value, null, 60000);
-    check('進行役が閉じると、組員の欄が「いまは たのめない」になる（60 秒以内）', off);
+    check('進行役が閉じると、メンバーの欄が「いまは たのめない」になる（60 秒以内）', off);
     const offShown = await until(M.page, () => !!document.querySelector('[data-testid=ask-off]'), null, 5000);
     check('「いまは たのめない」の 1 行が出る', offShown);
     check('外へのリクエストが 0 件', outside.length === 0, outside.slice(0, 3).join(' '));

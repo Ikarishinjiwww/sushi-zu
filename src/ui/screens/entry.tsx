@@ -1,28 +1,77 @@
+import { Fragment } from 'preact';
+import { useState } from 'preact/hooks';
 import { SUSHI_AVATARS, SUSHI_LABEL, type SushiAvatar } from '../../contracts/room.ts';
 import { Sushi } from '../art/sushi.tsx';
-import { SushiCursor } from '../primitives/avatar.tsx';
 import { Button } from '../primitives/Button.tsx';
 import { TextField, countChars } from '../primitives/inputs.tsx';
+import { PROMISES } from '../guide/HelpSheet.tsx';
 import s from './screens.module.css';
 
-/** 大きなお皿（入る画面のすしの台） */
-function BigPlate() {
+/** 粘土の白いお皿（すしが並ぶ台）。CSS で描く */
+function Plate({ kinds, big, wide }: { kinds: readonly SushiAvatar[]; big?: SushiAvatar | null; wide?: boolean }) {
+  // 選んだアイコンを、まんなかに乗せる（同じすしが 2 つ並ばないように、元の場所とまんなかを入れかえる）
+  const mid = Math.floor(kinds.length / 2);
+  const list = [...kinds];
+  if (big) {
+    const at = list.indexOf(big);
+    if (at >= 0) list[at] = list[mid]!;
+    list[mid] = big;
+  }
   return (
-    <svg class={s.heroPlate} viewBox="0 0 200 60" aria-hidden="true">
-      <ellipse cx="100" cy="34" rx="96" ry="24" fill="rgba(60,40,20,.18)" />
-      <ellipse cx="100" cy="29" rx="96" ry="25" fill="#fff" stroke="#2a2420" stroke-width="2.4" />
-      <ellipse cx="100" cy="27" rx="66" ry="14" fill="none" stroke="#e7dcc8" stroke-width="2.4" />
-      <ellipse cx="100" cy="29" rx="96" ry="25" fill="none" stroke="#2c3d63" stroke-width="5" stroke-dasharray="1 12" stroke-linecap="round" opacity=".55" />
-    </svg>
+    <div class={wide ? `${s.plate} ${s.plateWide}` : s.plate} aria-hidden="true">
+      {list.map((kind, i) => {
+        const center = i === mid;
+        return (
+          <span class={center ? `${s.plateSushi} ${s.plateCenter}` : s.plateSushi} key={`${kind}-${i}`} data-i={i}>
+            <Sushi kind={kind} size={center ? 104 : 92} />
+          </span>
+        );
+      })}
+    </div>
   );
 }
 
-function SmallPlate({ w }: { w: number }) {
+/** 約束の 1 行。長い行は「。」のあとで改行し、終わりの（約40分）は小さく添える */
+export function PromiseText({ text }: { text: string }) {
+  const m = /^(.*?)(（[^）]+）)$/.exec(text);
+  const body = m ? m[1]! : text;
+  const note = m ? m[2] : null;
+  const parts = body.length > 30 ? body.split(/(?<=。)/) : [body];
+  // 添え書き（約40分）が、それだけで次の行に落ちないよう、直前の語（4 字）といっしょに折らない塊にする
+  const last = parts[parts.length - 1] ?? '';
+  const tail = note ? Array.from(last).slice(-4).join('') : '';
+  const lastHead = note ? Array.from(last).slice(0, -4).join('') : last;
   return (
-    <svg class={s.ridePlate} width={w} height={w * 0.3} viewBox="0 0 100 30" aria-hidden="true">
-      <ellipse cx="50" cy="15" rx="48" ry="13" fill="#fff" stroke="#2a2420" stroke-width="2" />
-      <ellipse cx="50" cy="14" rx="32" ry="7" fill="none" stroke="#e7dcc8" stroke-width="2" />
-    </svg>
+    <span>
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 && <br />}
+          {i < parts.length - 1 ? p : lastHead}
+        </Fragment>
+      ))}
+      {note && (
+        <span class={s.promiseTail}>
+          {tail}
+          <small class={s.promiseNote}>{note}</small>
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** 3 つの約束（入る画面の左。ヘルプと同じ文。番号は、ミントの輪に数字） */
+function Promises() {
+  return (
+    <ol class={s.promises}>
+      {PROMISES.map((p, i) => (
+        <li key={p}>
+          <span class={s.promiseNo} aria-hidden="true">
+            {i + 1}
+          </span>
+          <PromiseText text={p} />
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -30,46 +79,38 @@ function SmallPlate({ w }: { w: number }) {
 
 export interface LandingScreenProps {
   onCreate: () => void;
+  /** 「ひとりで試す」（このパソコンだけのルーム）。無ければ出さない */
+  onSolo?: () => void;
   busy?: boolean;
 }
 
-/** 入口: のれんをくぐると、カウンターにすしが流れている */
-export function LandingScreen({ onCreate, busy }: LandingScreenProps) {
-  const row = [...SUSHI_AVATARS, ...SUSHI_AVATARS];
+/**
+ * 最初の画面（ホストがルームを作成する）。8 つのすしが白いお皿に並び、その下に主ボタン 1 つ。
+ * 「ひとりで試す」は、主ボタンの下に、何ができるかの 1 行といっしょに 1 か所だけ。
+ */
+export function LandingScreen({ onCreate, onSolo, busy }: LandingScreenProps) {
   return (
     <div class={s.landing} data-testid="landing">
-      <div class={s.noren}>
-        <span class={s.rod} aria-hidden="true" />
-        <span class={s.cloth} aria-hidden="true" />
-        <span class={s.cloth} aria-hidden="true" />
-        <span class={s.cloth} aria-hidden="true" />
-        <div class={s.norenText}>
-          <h1 class={s.norenName}>すしーず</h1>
-          <span class={s.norenSub}>ポスター工房</span>
-        </div>
-      </div>
-      <div class={s.counter}>
-        <p class={s.pitch}>
-          みんなで同じ 1 枚を見て、さわって、
-          <br />
-          ポスターの見た目を決める。
-        </p>
+      <div class={s.landingInner}>
+        <Plate kinds={SUSHI_AVATARS} wide />
+        <h1 class={s.brandTitle}>
+          すしーず<span class={s.brandSub}>ポスター工房</span>
+        </h1>
+        <p class={s.pitch}>同じ1枚を全員で見ながら、ポスターのデザインを決めましょう。</p>
         <div class={s.cta}>
           <Button variant="primary" size="lg" icon="plus" busy={busy} onClick={onCreate} data-testid="create-room">
-            部屋をつくる
+            ルームを作成
           </Button>
-          <p class={s.ctaNote}>リンクをもらった人は、そのリンクを開くだけで入れる</p>
+          <p class={s.ctaNote}>招待された人は、受け取ったリンクをそのまま開いてください</p>
         </div>
-        <div class={s.landingLane} aria-hidden="true">
-          <div class={s.conveyor}>
-            {row.map((k) => (
-              <span class={s.ride}>
-                <Sushi kind={k} size={64} />
-                <SmallPlate w={84} />
-              </span>
-            ))}
+        {onSolo && (
+          <div class={s.solo}>
+            <Button variant="quiet" onClick={onSolo} disabled={busy} data-testid="create-solo">
+              ひとりで試す
+            </Button>
+            <p class={s.soloNote}>このパソコンだけで試せます。ほかの人とはつながりません</p>
           </div>
-        </div>
+        )}
       </div>
     </div>
   );
@@ -84,42 +125,33 @@ export interface JoinScreenProps {
   onName: (v: string) => void;
   avatar: SushiAvatar | null;
   onAvatar: (k: SushiAvatar) => void;
-  /** ほかの人が選んだすし → その人の呼び名 */
+  /** ほかの人が選んだアイコン → その人の名前 */
   taken: Partial<Record<SushiAvatar, string>>;
   onJoin: () => void;
   busy?: boolean;
-  /** 部屋の名前など、上に小さく */
+  /** ルームの名前など、上に小さく */
   roomNote?: string;
 }
 
-/** 呼び名と、すしを選ぶ。選んだすしが左のお皿に乗る */
+const PLATE5: SushiAvatar[] = ['maguro', 'ebi', 'tamago', 'ikura', 'kappa'];
+
+/** 入る画面。左に 3 つの約束、右に名前とアイコン。選んだアイコンが、お皿のまんなかに乗る */
 export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy, roomNote }: JoinScreenProps) {
   const n = countChars(name.trim());
   const ready = n > 0 && n <= NAME_MAX && !!avatar && !taken[avatar];
-  const missing = !avatar ? 'すしを 1 つ選ぶと入れる' : n === 0 ? '呼び名を入れると入れる' : n > NAME_MAX ? `呼び名は ${NAME_MAX} 字まで` : '';
+  const missing = !avatar ? 'アイコンを1つ選んでください' : n === 0 ? '名前を入力してください' : n > NAME_MAX ? `名前は${NAME_MAX}文字までです` : '';
+  // ほかの人が使っているアイコンを押したとき、だれが使っているかを 1 行で言う（下に人の名前を出すと、すしの名前に見えるため）
+  const [takenNote, setTakenNote] = useState('');
   return (
     <div class={s.screen}>
       <div class={s.join} data-testid="join">
-        <div class={s.hero} aria-live="polite">
-          <div class={s.heroStage}>
-            <BigPlate />
-            {avatar && (
-              <span class={s.heroSushi} key={avatar}>
-                <Sushi kind={avatar} size={150} />
-              </span>
-            )}
-          </div>
-          <span class={s.heroName}>{avatar ? SUSHI_LABEL[avatar] : 'どのすしにする？'}</span>
-          {!avatar && <span class={s.heroHint}>すしを選ぶと、このお皿に乗る</span>}
-          {avatar && (
-            <>
-              <div class={s.heroCursor} aria-hidden="true">
-                <SushiCursor kind={avatar} name={name.trim() || '呼び名'} x={40} y={4} />
-              </div>
-              <span class={s.heroHint}>みんなの画面では、この形で見える</span>
-            </>
-          )}
-        </div>
+        <section class={s.intro} aria-live="polite">
+          <h1 class={s.brandTitle}>
+            すしーず<span class={s.brandSub}>ポスター工房</span>
+          </h1>
+          <Plate kinds={PLATE5} big={avatar} />
+          <Promises />
+        </section>
         <form
           class={s.joinCard}
           onSubmit={(e) => {
@@ -127,13 +159,19 @@ export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy
             if (ready && !busy) onJoin();
           }}
         >
-          <h1 class={s.joinTitle}>呼び名と、すしを選ぶ</h1>
-          <p class={s.joinLead}>{roomNote ?? '本名でなくてよい。みんなが分かる名前に'}</p>
-          <TextField label="呼び名" value={name} onInput={onName} max={NAME_MAX} placeholder="たとえば あお" size="lg" enterKeyHint="go" data-testid="join-name" />
-          <div>
-            <p class={s.pickLabel} id="pick-label">
-              すし
-            </p>
+          {roomNote && <p class={s.joinNote}>{roomNote}</p>}
+          <h2 class={s.joinTitle}>名前とアイコンを選んで参加</h2>
+          <TextField label="名前" value={name} onInput={onName} max={NAME_MAX} placeholder="例：あお" hint="ニックネームでOK" enterKeyHint="go" data-testid="join-name" />
+          <div class={s.pickBlock}>
+            <div class={s.pickHead}>
+              <p class={s.pickLabel} id="pick-label">
+                アイコン
+              </p>
+              {/* 使用中のアイコンを押したとき、だれが使っているかを見出しの右に 1 行で（高さを増やさない） */}
+              <p class={s.pickNote} role="status" data-testid="pick-note">
+                {takenNote}
+              </p>
+            </div>
             <div class={s.picks} role="radiogroup" aria-labelledby="pick-label">
               {SUSHI_AVATARS.map((k) => {
                 const who = taken[k];
@@ -143,25 +181,34 @@ export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy
                     role="radio"
                     aria-checked={avatar === k ? 'true' : 'false'}
                     class={s.pick}
-                    disabled={!!who}
-                    aria-label={who ? `${SUSHI_LABEL[k]}（${who} が選んだ）` : SUSHI_LABEL[k]}
-                    onClick={() => onAvatar(k)}
+                    aria-disabled={who ? 'true' : undefined}
+                    data-taken={who ? 'true' : undefined}
+                    aria-label={who ? `${SUSHI_LABEL[k]}（${who}さんが使用中）` : SUSHI_LABEL[k]}
+                    title={who ? `${who}さんが使用中です` : undefined}
+                    onClick={() => {
+                      if (who) {
+                        setTakenNote(`${SUSHI_LABEL[k]}は、${who}さんが使用中です`);
+                        return;
+                      }
+                      setTakenNote('');
+                      onAvatar(k);
+                    }}
+                    key={k}
                   >
                     <span class={s.pickArt}>
-                      <Sushi kind={k} size={44} />
+                      <Sushi kind={k} size={58} />
                     </span>
-                    {who ? <span class={s.pickTaken}>{who}</span> : <span class={s.pickName}>{SUSHI_LABEL[k]}</span>}
+                    {who ? <span class={s.pickTaken}>使用中</span> : <span class={s.pickName}>{SUSHI_LABEL[k]}</span>}
                   </button>
                 );
               })}
             </div>
           </div>
-          <Button type="submit" variant="primary" size="lg" block disabled={!ready} busy={busy} iconEnd="chevronRight" data-testid="join-submit">
-            {ready ? '部屋に入る' : missing}
+          <Button type="submit" variant="primary" size="lg" block disabled={!ready} busy={busy} class={s.joinGo} data-testid="join-submit">
+            {ready ? '参加する' : missing}
           </Button>
         </form>
       </div>
     </div>
   );
 }
-

@@ -2,6 +2,7 @@
  * 「いま、どの文字が見えているか」と、本当の文字のファイルを読む・忘れる。
  * あつまる のパネルと、進行役の道具の両方で使う。ファイルはこの端末の中だけに入る。
  */
+import { sealPack } from '../../store/index.ts';
 import { useRef, useState } from 'preact/hooks';
 import type { PackSource } from '../../contracts/store.ts';
 import { Button, Icon } from '../../ui/index.ts';
@@ -9,20 +10,48 @@ import type { AppContextX } from '../context.ts';
 import s from '../app.module.css';
 
 export function packLine(source: PackSource, kind: 'dummy' | 'real'): { main: string; sub: string; real: boolean } {
-  if (source === 'shared') return { main: '本当の文字が見えている', sub: '進行役から届いたもの。この部屋のあいだだけ使う', real: true };
+  if (source === 'shared') return { main: '本番の文章を表示中', sub: 'ホストから共有された文章です。このルームの中だけで使われます', real: true };
   if (source === 'file') {
     return kind === 'real'
-      ? { main: '本当の文字が見えている', sub: 'このパソコンに読みこんだもの。ほかの人には送られない', real: true }
-      : { main: 'ファイルの文字が見えている', sub: 'このパソコンに読みこんだもの（ためし用のファイル）', real: false };
+      ? { main: '本番の文章を表示中', sub: 'このパソコンに読み込んだ文章です。ほかの人には送信されません', real: true }
+      : { main: 'ファイルの文章を表示中', sub: 'このパソコンに読み込んだ文章です（サンプルのファイル）', real: false };
   }
-  return { main: 'いまは ためし用の文字', sub: '本当の文字のファイルを読みこむと、ポスターの文字が入れかわる', real: false };
+  return { main: 'いまはサンプルの文章です', sub: '本番の文章ファイルを読み込むと、ポスターの文章が入れ替わります', real: false };
+}
+
+/**
+ * 読みこめたあと。読み込みは、このパソコンだけ（メンバーの画面には配らない）。
+ * メンバーにも表示するかは、ホストが自分で決める別の操作（sharePackToMembers・ホストメニューの共有のスイッチ）。
+ */
+export async function afterPackLoaded(ctx: AppContextX): Promise<void> {
+  ctx.toast({ text: '本番の文章を読み込みました（このパソコンだけに表示）', tone: 'good' });
+}
+
+/** 確認の 1 文（「メンバーにも表示」を押したとき） */
+export const SHARE_PACK_CONFIRM = '本番の文章を、暗号化してメンバーの画面にも表示します';
+
+/**
+ * 読み込んだ本番の文章を、メンバーの画面にも表示する（暗号化してルームに置く。鍵は招待リンクの中だけ）。
+ * ホストメニューの共有のスイッチと同じ操作。できたら true。
+ */
+export async function sharePackToMembers(ctx: AppContextX): Promise<boolean> {
+  const { store, link, packs } = ctx;
+  if (!store.isHost.peek() || !link.key || packs.source.peek() !== 'file') return false;
+  try {
+    store.setSealed(await sealPack(packs.pack.peek(), link.key));
+    ctx.toast({ text: '本番の文章を、メンバーの画面にも表示しました', tone: 'good' });
+    return true;
+  } catch {
+    ctx.toast({ text: '表示できませんでした。もう一度お試しください', tone: 'warn' });
+    return false;
+  }
 }
 
 export async function loadPackFile(ctx: AppContextX, file: File | Blob | null | undefined): Promise<boolean> {
   if (!file) return false;
   const r = await ctx.packs.loadFile(file);
   if (r.ok) {
-    ctx.toast({ text: '本当の文字を読みこんだ。このパソコンの中だけで使う', tone: 'good' });
+    await afterPackLoaded(ctx);
     return true;
   }
   ctx.toast({ text: r.reason, tone: 'warn', ttl: 8000 });
@@ -63,7 +92,7 @@ export function PackControls({ ctx, showDrop = true, compact = false, hideLine =
     setReason('');
     const r = await ctx.packs.loadFile(f);
     setBusy(false);
-    if (r.ok) ctx.toast({ text: '本当の文字を読みこんだ。このパソコンの中だけで使う', tone: 'good' });
+    if (r.ok) await afterPackLoaded(ctx);
     else {
       setReason(r.reason);
       ctx.toast({ text: r.reason, tone: 'warn', ttl: 8000 });
@@ -79,7 +108,7 @@ export function PackControls({ ctx, showDrop = true, compact = false, hideLine =
         <span class={s.packCompactText}>{line.main}</span>
         {source === 'dummy' && (
           <Button size="sm" variant="quiet" busy={busy} onClick={picker.open} data-testid="pack-peek-pick">
-            読みこむ
+            読み込む
           </Button>
         )}
         {picker.el}
@@ -102,13 +131,13 @@ export function PackControls({ ctx, showDrop = true, compact = false, hideLine =
       </div>
       {shared.state === 'cannot' && source !== 'shared' && (
         <p class={s.packWarn} role="status">
-          進行役が本当の文字を配っているけれど、このリンクでは開けない。進行役からリンクをもらい直して
+          ホストが本番の文章を共有していますが、このリンクでは開けません。ホストにリンクをもう一度送ってもらってください
         </p>
       )}
       {source !== 'shared' && (
         <div class={s.packActions}>
           <Button size="sm" variant={line.real ? 'plain' : 'primary'} icon="sheet" busy={busy} onClick={picker.open} data-testid="pack-pick">
-            {source === 'file' ? 'べつのファイルを読む' : '本当の文字を読みこむ'}
+            {source === 'file' ? '別のファイルを読み込む' : '本番の文章を読み込む'}
           </Button>
           {source === 'file' && (
             <Button
@@ -117,11 +146,11 @@ export function PackControls({ ctx, showDrop = true, compact = false, hideLine =
               icon="undo"
               onClick={() => {
                 setReason('');
-                void ctx.packs.forget().then(() => ctx.toast({ text: 'ためし用の文字にもどした', tone: 'info', ttl: 3500 }));
+                void ctx.packs.forget().then(() => ctx.toast({ text: 'サンプルの文章に戻しました', tone: 'info', ttl: 3500 }));
               }}
               data-testid="pack-forget"
             >
-              ためし用にもどす
+              サンプルに戻す
             </Button>
           )}
         </div>
@@ -131,7 +160,7 @@ export function PackControls({ ctx, showDrop = true, compact = false, hideLine =
           {reason}
         </p>
       )}
-      {showDrop && source === 'dummy' && <p class={s.packHint}>ファイルを、この画面のどこかに落としても読みこめる</p>}
+      {showDrop && source === 'dummy' && <p class={s.packHint}>ファイルをこの画面にドロップしても読み込めます</p>}
       {picker.el}
     </div>
   );

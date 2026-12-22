@@ -13,6 +13,7 @@ import type { AppContext } from '../../contracts/app.ts';
 import type { PosterAssets, PosterMetrics } from '../../contracts/poster.ts';
 import { Poster, printPoster } from '../../poster/index.ts';
 import { Button, Dialog, Icon, ProgressDots, Spinner } from '../../ui/index.ts';
+import { useFilePicker } from '../shared/PackControls.tsx';
 import { NOT_CHROMIUM_NOTE, assetsInUse, createPrintRunner, isChromium, waitSettled, type Mounted, type PrintStage } from './flow.ts';
 import s from './print.module.css';
 
@@ -20,7 +21,7 @@ export { assetsInUse, createPrintRunner, waitSettled } from './flow.ts';
 
 const runner = createPrintRunner();
 
-export const PRINT_TIPS = ['送信先は「PDF に保存」', '用紙の大きさは変えない', '「背景のグラフィック」に✓'];
+export const PRINT_TIPS = ['送信先で「PDF に保存」を選びます', '用紙サイズは変更しません', '「背景のグラフィック」にチェックを入れます'];
 
 /** 見えないところに、印刷用のポスターを組む */
 function mountHidden(ctx: AppContext, images: Record<string, string | null>, onMetrics: (m: PosterMetrics) => void): Mounted {
@@ -71,6 +72,18 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
   const busy = !!stage || runner.busy;
   // Chrome・Edge 以外では、紙の大きさが A0 にならないことがある（止めはしない。先にそう言う）
   const chromium = isChromium();
+  // サンプルの文章のままなら、この確認の中から本番の文章を読み込める（集合のパネル・ホストメニューと同じ読み込み）
+  const [loading, setLoading] = useState(false);
+  const picker = useFilePicker('.json,application/json', async (f) => {
+    setLoading(true);
+    try {
+      const r = await ctx.packs.loadFile(f);
+      if (r.ok) ctx.toast({ text: '本番の文章を読み込みました（このパソコンだけに表示）', tone: 'good' });
+      else ctx.toast({ text: r.reason, tone: 'warn', ttl: 8000 });
+    } finally {
+      setLoading(false);
+    }
+  });
 
   const start = () => {
     if (runner.busy || stage) return;
@@ -118,7 +131,7 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
     if (!p) return;
     void p.then((r) => {
       setStage(null);
-      if (r === 'failed') ctx.toast({ text: 'PDF の準備がうまくいかなかった。もう一度おして', tone: 'warn', ttl: 7000 });
+      if (r === 'failed') ctx.toast({ text: 'PDFを準備できませんでした。もう一度お試しください', tone: 'warn', ttl: 7000 });
     });
   };
 
@@ -127,16 +140,16 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
       ? ''
       : stage.s === 'gather'
         ? stage.total
-          ? `印刷用の絵を集めている ${stage.done ?? 0}/${stage.total}`
-          : '印刷用のポスターを組む'
+          ? `印刷用のイラストを準備中（${stage.done ?? 0}/${stage.total}）`
+          : '印刷用のポスターを準備中'
         : stage.s === 'mount' || stage.s === 'settle'
-          ? '印刷用のポスターを組んでいる'
-          : '印刷の画面をひらいている';
+          ? '印刷用のポスターを準備中'
+          : '印刷画面を開いています';
 
   return (
     <div class={s.wrap}>
       <Button variant={variant} size="lg" block={block} icon="sheet" busy={busy} onClick={start} data-testid="pdf">
-        PDF にする
+        PDFを作成
       </Button>
       {stage && (
         <p class={s.stage} role="status" data-testid="pdf-stage">
@@ -148,14 +161,14 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
       <Dialog
         open={confirm}
         onClose={() => setConfirm(false)}
-        title="PDF にする前に"
+        title="PDFを作成する前に"
         actions={
           <>
             <Button variant="quiet" onClick={() => setConfirm(false)}>
-              やめる
+              キャンセル
             </Button>
             <Button variant="primary" icon="sheet" onClick={go} data-testid="pdf-go">
-              {dummy ? 'このまま PDF にする' : 'PDF にする'}
+              {dummy ? 'このままPDFを作成' : 'PDFを作成'}
             </Button>
           </>
         }
@@ -168,16 +181,22 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
             </p>
           )}
           {dummy && (
-            <p class={s.ask} data-testid="pdf-dummy">
+            <div class={s.ask} data-testid="pdf-dummy">
               <Icon name="alert" size={18} />
-              <span>
-                このパソコンは、いま<b>ためし用のことば</b>で出している。本当の文字にするなら、先に「あつまる」で読みこむ
+              <span class={s.askBody}>
+                <span>
+                  <b>サンプルの文章のままです。</b>PDFを作る前に、本番の文章を読み込んでください
+                </span>
+                <Button size="sm" variant="plain" icon="sheet" busy={loading} onClick={picker.open} data-testid="pdf-load-pack">
+                  本番の文章を読み込む
+                </Button>
               </span>
-            </p>
+              {picker.el}
+            </div>
           )}
           {problems.length > 0 && (
             <div class={s.problems} data-testid="pdf-problems">
-              <span class={s.label}>気になるところ（このままでも作れる）</span>
+              <span class={s.label}>確認したい点（このままでも作成できます）</span>
               <ul>
                 {problems.map((p) => (
                   <li>{p}</li>
@@ -186,7 +205,7 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
             </div>
           )}
           <div class={s.tips}>
-            <span class={s.label}>このあと出る印刷の画面で</span>
+            <span class={s.label}>このあと開く印刷画面で</span>
             <ol class={s.tipList} data-testid="pdf-tips">
               {PRINT_TIPS.map((t, i) => (
                 <li>
@@ -196,7 +215,7 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
               ))}
             </ol>
           </div>
-          {trying && <p class={s.note}>ためし中のものは入らない。みんなに当てたものだけが PDF になる</p>}
+          {trying && <p class={s.note}>プレビュー中の変更は含まれません。全員に反映した内容だけがPDFになります</p>}
         </div>
       </Dialog>
     </div>

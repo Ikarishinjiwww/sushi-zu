@@ -7,10 +7,26 @@ import type { RoomStore } from '../../contracts/store.ts';
 import type { ConnectionState, MemberView } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 
+/**
+ * 上のバーのおはじきの並び: 入った順で、動かさない（ステップごとに入れかわると、自分の場所を毎回さがすことになる）。
+ * 店の members の並びは、つながり直し・読みこみ直しで変わることがあるので、このページで最初に見た順を覚えておく
+ */
+const seenOrder = new Map<string, number>();
+function orderOf(uid: string, joinedAt: number): number {
+  let n = seenOrder.get(uid);
+  if (n === undefined) {
+    // はじめて見た人: 入った時刻の順に（同じページで、あとから来た人は後ろ）
+    n = Number.isFinite(joinedAt) && joinedAt > 0 ? joinedAt : Date.now();
+    seenOrder.set(uid, n);
+  }
+  return n;
+}
+
 export function useMemberViews(store: RoomStore): MemberView[] {
   return useComputed(() => {
     const host = store.meta.value?.hostUid ?? '';
-    return store.members.value.map((m) => ({
+    const list = [...store.members.value].sort((a, b) => orderOf(a.uid, a.joinedAt) - orderOf(b.uid, b.joinedAt) || (a.uid < b.uid ? -1 : 1));
+    return list.map((m) => ({
       uid: m.uid,
       name: m.name,
       avatar: m.avatar,
@@ -51,10 +67,10 @@ export function connectionText(ctx: AppContextX): string {
   const solo = !ctx.link.firebase;
   const st = ctx.store.status.value;
   const nav = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
-  if (solo) return 'このブラウザの中だけの部屋。同じブラウザのほかのタブとそろう';
-  if (!nav || st === 'offline') return 'いまつながっていない。変えたものは手元に残り、つながると送られる';
-  if (st === 'connecting') return 'つないでいる';
-  return 'つながっている。みんなの画面とそろっている';
+  if (solo) return 'このブラウザの中だけのルームです。同じブラウザのほかのタブと同期します';
+  if (!nav || st === 'offline') return '接続が切れています。再接続すると、自動で続きから再開します';
+  if (st === 'connecting') return '接続しています…';
+  return '接続済みです。全員の画面と同期しています';
 }
 
 /**
@@ -74,14 +90,15 @@ export function useRecentError(ctx: AppContextX): string | null {
       setOn(null);
       return;
     }
-    setOn(/もどせ/.test(e) ? e.slice(0, 60) : WRITE_FAILED);
+    // 「元に戻せませんでした」（store の UNDO_OFFLINE）は、そのまま出す。古い言い方「もどせ」にも当てる
+    setOn(/戻せ|もどせ/.test(e) ? e.slice(0, 60) : WRITE_FAILED);
     const t = setTimeout(() => setOn(null), 8000);
     return () => clearTimeout(t);
   });
   return on;
 }
 
-export const WRITE_FAILED = '送れなかった変更がある。つながると送り直す';
+export const WRITE_FAILED = '送信できなかった変更があります。接続が戻ると再送信します';
 
 /** まだ届いていない書きこみが、ms より長く残っているか（バーに「送っているところ…」を出すため） */
 export const PENDING_SLOW_MS = 3000;

@@ -1,4 +1,4 @@
-/* ── 舞台: ポスターが置かれる台 ── */
+/* ── 舞台: ポスターが置かれる台。色を持たない灰。影があるのはポスターと、浮いているものだけ ── */
 .stage {
   box-sizing: border-box;
   position: relative;
@@ -7,24 +7,20 @@
   overflow: hidden;
   min-width: 0;
   min-height: 0;
-  background-color: var(--ui-stage);
-  /* 上から照らす、あたたかい灯り（動かない） */
-  background-image:
-    radial-gradient(ellipse 62% 70% at 50% 38%, rgba(255, 250, 240, 0.55), rgba(255, 250, 240, 0) 70%),
-    radial-gradient(ellipse 120% 90% at 50% 110%, rgba(60, 50, 40, 0.09), rgba(60, 50, 40, 0) 60%);
+  background-color: var(--ui-wall);
   isolation: isolate;
+  container-type: size;
+  container-name: stage;
+  /* 右のふちの縦の帯のぶん（帯があるときだけ） */
+  --ui-stage-rail: 0px;
+  --ui-dock-h: 58px;
 }
-.grain {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  opacity: 0.35;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .3  0 0 0 0 .25  0 0 0 .09 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+.stage:has(> [data-ui-dock] > [data-testid='stage-controls']) {
+  --ui-stage-rail: var(--ui-rail-w);
 }
 .layer {
   position: absolute;
-  inset: 0;
+  inset: 0 var(--ui-stage-rail) 0 0;
   z-index: 1;
 }
 .chrome {
@@ -39,9 +35,9 @@
 /* 上のふち: お知らせと札を、まんなかに縦に積む */
 .top {
   position: absolute;
-  top: 12px;
+  top: 14px;
   left: 16px;
-  right: 16px;
+  right: calc(16px + var(--ui-stage-rail));
   z-index: 6;
   display: flex;
   flex-direction: column;
@@ -52,45 +48,45 @@
 .top > * {
   pointer-events: auto;
 }
-/* 下のふちの列: 右に見え方の道具、左にためし中の帯。入りきらなければ帯が上の段へ（重ならない） */
+/*
+ * 下のふちの列（左にプレビューの帯）と、右のふちの縦の帯（見え方の道具）。
+ * 列は舞台いっぱいの透明な箱で、中のものだけが押せる。
+ */
 .dock {
+  --dock-t: 14px;
+  --dock-r: 14px;
+  --dock-b: 16px;
   position: absolute;
-  left: 16px;
-  right: 16px;
-  bottom: 16px;
+  inset: var(--dock-t) var(--dock-r) var(--dock-b) 18px;
   z-index: 6;
-  display: flex;
-  flex-direction: row-reverse;
-  flex-wrap: wrap-reverse;
-  /* wrap-reverse では、下のふちが cross-start。下でそろえる */
-  align-items: flex-start;
-  gap: 8px;
   pointer-events: none;
 }
 .dock > * {
   pointer-events: auto;
 }
+/* 右のふちの縦の帯: 舞台の右いっぱいの、白い細い列（左に 1px の線） */
 .dock > .controls {
-  position: relative;
-  right: auto;
-  bottom: auto;
-  flex: none;
+  position: absolute;
+  right: calc(-1 * var(--dock-r));
+  top: calc(-1 * var(--dock-t));
+  bottom: calc(-1 * var(--dock-b));
+  transform: none;
+  display: flex;
+  align-items: stretch;
 }
 .dock > .try {
-  position: relative;
-  left: auto;
-  bottom: auto;
-  flex: 1 1 360px;
-  max-width: max-content;
-  margin-right: auto;
-}
-
-/* お知らせ: 列の左下（ためし中の帯があれば、その上）。列の高さには入らない */
-.notices {
   position: absolute;
   left: 0;
-  bottom: var(--ui-notice-bottom, 0px);
-  max-width: var(--ui-notice-w, 50%);
+  bottom: 0;
+  max-width: calc(100% - var(--ui-stage-rail));
+}
+
+/* お知らせ: 帯の右（あきがあれば）か、帯のすぐ上。帯が無ければ左下 */
+.notices {
+  position: absolute;
+  left: var(--ui-notice-left, 0px);
+  bottom: var(--ui-notice-bottom, 7px);
+  max-width: min(var(--ui-notice-w, 50%), calc(100% - var(--ui-stage-rail)));
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -103,7 +99,7 @@
 /* 紙（見本用の箱。本番では src/editor が置く） */
 .sheetArea {
   position: absolute;
-  inset: 28px 28px 80px;
+  inset: max(22px, var(--ui-stage-reserve-top, 0px)) 26px calc(var(--ui-stage-reserve-bottom, 82px)) 26px;
   display: grid;
   place-items: center;
   container-type: size;
@@ -112,9 +108,14 @@
   position: relative;
   max-width: 100%;
   max-height: 100%;
+  border-radius: 0;
   background: #fff;
-  box-shadow: var(--ui-shadow-sheet);
-  transition: box-shadow var(--ui-d) var(--ui-ease);
+  box-shadow: var(--ui-lift-poster);
+  transition:
+    box-shadow var(--ui-d) var(--ui-ease),
+    outline-color var(--ui-d) var(--ui-ease);
+  outline: 3px solid transparent;
+  outline-offset: 6px;
 }
 .sheet[data-orientation='landscape'] {
   aspect-ratio: 4494 / 3179;
@@ -129,38 +130,32 @@
   inset: 0;
   z-index: 3;
 }
+/* プレビュー中: 紙のまわりにミントの輪（カードの「プレビュー中」と同じ色） */
 .sheetTrying {
-  outline: 2.5px dashed var(--ui-ai-600);
-  outline-offset: 7px;
+  /* B2: プレビュー中は、帯とカードの札で伝える（紙のまわりには何も付けない） */
 }
 .sheetInner {
   position: absolute;
   inset: 0;
   overflow: hidden;
 }
-/* みんなに当てたときに、紙の上をひと筋の光が通る */
+/* 全員に反映したとき: 紙が 250ms でやわらかくうつり変わる */
 .sweep {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
   z-index: 2;
+  background: #fff;
+  border-radius: 3px;
+  animation: settle 250ms var(--ui-ease) 1 both;
 }
-.sweep::before {
-  content: '';
-  position: absolute;
-  top: -20%;
-  bottom: -20%;
-  left: 0;
-  width: 38%;
-  background: linear-gradient(100deg, transparent, rgba(255, 248, 225, 0.65) 45%, rgba(255, 255, 255, 0.85) 50%, rgba(255, 248, 225, 0.65) 55%, transparent);
-  transform: translateX(-120%) skewX(-12deg);
-  animation: sweep 900ms var(--ui-ease) 1 both;
-  mix-blend-mode: soft-light;
-}
-@keyframes sweep {
+@keyframes settle {
+  from {
+    opacity: 0.7;
+  }
   to {
-    transform: translateX(360%) skewX(-12deg);
+    opacity: 0;
   }
 }
 :global(.ui-root[data-motion='reduce']) .sweep {
@@ -172,250 +167,312 @@
   }
 }
 
-/* ── 舞台の上の道具（右下） ── */
+/* ── 見え方の道具: 舞台の右のふちの縦の帯（＋・倍率・−・全体表示・離れて見る） ── */
 .controls {
   position: absolute;
-  right: 16px;
-  bottom: 16px;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
   display: flex;
-  align-items: center;
-  gap: 8px;
+  white-space: nowrap;
 }
-.pill {
+.rail {
   box-sizing: border-box;
   display: flex;
+  flex-direction: column;
   align-items: center;
   gap: 2px;
-  height: 48px;
-  padding: 4px;
-  border-radius: 16px;
-  background: rgba(255, 253, 249, 0.96);
-  box-shadow: 0 0 0 1px rgba(42, 36, 32, 0.1), var(--ui-shadow-2);
+  width: var(--ui-rail-w);
+  padding: 14px 0;
+  background: var(--ui-surface);
+  border-left: 1px solid var(--ui-hair);
 }
-.zoomText {
-  box-sizing: border-box;
-  min-width: 56px;
-  height: 40px;
-  padding: 0 6px;
+/* 舞台の外（見本帳など）で単独で置いたときは、丸い角の帯 */
+.controls:not(.dock > .controls) .rail {
   border: 0;
-  border-radius: 11px;
+  border-radius: 30px;
+  box-shadow: 0 0 0 1px var(--ui-hair);
+}
+.railBtn,
+.zoomText,
+.railTool,
+.distBtn {
+  box-sizing: border-box;
+  border: 0;
   background: transparent;
   font: inherit;
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  color: var(--ui-ink);
-  cursor: pointer;
-}
-.zoomText:hover {
-  background: var(--ui-hinoki-100);
-}
-.zoomText:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
-}
-.farBtn {
-  box-sizing: border-box;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 12px 0 10px;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
-  font: inherit;
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-  color: var(--ui-ink);
-  white-space: nowrap;
+  color: var(--ui-ink-2);
   cursor: pointer;
   transition: background-color var(--ui-d-fast) var(--ui-ease);
 }
-.farBtn:hover {
-  background: var(--ui-hinoki-100);
+.railBtn {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 40px;
+  border-radius: 12px;
 }
-.farBtn:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
+.railBtn:hover:not(:disabled),
+.zoomText:hover,
+.railTool:hover,
+.distBtn:hover {
+  background: var(--ui-mist);
+  color: var(--ui-ink);
+}
+.railBtn:disabled {
+  color: var(--ui-ink-4);
+  cursor: not-allowed;
+}
+.railBtn:focus-visible,
+.zoomText:focus-visible,
+.railTool:focus-visible,
+.distBtn:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
+}
+.zoomText {
+  width: 52px;
+  min-height: 40px;
+  border-radius: 12px;
+  font-family: var(--ui-font-num);
+  font-weight: 700;
+  font-size: 12px;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-ink);
+}
+.hline {
+  width: 24px;
+  height: 1px;
+  margin: 10px 0;
+  background: var(--ui-hair);
+}
+.railTool {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 54px;
+  min-height: 52px;
+  padding: 8px 0 7px;
+  border-radius: 12px;
+}
+.railLabel {
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.25;
+  text-align: center;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
 }
 .farOn {
-  background: var(--ui-ai-700);
-  color: #fff;
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
 }
 .farOn:hover {
-  background: var(--ui-ai-600);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
 }
 .dist {
   display: flex;
+  flex-direction: column;
   gap: 2px;
-  overflow: hidden;
-  animation: distIn var(--ui-d-slow) var(--ui-spring) both;
-}
-@keyframes distIn {
-  from {
-    opacity: 0;
-    transform: translateX(8px);
-  }
 }
 .distBtn {
-  box-sizing: border-box;
-  height: 40px;
-  min-width: 52px;
-  padding: 0 10px;
-  border: 0;
-  border-radius: 11px;
-  background: transparent;
-  font: inherit;
-  font-size: var(--ui-fs-13);
+  width: 52px;
+  min-height: 40px;
+  border-radius: 12px;
   font-weight: 700;
-  color: var(--ui-ink-2);
-  white-space: nowrap;
-  cursor: pointer;
-}
-.distBtn:hover {
-  background: var(--ui-hinoki-100);
-  color: var(--ui-ink);
+  font-size: var(--ui-fs-12);
 }
 .distBtn[aria-checked='true'] {
-  background: var(--ui-ai-100);
-  color: var(--ui-ai-700);
-}
-.distBtn:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
-}
-.vline {
-  width: 1px;
-  height: 24px;
-  margin: 0 4px;
-  background: var(--ui-line);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint);
 }
 
-/* ── ためし中（舞台の左下。紙の題目をかくさない） ── */
+/* ── プレビューの帯: すりガラスの白いカプセル ── */
 .try {
-  position: absolute;
-  left: 16px;
-  bottom: 16px;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
-  gap: 10px;
-  max-width: calc(100% - 32px);
-  min-height: 48px;
-  padding: 4px 4px 4px 8px;
-  border-radius: 16px;
-  background: var(--ui-shari);
-  box-shadow: 0 0 0 2px var(--ui-ai-600), var(--ui-shadow-3);
-  animation: tryIn var(--ui-d-spring) var(--ui-spring) both;
+  gap: 6px;
+  min-height: var(--ui-dock-h);
+  padding: 7px 7px 7px 18px;
+  border-radius: var(--ui-r-pill);
+  background: rgba(255, 255, 255, 0.82);
+  -webkit-backdrop-filter: blur(16px) saturate(1.2);
+  backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: var(--ui-lift-2);
+  animation: tryIn var(--ui-d-slow) var(--ui-spring) both;
 }
 @keyframes tryIn {
   from {
     opacity: 0;
-    transform: translateY(14px) scale(0.96);
+    transform: translateY(12px);
   }
 }
-.tryIcon {
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
+.tryState {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding-right: 10px;
+}
+.tryDot {
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: var(--ui-ai-100);
-  color: var(--ui-ai-700);
   flex: none;
+  background: var(--ui-mint);
+  box-shadow: 0 0 0 4px rgba(25, 179, 148, 0.16);
 }
 .tryText {
   display: flex;
   flex-direction: column;
   min-width: 0;
   line-height: 1.35;
-  padding-right: 2px;
 }
 .tryMain {
-  font-weight: 700;
-  font-size: var(--ui-fs-13);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--ui-ink-3);
 }
 .trySub {
-  font-size: var(--ui-fs-12);
-  color: var(--ui-ink-2);
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  color: var(--ui-ink);
+  white-space: nowrap;
   overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 16em;
 }
 .tryActions {
   display: flex;
-  gap: 4px;
+  align-items: center;
+  gap: 8px;
   flex: none;
 }
-/* 前・次: 帯の左に、小さな丸い台。位置（3 / 11）は、せまいと先に消える */
-.tryStepped {
-  padding-left: 4px;
+.tryStop {
+  min-height: 44px;
 }
+.tryApply {
+  min-height: 44px;
+  padding-left: 20px;
+  padding-right: 20px;
+  font-size: var(--ui-fs-14);
+}
+.tryStepped {
+  padding-left: 16px;
+}
+/* ‹ 3/12 ›: 細い線ではさむ */
 .trySteps {
   display: flex;
   align-items: center;
   flex: none;
-  height: 40px;
-  border-radius: 12px;
-  background: var(--ui-ai-50);
-  box-shadow: 0 0 0 1px var(--ui-ai-100) inset;
+  height: 44px;
+  padding: 0 2px;
+  margin-right: 4px;
+  border-left: 1px solid var(--ui-hair);
+  border-right: 1px solid var(--ui-hair);
 }
 .stepBtn {
   box-sizing: border-box;
   display: grid;
   place-items: center;
   width: 40px;
-  height: 40px;
+  height: 44px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: 50%;
   background: transparent;
-  color: var(--ui-ai-700);
+  color: var(--ui-ink-2);
   cursor: pointer;
-  transition: background-color var(--ui-d-fast) var(--ui-ease), color var(--ui-d-fast) var(--ui-ease);
+  transition: transform var(--ui-d-fast) var(--ui-squish);
 }
 .stepBtn:hover:not(:disabled) {
-  background: var(--ui-ai-100);
+  color: var(--ui-ink);
 }
 .stepBtn:active:not(:disabled) {
-  transform: scale(0.94);
+  transform: translateY(var(--ui-press-depth));
 }
 .stepBtn:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: -2px;
 }
 .stepBtn:disabled {
-  color: var(--ui-ai-200);
-  cursor: default;
+  color: var(--ui-ink-4);
+  cursor: not-allowed;
 }
 .stepAt {
-  min-width: 34px;
-  padding: 0 2px;
+  min-width: 40px;
   text-align: center;
-  font-size: var(--ui-fs-12);
+  font-family: var(--ui-font-num);
   font-weight: 700;
+  font-size: var(--ui-fs-14);
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
-  color: var(--ui-ai-700);
+  color: var(--ui-ink);
   white-space: nowrap;
 }
-/* ── おさまり ── */
+/* 反映前と比べる: 押しているあいだだけ */
+.compare {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 14px 1px 12px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: transparent;
+  color: var(--ui-ink-2);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  touch-action: none;
+  box-shadow: none;
+  transition:
+    background-color var(--ui-d-fast) var(--ui-ease),
+    transform var(--ui-d-fast) var(--ui-squish);
+}
+.compare:hover {
+  background: var(--ui-mist);
+  color: var(--ui-ink);
+}
+.compare:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
+}
+.compareOn,
+.compare:active {
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+  box-shadow: inset 0 0 0 1px var(--ui-mint);
+}
+
+/* ── 収まり ── */
 .fit {
   box-sizing: border-box;
   display: grid;
   grid-template-columns: auto 1fr;
   align-items: center;
-  gap: 4px 14px;
-  padding: 14px 14px 14px 12px;
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: 0 0 0 1px var(--ui-line);
+  gap: 2px 12px;
+  padding: 12px 14px 12px 12px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-lift-1);
   transition: box-shadow var(--ui-d) var(--ui-ease), background-color var(--ui-d) var(--ui-ease);
 }
 .fit[data-state='over'] {
-  background: #fff8f6;
-  box-shadow: 0 0 0 1.5px rgba(180, 48, 63, 0.45);
+  background: var(--ui-now-pale);
+  box-shadow: inset 0 0 0 1px var(--ui-now-line);
 }
 .gauge {
   grid-row: span 2;
@@ -423,19 +480,20 @@
 }
 .fitMain {
   font-weight: 700;
-  font-size: var(--ui-fs-15);
+  font-size: var(--ui-fs-14);
   line-height: 1.4;
 }
 .fit[data-state='over'] .fitMain {
-  color: var(--ui-maguro);
+  color: var(--ui-now-ink);
 }
 .fit[data-state='exact'] .fitMain,
 .fit[data-state='room'] .fitMain {
-  color: var(--ui-wasabi);
+  color: var(--ui-ok);
 }
 .fitSub {
   font-size: var(--ui-fs-12);
-  color: var(--ui-ink-2);
+  font-weight: 700;
+  color: var(--ui-ink-3);
   line-height: 1.5;
 }
 .fitFix {
@@ -443,9 +501,10 @@
   margin-top: 8px;
 }
 .num {
+  font-family: var(--ui-font-num);
   font-variant-numeric: tabular-nums;
   font-size: 1.15em;
-  margin: 0 0.15em;
+  margin: 0 0.1em 0 0;
 }
 .gaugeFill {
   transition:
@@ -459,31 +518,54 @@
   display: inline-block;
   white-space: nowrap;
 }
-/* 舞台がせまいとき: ためし中の帯は 2 行に、右下の道具はことばを省く */
-.stage {
-  container-type: size;
-  container-name: stage;
+
+/* 低い画面: 下の列を少し低く */
+@media (max-height: 600px) {
+  .stage {
+    --ui-dock-h: 54px;
+  }
+  .dock {
+    --dock-t: 10px;
+    --dock-r: 12px;
+    --dock-b: 12px;
+  }
+  .try {
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+  .railTool {
+    min-height: 48px;
+    padding: 5px 0 4px;
+  }
+  .rail {
+    padding: 8px 0;
+    gap: 0;
+  }
+  .hline {
+    margin: 6px 0;
+  }
 }
-@container stage (max-width: 900px) {
+/* 舞台がせまいとき: 帯の文字を省く（比べるは記号だけ、位置の数は消す） */
+@container stage (max-width: 980px) {
+  .compareLabel {
+    display: none;
+  }
+  .compare {
+    padding: 0;
+    width: 44px;
+    justify-content: center;
+  }
+}
+@container stage (max-width: 700px) {
   .stepAt {
     display: none;
   }
-  .farLabel {
-    display: none;
-  }
-  .farBtn {
-    padding: 0 10px;
+  .trySub {
+    max-width: 9em;
   }
 }
 @container stage (max-width: 560px) {
-  .chrome > .try {
-    right: 16px;
-    bottom: 76px;
-  }
-  .tryText {
-    flex: 1;
-  }
   .tryMain {
-    max-width: none;
+    display: none;
   }
 }

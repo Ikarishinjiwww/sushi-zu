@@ -33,14 +33,16 @@ export function ProgressDots({ total, done, label }: { total: number; done: numb
   );
 }
 
-/** 空っぽのお皿（まだ何もない） */
+/** 空っぽのお皿（まだ何もない）。粘土の白いお皿を、少し上から */
 export function EmptyPlate({ size = 88 }: { size?: number }) {
   return (
-    <svg width={size} height={size * 0.62} viewBox="0 0 100 62" aria-hidden="true">
-      <ellipse cx="50" cy="40" rx="44" ry="17" fill="#fff" stroke="#2a2420" stroke-width="2.2" />
-      <ellipse cx="50" cy="38" rx="31" ry="10.5" fill="none" stroke="#c5cde0" stroke-width="2.2" />
-      <ellipse cx="50" cy="40" rx="44" ry="17" fill="none" stroke="#2c3d63" stroke-width="4" stroke-dasharray="2 9" stroke-linecap="round" opacity=".5" />
-      <path d="M36 18c1.4-3 3.4-4.6 6-5M60 14c2 .6 3.6 2 4.6 4.4M50 9v4" stroke="#a98352" stroke-width="2" stroke-linecap="round" />
+    <svg width={size} height={size * 0.56} viewBox="0 0 100 56" aria-hidden="true">
+      <ellipse cx="50" cy="40" rx="45" ry="13" fill="rgba(42,47,69,0.12)" />
+      <ellipse cx="50" cy="34" rx="46" ry="16" fill="#dce4eb" />
+      <ellipse cx="50" cy="31" rx="46" ry="16" fill="#ffffff" />
+      <ellipse cx="50" cy="31" rx="30" ry="9.5" fill="#edf2f6" />
+      <path d="M22 30c4-5 14-8 28-8" stroke="#ffffff" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".9" />
+      <path d="M38 12c1.2-2.6 3-4 5.4-4.6M58 9.6c1.8.6 3.2 1.8 4 3.8M50 4.5v3.6" stroke="#7edfc3" stroke-width="2.4" stroke-linecap="round" />
     </svg>
   );
 }

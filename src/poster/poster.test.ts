@@ -10,7 +10,10 @@ import { arrowGeom, bounds } from './geometry.ts';
 import { blockWidths, figureScale, presentBlocks, pruneLayout, rLeaves } from './layout.ts';
 import { parseRich, plainRich, startsWithOpenBracket, whoText } from './rich.ts';
 import { roughPolyline, roughRect, rng, seedOf } from './rough.ts';
-import { mixHex, panelInset, themeAttrs, themeVars } from './theme.ts';
+import { cardBleed, isDark, lineOnDark, mixHex, outlineShadows, panelInset, panelShadowColors, themeAttrs, themeVars, titleDecor } from './theme.ts';
+import { GROUND_CARD, blockSides, gapFor } from './layout.ts';
+import { hasGround, sanitizeTheme } from '../contracts/design.ts';
+import type { ThemeTokens } from '../contracts/design.ts';
 import { contrast } from '../contracts/design.ts';
 
 const pack = {
@@ -209,10 +212,28 @@ describe('theme mapping', () => {
     }
     expect(themeVars(SHIROKURO, 0.9)['--t-body']).toBe('36px');
     // こい紙では細い線を紙に寄せるが、紙とのコントラストは 3 以上を保つ
-    const dark = THEMES.find((t) => t.id === 'yatai')!;
-    const line = themeVars(dark, 1)['--line'];
-    expect(line).not.toBe(dark.palette.line);
-    expect(contrast(line, dark.palette.paper)).toBeGreaterThanOrEqual(3);
+    // 紙が濃いスタイル（名前では選ばない。一式は入れかわる）
+    const darks = THEMES.filter((t) => isDark(t));
+    expect(darks.length).toBeGreaterThan(0);
+    for (const dark of darks) {
+      const line = themeVars(dark, 1)['--line'];
+      expect(line).not.toBe(dark.palette.line);
+      expect(contrast(line, dark.palette.paper)).toBeGreaterThanOrEqual(3);
+    }
+  });
+  it('dims thin lines on dark paper without dropping below contrast 3', () => {
+    const paper = '#14161d';
+    // 明るい線: いつもの寄せ方（62%）で、まだ十分に見える
+    expect(lineOnDark('#f4f4f6', paper)).toBe(mixHex('#f4f4f6', paper, 0.62));
+    // 中間の濃さの線: 62% だと 2.3 まで落ちる（線が消えかける）。3 を保てる所まで寄せ方を弱める
+    expect(contrast(mixHex('#6b7499', paper, 0.62), paper)).toBeLessThan(3);
+    const mid = lineOnDark('#6b7499', paper);
+    expect(mid).not.toBe('#6b7499');
+    expect(contrast(mid, paper)).toBeGreaterThanOrEqual(3);
+    // どう寄せても 3 に届かない線は、寄せない（そのままの色）
+    expect(lineOnDark('#4f5672', paper)).toBe('#4f5672');
+    // 明るい紙では変えない
+    expect(themeVars(SHIROKURO, 1)['--line']).toBe(SHIROKURO.palette.line);
   });
   it('mixes colours', () => {
     expect(mixHex('#ffffff', '#000000', 0.5)).toBe('#808080');
@@ -226,3 +247,155 @@ describe('theme mapping', () => {
     expect(figureScale(w.kekka!, 2380, 1.3)).toBe(1);
   });
 });
+
+// ───── 12/22: 台紙・グラデーション・題目の飾り・面の影・書体 15 種 ─────
+
+const withPal = (t: ThemeTokens, pal: Partial<ThemeTokens['palette']>, over: Partial<ThemeTokens> = {}): ThemeTokens => sanitizeTheme({ ...t, ...over, palette: { ...t.palette, ...pal } }, t);
+
+describe('sanitizeTheme の新しい値（描く側が頼るところ）', () => {
+  it('古いデータ（ground・titleStyle・panelShadow が無い）は、今までと同じ見た目の値になる', () => {
+    // 台紙・グラデーション・題目の飾り・面の影を使っていないスタイルだけが、古いデータと同じ形になる
+    const plainOnes = THEMES.filter((t) => !hasGround(t) && t.palette.ground2 === t.palette.paper && t.titleStyle === 'plain' && t.panelShadow === 'none' && t.background.kind !== 'gradient');
+    expect(plainOnes.length).toBeGreaterThan(0);
+    for (const t of plainOnes) {
+      const old = JSON.parse(JSON.stringify(t));
+      delete old.palette.ground;
+      delete old.palette.ground2;
+      delete old.titleStyle;
+      delete old.panelShadow;
+      const s2 = sanitizeTheme(old, SHIROKURO);
+      expect(s2).toEqual(t);
+      expect(hasGround(s2)).toBe(false);
+      expect(themeAttrs(s2)['data-ground']).toBe('0');
+      expect(themeAttrs(s2)['data-title-style']).toBe('plain');
+    }
+  });
+  it('今あるスタイルは sanitizeTheme で変わらない', () => {
+    for (const t of THEMES) expect(sanitizeTheme(t, SHIROKURO)).toEqual(t);
+  });
+  it('読めない台紙（台紙の上の文字が読めない・紙と見分けがつかない）は、台紙なしにもどる', () => {
+    // 台紙の上の文字（紙の色・文字の色のどちらでも）が 4.5 に届かない灰色
+    expect(withPal(SHIROKURO, { paper: '#fbfaf5', ink: '#3a3a3a', ground: '#7a7a7a' }).palette.ground).toBe('#fbfaf5');
+    expect(withPal(SHIROKURO, { ground: '#fefefe' }).palette.ground).toBe('#ffffff');
+    expect(withPal(SHIROKURO, { ground: '#1f46e0' }).palette.ground).toBe('#1f46e0');
+  });
+  it('読めないグラデーションの行き先は、出発の色にもどる', () => {
+    // 台紙なし: 本文がじかにのるので、文字とのコントラスト 7
+    expect(withPal(SHIROKURO, { ground2: '#777777' }, { background: { kind: 'gradient', strength: 1 } }).palette.ground2).toBe('#ffffff');
+    expect(withPal(SHIROKURO, { ground2: '#dff5ea' }).palette.ground2).toBe('#dff5ea');
+    // 台紙あり: 台紙の上の文字と 4.5
+    const g = withPal(SHIROKURO, { ground: '#12172b', ground2: '#f0f0f0' });
+    expect(g.palette.ground2).toBe('#12172b');
+  });
+});
+
+describe('台紙ありのカードの寸法', () => {
+  const d = makeDesign(LAYOUT_PRESETS[0], SHIROKURO);
+  const tree = pruneLayout(d.layout, new Set(BLOCK_IDS));
+  const cobalt = withPal(SHIROKURO, { ground: '#1f46e0' });
+  it('panelInset: 台紙ありなら、open・line でも box・fill と同じ考えの余白（枠の太さも数える）', () => {
+    for (const panel of ['open', 'line', 'box', 'fill'] as const) {
+      const t = { ...cobalt, panel };
+      const i = panelInset(t, false);
+      expect(i.x + i.border).toBe(GROUND_CARD.padX);
+      expect(i.y + i.border).toBe(GROUND_CARD.padY);
+    }
+    // 台紙なしは今までどおり
+    expect(panelInset(SHIROKURO, false)).toEqual({ x: 0, y: 0, border: 0, bleedX: 0, bleedY: 0 });
+    expect(panelInset({ ...SHIROKURO, panel: 'box' }, false)).toEqual({ x: 26, y: 22, border: 3, bleedX: 14, bleedY: 14 });
+  });
+  it('縦のすき間だけ広がる（横は今までどおり: 編集の側と同じ幅）', () => {
+    const root = tree;
+    expect(gapFor(root, true, false, 1, true)).toBe(GROUND_CARD.gutter + 2 * GROUND_CARD.padY);
+    expect(gapFor(root, true, false, 1, false)).toBe(32);
+    const row = root.children.find((c) => c.kind === 'split' && c.dir === 'row')!;
+    if (row.kind === 'split') expect(gapFor(row, false, true, 1, true)).toBe(gapFor(row, false, true, 1, false));
+  });
+  it('となりのカードとのあいだに見える台紙は、縦も横も gutter（24px 以上）', () => {
+    const sides = blockSides(tree, 1, true);
+    const toi = cardBleed(cobalt, sides.toi);
+    const kekka = cardBleed(cobalt, sides.kekka);
+    const houhou = cardBleed(cobalt, sides.houhou);
+    // 横: 問い（左の列）と結果（まんなかの列）のあいだ（すき間 67）
+    expect(67 - toi.r - kekka.l).toBeCloseTo(GROUND_CARD.gutter, 5);
+    // 縦: 問いと方法のあいだ
+    expect(gapFor(tree, false, false, 1, true) - toi.b - houhou.t).toBeCloseTo(GROUND_CARD.gutter, 5);
+    expect(GROUND_CARD.gutter).toBeGreaterThanOrEqual(24);
+  });
+  it('紙のふちの側でよけいに張り出し、文字の幅は台紙なしと同じ（ただし文字は紙のふちから 70px より内側）', () => {
+    const sides = blockSides(tree, 1, true);
+    for (const id of ['toi', 'houhou', 'kousatsu', 'genkai', 'anata', 'refs', 'shaji'] as const) {
+      const b = cardBleed(cobalt, sides[id]);
+      const inset = panelInset(cobalt, false);
+      // 文字の幅 = ブロックの幅 + 左右の張り出し − 左右の余白
+      expect(b.l + b.r - 2 * (inset.x + inset.border), id).toBeCloseTo(0, 5);
+      const s = sides[id]!;
+      // 紙のふち側で、文字の位置（POSTER_PAD − 張り出し + 余白）が 70px より内側
+      if (s.l == null) expect(POSTER_PAD.x - b.l + GROUND_CARD.padX).toBeGreaterThanOrEqual(70);
+      if (s.r == null) expect(POSTER_PAD.x - b.r + GROUND_CARD.padX).toBeGreaterThanOrEqual(70);
+    }
+  });
+});
+
+describe('題目の飾りの色（読めない組み合わせでは飾らない・別の色をさがす）', () => {
+  const base = withPal(SHIROKURO, { paper: '#ffffff', ink: '#1a1a1a', accent: '#e03131', mark: '#ffe066', soft: '#fff9db' });
+  it('明るい紙のマーカーは mark（文字とのコントラスト 3 以上）', () => {
+    const d2 = titleDecor({ ...base, titleStyle: 'marker' });
+    expect(d2.style).toBe('marker');
+    expect(d2.vars['--title-mark']).toBe('#ffe066');
+    expect(contrast(d2.vars['--title-mark']!, '#1a1a1a')).toBeGreaterThanOrEqual(3);
+  });
+  it('どの地でも、選ばれた色は文字と見分けがつく', () => {
+    const grounds: ThemeTokens[] = [
+      base,
+      withPal(SHIROKURO, { paper: '#182033', ink: '#f7f0df', accent: '#ffb347', mark: '#2c3a5c', soft: '#222c45', line: '#f7f0df' }),
+      withPal(SHIROKURO, { ground: '#12172b', paper: '#fbfaf5', ink: '#171a2b', accent: '#e64980', mark: '#ffe3ec', soft: '#f1efe6' }),
+      { ...base, titleBand: 'filled' as const, palette: { ...base.palette, accent: '#1f46e0' } },
+    ];
+    for (const g of grounds) {
+      for (const st of ['marker', 'shadow', 'outline'] as const) {
+        const d2 = titleDecor({ ...g, titleStyle: st });
+        const v = d2.vars;
+        if (d2.style === 'marker') expect(contrast(v['--title-mark']!, themeVars({ ...g, titleStyle: st }, 1)['--title-fg']!)).toBeGreaterThanOrEqual(3);
+        if (d2.style === 'shadow') expect(contrast(v['--title-shadow']!, themeVars({ ...g, titleStyle: st }, 1)['--title-fg']!)).toBeGreaterThanOrEqual(1.6);
+        if (d2.style === 'outline') expect(contrast(v['--title-fill']!, v['--title-stroke']!)).toBeGreaterThanOrEqual(7);
+      }
+    }
+  });
+  it('ふくろ文字の影は、ふちの輪 16 + ずらした輪 16（ぼかさない）', () => {
+    const sh = outlineShadows('#000000', '#ff0000');
+    expect(sh.split(', #').length).toBe(1);
+    expect(sh.match(/ 0 #000000/g)!.length).toBe(16);
+    expect(sh.match(/ 0 #ff0000/g)!.length).toBe(16);
+  });
+  it('面の影の色は、地（台紙）の上で見える', () => {
+    const yoru = withPal(SHIROKURO, { ground: '#12172b', paper: '#fbfaf5', ink: '#171a2b', accent: '#e64980' });
+    const c = panelShadowColors(yoru);
+    expect(contrast(c.hard, '#12172b')).toBeGreaterThanOrEqual(2);
+    const gb = withPal(SHIROKURO, { ground: '#0f380f', paper: '#e0f8cf', ink: '#0f380f', accent: '#306230', mark: '#c4e8a8', soft: '#d2efba', line: '#0f380f' });
+    expect(contrast(panelShadowColors(gb).hard, '#0f380f')).toBeGreaterThanOrEqual(2);
+  });
+  it('グラデーションは CSS 変数で（台紙なしなら紙から）', () => {
+    const t = withPal(SHIROKURO, { ground2: '#dff5ea' }, { background: { kind: 'gradient', strength: 1 } });
+    expect(themeVars(t, 1)['--ground-fill']).toBe('linear-gradient(160deg, #ffffff, #dff5ea)');
+    expect(themeVars(SHIROKURO, 1)['--ground-fill']).toBeUndefined();
+  });
+});
+
+describe('書体 15 種', () => {
+  it('css2 で確かめた太さだけを書いている（2026-12-22）', () => {
+    expect(FONTS['line-seed'].weights).toEqual([100, 400, 700, 800]);
+    expect(FONTS['ibm-plex'].weights).toEqual([100, 200, 300, 400, 500, 600, 700]);
+    expect(FONTS['noto-serif'].weights).toEqual([200, 300, 400, 500, 600, 700, 800, 900]);
+    expect(FONTS['kaisei-tokumin'].weights).toEqual([400, 500, 700, 800]);
+    expect(FONTS['kiwi-maru'].weights).toEqual([300, 400, 500]);
+    for (const id of ['zen-antique', 'shippori-antique', 'yuji-syuku', 'hachi-maru', 'potta', 'rocknroll', 'reggae', 'wdxl', 'dotgothic', 'rampart'] as const) {
+      expect(FONTS[id].weights, id).toEqual([400]);
+      // 太さが 1 つの書体は、css2 の URL に太さを書かない（書くと読めない）
+      expect(cssUrl(id)).not.toContain('wght');
+    }
+    expect(cssUrl('line-seed')).toBe('https://fonts.googleapis.com/css2?family=LINE+Seed+JP:wght@100;400;700;800&display=swap');
+    expect(fontStack('noto-serif')).toMatch(/Yu Mincho/);
+  });
+});
+

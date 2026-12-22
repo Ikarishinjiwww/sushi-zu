@@ -65,7 +65,7 @@ export function isMissionId(v: unknown): v is MissionId {
 export function readMeta(v: unknown): RoomMeta | null {
   if (v === null || v === undefined) return null;
   const m = rec(v);
-  return {
+  const out: RoomMeta = {
     v: 1,
     createdAt: num(m.createdAt),
     hostUid: str(m.hostUid, 64),
@@ -74,6 +74,15 @@ export function readMeta(v: unknown): RoomMeta | null {
     helperAliveAt: Math.max(0, num(m.helperAliveAt)),
     locked: m.locked === true,
   };
+  // あとから足した欄（古い部屋には無い）。正しい値のときだけ入れる
+  const at = num(m.missionAt);
+  if (at > 0) out.missionAt = at;
+  const d = rec(m.decided);
+  const decided: NonNullable<RoomMeta['decided']> = {};
+  if (d.title === 'toi' || d.title === 'ketsuron' || d.title === 'katari') decided.title = d.title;
+  if (d.orientation === 'landscape' || d.orientation === 'portrait') decided.orientation = d.orientation;
+  if (decided.title || decided.orientation) out.decided = decided;
+  return out;
 }
 
 export function isAvatar(v: unknown): v is SushiAvatar {
@@ -89,16 +98,25 @@ export function readProfile(v: unknown): Profile | null {
   return { name, avatar: p.avatar, device: p.device === 'phone' ? 'phone' : 'pc' };
 }
 
+/** uid の形（identity.ts と同じ: 英小文字で始まる 16 文字の英小文字と数字） */
+const UID_RE = /^[a-z][a-z0-9]{15}$/;
+export function isUid(v: unknown): v is string {
+  return typeof v === 'string' && UID_RE.test(v);
+}
+
 export function readMember(uid: string, v: unknown): Member | null {
   const m = rec(v);
   if (typeof v !== 'object' || v === null) return null;
-  return {
+  const out: Member = {
     uid,
-    name: cleanText(m.name, NAME_MAX) || 'だれか',
+    name: cleanText(m.name, NAME_MAX) || 'ゲスト',
     avatar: isAvatar(m.avatar) ? m.avatar : 'maguro',
     device: m.device === 'phone' ? 'phone' : 'pc',
     joinedAt: num(m.joinedAt),
   };
+  // つないだスマホの持ち主（自分自身を指すもの・形のおかしいものは、ふつうのメンバーとして読む）
+  if (isUid(m.owner) && m.owner !== uid) out.owner = m.owner;
+  return out;
 }
 
 export function readCursor(v: unknown): Cursor | null {
@@ -165,7 +183,7 @@ export function readAssetMeta(id: string, v: unknown): AssetMeta | null {
   const meta: AssetMeta = {
     id,
     kind: ASSET_KINDS.includes(a.kind as AssetKind) ? (a.kind as AssetKind) : 'upload',
-    label: cleanText(a.label, 12) || '絵',
+    label: cleanText(a.label, 12) || 'イラスト',
     by: str(a.by, 64),
     at: num(a.at),
     w: Math.max(1, Math.min(10000, Math.round(num(a.w, 1)))),
@@ -192,19 +210,19 @@ export function readAssetData(v: unknown, maxBytes: number): AssetData | null {
 /** 素材を入れる前の検査。だめなら日本語の短い理由 */
 export function checkAssetData(d: unknown, limit: { maxSide: number; maxBytes: number }, what: string): string | null {
   const x = rec(d);
-  if (x.mime !== 'image/png' && x.mime !== 'image/webp') return `${what}は PNG か WebP にしてね。`;
-  if (typeof x.data !== 'string' || !x.data.startsWith(`data:${x.mime};base64,`) || !DATA_URL.test(x.data)) return `${what}の画像が読めなかった。`;
-  if (dataUrlBytes(x.data) > limit.maxBytes) return `${what}の画像が大きすぎる。`;
+  if (x.mime !== 'image/png' && x.mime !== 'image/webp') return `${what}の画像はPNGかWebPにしてください。`;
+  if (typeof x.data !== 'string' || !x.data.startsWith(`data:${x.mime};base64,`) || !DATA_URL.test(x.data)) return `${what}の画像を読み込めませんでした。`;
+  if (dataUrlBytes(x.data) > limit.maxBytes) return `${what}の画像が大きすぎます。`;
   const w = x.w;
   const h = x.h;
-  if (typeof w !== 'number' || typeof h !== 'number' || !Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) return `${what}の大きさが読めなかった。`;
-  if (Math.max(w, h) > limit.maxSide) return `${what}の画像が大きすぎる。`;
+  if (typeof w !== 'number' || typeof h !== 'number' || !Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) return `${what}の画像のサイズを読み取れませんでした。`;
+  if (Math.max(w, h) > limit.maxSide) return `${what}の画像が大きすぎます。`;
   return null;
 }
 
 export function checkThumb(t: unknown): string | null {
-  if (!isImageDataUrl(t)) return '小さい画像が読めなかった。';
-  if (dataUrlBytes(t) > ASSET_LIMITS.thumb.maxBytes) return '小さい画像が大きすぎる。';
+  if (!isImageDataUrl(t)) return 'サムネイル画像を読み込めませんでした。';
+  if (dataUrlBytes(t) > ASSET_LIMITS.thumb.maxBytes) return 'サムネイル画像が大きすぎます。';
   return null;
 }
 
@@ -322,6 +340,8 @@ export function readArtStyle(v: unknown): ArtStyle | null {
   if (!style) return null;
   const out: ArtStyle = { ...style, at: num(s.at) };
   if (typeof s.anchorAssetId === 'string' && s.anchorAssetId.length > 0 && s.anchorAssetId.length <= 64) out.anchorAssetId = s.anchorAssetId;
+  // タッチの棚の見本の id（英小文字と数字 24 字以内だけ。ほかは落とす。URL の一部になるので形を固く守る）
+  if (typeof s.sampleId === 'string' && /^[a-z0-9]{1,24}$/.test(s.sampleId)) out.sampleId = s.sampleId;
   return out;
 }
 
@@ -332,7 +352,7 @@ const MAX_DESIGN_JSON = 400_000;
 export function readSnapshot(id: string, v: unknown): Snapshot | null {
   const s = rec(v);
   if (typeof s.design !== 'string' || s.design.length === 0 || s.design.length > MAX_DESIGN_JSON) return null;
-  const snap: Snapshot = { id, name: cleanText(s.name, 12) || 'のこした形', by: str(s.by, 64), at: num(s.at), design: s.design };
+  const snap: Snapshot = { id, name: cleanText(s.name, 12) || '保存したデザイン', by: str(s.by, 64), at: num(s.at), design: s.design };
   if (s.auto === true) snap.auto = true;
   return snap;
 }
@@ -350,7 +370,7 @@ export function readHistory(id: string, v: unknown): (HistoryEntry & { scope?: D
     ...(scope.length > 0 ? { scope: [...new Set(scope)] } : {}),
     id,
     kind: HISTORY_KINDS.includes(h.kind as HistoryEntry['kind']) ? (h.kind as HistoryEntry['kind']) : 'restore',
-    label: cleanText(h.label, 40) || '変えた',
+    label: cleanText(h.label, 40) || '変更',
     by: str(h.by, 64),
     at: num(h.at),
     before: h.before,

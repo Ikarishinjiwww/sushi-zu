@@ -12,6 +12,7 @@ import { party, sleep, tinyImages } from '../store/testkit.ts';
 import type { Party } from '../store/testkit.ts';
 import { createHelperHost } from './index.ts';
 import { mockPicture } from './mock.ts';
+import { READER } from './prompts.ts';
 import { ANTHROPIC_URL, OPENAI_URL } from './services.ts';
 import { SETTINGS_KEY } from './vault.ts';
 import { artPlan, fakeCutout, fakeFetch, fakeProbe, job, memoryStorage, painterOk, readerOk, respond, themesPlan, until } from './testing.ts';
@@ -64,7 +65,7 @@ describe('もらさない', () => {
         return readerOk(text.includes('\\"assetId\\"') ? artPlan([job({ job: 'EDIT' }), job({ job: 'FINISH' })]) : artPlan([job({ job: 'NEW' }), job({ job: 'COMPANION' })]));
       }
       if (call.url === OPENAI_URL) return painterOk(pic);
-      if (call.url.includes('anthropic')) return respond({ data: [{ id: 'claude-opus-5-5' }] });
+      if (call.url.includes('anthropic')) return respond({ data: [{ id: READER.model }] });
       return respond({ data: [{ id: 'gpt-6.3-astra' }] });
     });
     const storage = memoryStorage();

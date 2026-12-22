@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { contrast, sanitizeTheme } from '../../contracts/design.ts';
+import { BODY_FONT_IDS, FONT_IDS, contrast, hasGround, sanitizeTheme } from '../../contracts/design.ts';
 import { POSTER_PARTS, PART_TOKENS } from '../../contracts/poster.ts';
 import { SWATCHES, THEMES } from '../../presets/themes.ts';
 import { applyChoice, deepMerge, leaves, plusName, readableInk, sameTokens } from './draft.ts';
-import { FONT_NAMES, colorName, pagesFor, swatchesFor } from './rows.tsx';
+import { FONTS } from '../../poster/index.ts';
+import { FONT_NAMES, colorName, gradientTarget, groundChoices, pagesFor, readableFor, swatchesFor } from './rows.tsx';
 import { currentPresetId, isDarkPaper, withDensity } from '../panels/funiki/look.ts';
 
 const white = THEMES[0]!;
+// スタイルの一式は入れかわることがあるので、名前ではなく「2 つ目のスタイル」として使う
 const noren = THEMES[1]!;
 
 describe('parts: 下書きに選んだものを足す', () => {
@@ -55,8 +57,13 @@ describe('parts: 下書きに選んだものを足す', () => {
     ]);
   });
   it('読める文字の色をさがす', () => {
-    expect(readableInk('#182033', '#000000')).toBe('#f7f0df');
-    expect(readableInk('#ffffff', '#17233f')).toBe('#17233f');
+    // 濃い紙には、文字の色の候補から、コントラスト 7 以上のものを選ぶ（候補はスタイルの一式で変わるので、値は決め打ちしない）
+    const dark = readableInk('#182033', '#000000')!;
+    expect(SWATCHES.ink).toContain(dark);
+    expect(contrast('#182033', dark)).toBeGreaterThanOrEqual(7);
+    const light = readableInk('#ffffff', '#17233f')!;
+    expect(SWATCHES.ink).toContain(light);
+    expect(contrast('#ffffff', light)).toBeGreaterThanOrEqual(7);
   });
   it('当てるときの名前は「＋」つき、12 字まで、二重にしない', () => {
     expect(plusName('のれん')).toBe('のれん＋');
@@ -84,7 +91,8 @@ describe('parts: 部分ごとの選択肢', () => {
         expect(p.label).not.toMatch(TOKEN_WORDS);
         for (const r of p.rows) {
           expect(r.label).not.toMatch(TOKEN_WORDS);
-          if (r.kind === 'tiles') {
+          // 書体の段の見出しは書体そのものの名前（「LINE Seed JP」など。決定7）なので、値の名前の確かめから外す
+          if (r.kind === 'tiles' && !r.id.endsWith('-font')) {
             expect(r.tiles.filter((t) => t.selected).length).toBeLessThanOrEqual(1);
             for (const t of r.tiles) expect(t.caption).not.toMatch(TOKEN_WORDS);
           }
@@ -99,8 +107,8 @@ describe('parts: 部分ごとの選択肢', () => {
     for (const part of POSTER_PARTS) {
       for (const p of pagesFor(part, { theme: noren, titleSample: 'すしず' })) {
         for (const r of p.rows) {
-          if (r.kind !== 'tiles') continue;
-          for (const t of r.tiles) {
+          const tiles = r.kind === 'tiles' ? r.tiles : r.kind === 'fonts' ? r.groups.flatMap((g) => g.fonts) : [];
+          for (const t of tiles) {
             const res = applyChoice(noren, t.patch);
             for (const [path, v] of leaves(t.patch)) {
               const got = path.split('.').reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], res.theme);
@@ -114,34 +122,108 @@ describe('parts: 部分ごとの選択肢', () => {
   it('いまの値に印が付く', () => {
     const pages = pagesFor('heading', { theme: noren, titleSample: 'すしず' });
     const deco = pages[0]!.rows.find((r) => r.id === 'heading');
-    expect(deco && deco.kind === 'tiles' && deco.tiles.find((t) => t.selected)?.id).toBe('heading:band');
+    expect(deco && deco.kind === 'tiles' && deco.tiles.find((t) => t.selected)?.id).toBe(`heading:${noren.heading}`);
   });
-  it('本文の書体は、本文に使える書体だけ', () => {
+  it('本文の書体は、本文に使える書体だけ（組に分けても数は同じ）', () => {
     const row = pagesFor('body', { theme: noren, titleSample: '' })[0]!.rows[0]!;
-    expect(row.kind === 'tiles' && row.tiles.length).toBe(8);
+    expect(row.kind).toBe('fonts');
+    if (row.kind !== 'fonts') return;
+    expect(row.groups.flatMap((g) => g.fonts).length).toBe(BODY_FONT_IDS.length);
+    for (const g of row.groups) expect(g.fonts.length).toBeGreaterThan(0);
+  });
+  it('タイトルの書体は 5 つの組（ゴシック／丸ゴシック／明朝／手書き／デザイン）に、どの書体も 1 回ずつ', () => {
+    const row = pagesFor('title', { theme: noren, titleSample: 'すしず' })[0]!.rows[0]!;
+    expect(row.kind).toBe('fonts');
+    if (row.kind !== 'fonts') return;
+    expect(row.groups.map((g) => g.label)).toEqual(['ゴシック', '丸ゴシック', '明朝', '手書き', 'デザイン']);
+    const all = row.groups.flatMap((g) => g.fonts.map((t) => t.id));
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.length).toBe(FONT_IDS.length);
+    expect(row.groups.flatMap((g) => g.fonts).filter((t) => t.selected).length).toBe(1);
+    expect(row.current).toBe(noren.fonts.title);
   });
   it('色の一覧には、いまの色が入っている', () => {
     expect(swatchesFor('accent', '#123456')[0]).toBe('#123456');
     expect(swatchesFor('paper', '#ffffff')).toEqual([...SWATCHES.paper]);
   });
-  it('書体と色に、やさしい名前がある', () => {
-    for (const v of Object.values(FONT_NAMES)) expect(Array.from(v).length).toBeLessThanOrEqual(4);
-    expect(colorName('#d7263d')).toContain('あか');
-    expect(colorName('#ffffff')).toBe('しろ');
-    expect(colorName('#182033')).toContain('あお');
+  it('書体は書体そのものの名前、色はふつうの色の名前', () => {
+    for (const id of FONT_IDS) expect(FONT_NAMES[id]).toBe(FONTS[id].family);
+    expect(colorName('#d7263d')).toContain('赤');
+    expect(colorName('#ffffff')).toBe('白');
+    expect(colorName('#182033')).toContain('青');
   });
 });
 
 describe('funiki: ふんいきの一覧', () => {
   it('こい紙のふんいきを見分ける', () => {
-    expect(THEMES.filter(isDarkPaper).map((t) => t.id)).toEqual(['yatai']);
+    // 紙が濃いもの・台紙が濃いか色が強いものだけ。白い紙で台紙なしのものは入らない
+    for (const t of THEMES) {
+      const darkPaper = contrast(t.palette.paper, '#ffffff') > contrast(t.palette.paper, '#000000');
+      if (darkPaper) expect(isDarkPaper(t), t.id).toBe(true);
+      if (!darkPaper && !hasGround(t)) expect(isDarkPaper(t), t.id).toBe(false);
+    }
+    expect(THEMES.some(isDarkPaper)).toBe(true);
   });
   it('すき間を変えても、どのふんいきかは分かる', () => {
-    expect(currentPresetId(THEMES, { ...noren, id: 'custom', density: 0.94 })).toBe('noren');
-    expect(currentPresetId(THEMES, { ...noren, heading: 'plain' })).toBeNull();
+    expect(currentPresetId(THEMES, { ...noren, id: 'custom', density: 0.94 })).toBe(noren.id);
+    expect(currentPresetId(THEMES, { ...noren, heading: noren.heading === 'plain' ? 'band' : 'plain' })).toBeNull();
   });
   it('ふんいきを替えても、いまのすき間を引きつぐ', () => {
     expect(withDensity(noren, 0.94).density).toBe(0.94);
     expect(withDensity(noren, 1)).toBe(noren);
   });
 });
+
+describe('parts: 12/22 に足した選択肢（台紙・グラデーション・題目の飾り・面の影・見出しの bar）', () => {
+  it('どの書体にも、画面に出す名前がある', () => {
+    for (const id of FONT_IDS) expect(FONT_NAMES[id], id).toBeTruthy();
+  });
+  it('台紙の候補は、どのスタイルからでも sanitizeTheme を通って台紙のまま残る（読める）', () => {
+    for (const t of THEMES) {
+      const list = groundChoices(t);
+      expect(list[0]!.id).toBe('none');
+      expect(list.length, t.id).toBeGreaterThanOrEqual(3);
+      for (const g of list) {
+        const r = applyChoice(t, { palette: { ground: g.ground } });
+        expect(r.theme.palette.ground.toLowerCase(), `${t.id}/${g.id}`).toBe(g.ground.toLowerCase());
+        expect(r.corrected).toBe(false);
+        expect(hasGround(r.theme)).toBe(g.id !== 'none');
+        expect(readableFor('ground', g.ground, t)).toBe(true);
+      }
+    }
+  });
+  it('グラデーションの行き先は、読める色だけ（台紙を選んだあとも）', () => {
+    const withGrounds = THEMES.flatMap((t) => [t, ...groundChoices(t).map((g) => applyChoice(t, { palette: { ground: g.ground } }).theme)]);
+    for (const t of withGrounds) {
+      const g2 = gradientTarget(t);
+      expect(g2, t.id).not.toBeNull();
+      const r = applyChoice(t, { background: { kind: 'gradient', strength: 1 }, palette: { ground2: g2! } });
+      expect(r.theme.palette.ground2).toBe(g2);
+      expect(r.theme.background.kind).toBe('gradient');
+    }
+  });
+  it('台紙なしで紙の色を変えても、もとの紙の色が台紙として残らない', () => {
+    const r = applyChoice(noren, { palette: { paper: '#ffffff' } });
+    expect(r.theme.palette.paper).toBe('#ffffff');
+    expect(hasGround(r.theme)).toBe(false);
+    expect(r.theme.palette.ground2).toBe('#ffffff');
+  });
+  it('台紙ありで紙の色を変えても、台紙はそのまま', () => {
+    const withGround = applyChoice(white, { palette: { ground: '#1f46e0' } }).theme;
+    const r = applyChoice(withGround, { palette: { paper: '#fbfaf5' } });
+    expect(r.theme.palette.ground).toBe('#1f46e0');
+  });
+  it('新しい選択肢が、それぞれの部分に出る', () => {
+    const ids = (part: Parameters<typeof pagesFor>[0]) => pagesFor(part, { theme: noren, titleSample: 'すしず' }).flatMap((p) => p.rows.flatMap((r) => (r.kind === 'tiles' ? r.tiles.map((t) => t.id) : r.kind === 'fonts' ? r.groups.flatMap((g) => g.fonts.map((t) => t.id)) : [r.id])));
+    expect(ids('title')).toEqual(expect.arrayContaining(['title-style:plain', 'title-style:marker', 'title-style:shadow', 'title-style:outline']));
+    expect(ids('heading')).toContain('heading:bar');
+    expect(ids('panel')).toEqual(expect.arrayContaining(['panel-shadow:none', 'panel-shadow:hard', 'panel-shadow:soft']));
+    expect(ids('paper')).toEqual(expect.arrayContaining(['ground:none', 'ground:accent', 'pattern:gradient']));
+  });
+  it('色の濃い台紙・強い台紙のスタイルには、インクの注意が出る', () => {
+    expect(isDarkPaper(applyChoice(white, { palette: { ground: '#1f46e0' } }).theme)).toBe(true);
+    expect(isDarkPaper(applyChoice(white, { palette: { ground: '#12172b' } }).theme)).toBe(true);
+    expect(isDarkPaper(applyChoice(white, { palette: { ground: '#fff1d6' } }).theme)).toBe(false);
+  });
+});
+

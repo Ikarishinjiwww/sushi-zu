@@ -87,7 +87,7 @@ describe('作品のファイル', () => {
     expect(asImportable(d)).toEqual({ v: 1, app: 'sushi-studio', at: 0, design: d });
     const f = file(0);
     expect(asImportable(f)).toBe(f);
-    expect(openedText({ assets: 12, skipped: 0 })).toBe('絵 12 枚といっしょに開いた');
-    expect(openedText({ assets: 2, skipped: 1 })).toContain('入らなかった絵が 1 枚');
+    expect(openedText({ assets: 12, skipped: 0 })).toBe('イラスト12個を含めて読み込みました');
+    expect(openedText({ assets: 2, skipped: 1 })).toContain('読み込めなかったイラストが1個');
   });
 });

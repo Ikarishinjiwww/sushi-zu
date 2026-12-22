@@ -1,10 +1,12 @@
 /**
- * すしの仲間たち（8 種）。ひとつの手で描いた、オリジナルの絵。
- * 決まり: 64×64、墨の線 2.4、しゃり（または のり）に顔。色と形だけで 24px でも見分けられる。
+ * すしの仲間たち（8 種）。
+ * ふだんは、つやのある立体のキャラクターの絵（public/ui/sushi/<kind>.webp、256px・透明つき）を出す。
+ * 絵が読めないとき（回線・置き場所のちがい）は、ここに描いてある SVG を代わりに出す（落とさない・空にしない）。
  */
+import { useState } from 'preact/hooks';
 import type { SushiAvatar } from '../../contracts/room.ts';
 
-const INK = '#2a2420';
+const INK = '#2a2f45';
 const RICE = '#fffdf7';
 const RICE_SHADE = '#efe9dd';
 const NORI = '#24302b';
@@ -13,14 +15,14 @@ const CHEEK = '#f29a94';
 
 /** 名札・つかんでいる印・カーソルの色（文字色つき。どちらもコントラスト 4.5 以上） */
 export const SUSHI_COLORS: Record<SushiAvatar, { bg: string; fg: string }> = {
-  maguro: { bg: '#b4303f', fg: '#ffffff' },
-  ebi: { bg: '#f29fb0', fg: '#2a2420' },
-  tamago: { bg: '#edbb33', fg: '#2a2420' },
-  ikura: { bg: '#bf4c16', fg: '#ffffff' },
-  kappa: { bg: '#3a7f47', fg: '#ffffff' },
-  salmon: { bg: '#f5a27f', fg: '#2a2420' },
-  ika: { bg: '#4e6f96', fg: '#ffffff' },
-  anago: { bg: '#7e5230', fg: '#ffffff' },
+  maguro: { bg: '#ff8fa3', fg: '#2a2f45' },
+  ebi: { bg: '#ffb38a', fg: '#2a2f45' },
+  tamago: { bg: '#ffd95a', fg: '#2a2f45' },
+  ikura: { bg: '#ff9b6b', fg: '#2a2f45' },
+  kappa: { bg: '#8fdcb0', fg: '#2a2f45' },
+  salmon: { bg: '#ffc4a8', fg: '#2a2f45' },
+  ika: { bg: '#8ec9ff', fg: '#2a2f45' },
+  anago: { bg: '#d9b48c', fg: '#2a2f45' },
 };
 
 type Face = 'smile' | 'open' | 'happy' | 'sparkle' | 'calm' | 'wink' | 'oh' | 'cool';
@@ -235,10 +237,27 @@ export interface SushiProps {
   class?: string;
   /** 読み上げる名前（無ければ飾り） */
   label?: string;
+  /** 描いた SVG を出す（絵を読まない。印刷用の小さい所・試験用） */
+  flat?: boolean;
 }
 
-/** すしの絵 1 つ */
-export function Sushi({ kind, size = 40, class: cls, label }: SushiProps) {
+/** キャラクターの絵の置き場所。public/ui/sushi/ を、アプリの置き場所（BASE_URL）から引く */
+export function sushiSrc(kind: SushiAvatar): string {
+  let base = '/';
+  try {
+    base = import.meta.env?.BASE_URL ?? '/';
+  } catch {
+    /* 試験の中など */
+  }
+  if (!base.endsWith('/')) base += '/';
+  return `${base}ui/sushi/${kind}.webp`;
+}
+
+/** 読めなかった絵（同じ種類で何度も読みに行かない） */
+const broken = new Set<string>();
+
+/** 描いた SVG の、すし 1 つ */
+export function SushiSvg({ kind, size = 40, class: cls, label }: SushiProps) {
   return (
     <svg
       class={cls}
@@ -253,5 +272,29 @@ export function Sushi({ kind, size = 40, class: cls, label }: SushiProps) {
     >
       <Art kind={kind} />
     </svg>
+  );
+}
+
+/** すしのキャラクター 1 つ（つやのある立体の絵。読めなければ SVG） */
+export function Sushi({ kind, size = 40, class: cls, label, flat }: SushiProps) {
+  const src = sushiSrc(kind);
+  const [failed, setFailed] = useState(() => broken.has(src));
+  if (flat || failed || !(kind in SUSHI_COLORS)) return <SushiSvg kind={kind in SUSHI_COLORS ? kind : 'maguro'} size={size} class={cls} label={label} />;
+  return (
+    <img
+      class={cls}
+      src={src}
+      width={size}
+      height={size}
+      alt={label ?? ''}
+      aria-hidden={label ? undefined : 'true'}
+      draggable={false}
+      decoding="async"
+      onError={() => {
+        broken.add(src);
+        setFailed(true);
+      }}
+      style={{ display: 'block', flex: 'none', width: `${size}px`, height: `${size}px`, objectFit: 'contain', userSelect: 'none' }}
+    />
   );
 }

@@ -10,11 +10,13 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ContentPack } from '../../contracts/content.ts';
-import { luminance } from '../../contracts/design.ts';
+import { hasGround, luminance, onGround } from '../../contracts/design.ts';
+import { gradientEnd } from '../../poster/theme.ts';
 import type { DesignState, LayoutNode, Orientation, ThemeTokens } from '../../contracts/design.ts';
 import * as posterModule from '../../poster/index.ts';
 import type { AppContextX } from '../context.ts';
 import { boxesFromMetrics, estimateBoxes, type SketchBox } from './sketch.ts';
+import { cx } from '../../ui/index.ts';
 import s from './ask.module.css';
 
 type ThumbFn = (design: DesignState, pack: ContentPack, width?: number) => Promise<string | null>;
@@ -143,7 +145,13 @@ export function ThumbOrSketch({ src, sketch, onBroken, alt = '' }: { src: string
       />
     );
   }
-  return <>{sketch}</>;
+  // 絵ができるまでは、見取り図をやわらかく明滅させて「読みこみ中」と分かるように（線だけの骨組みが完成形に見えないように）。
+  // 絵が読めなかったときは、止まった見取り図のまま
+  return (
+    <span class={src && bad === src ? s.sketchWrap : cx(s.sketchWrap, s.sketchLoading)} data-loading={src && bad === src ? undefined : 'true'}>
+      {sketch}
+    </span>
+  );
 }
 
 // ───── 見取り図 ─────
@@ -159,6 +167,11 @@ export function ThemeSketch({ theme, orientation, boxes, layout }: { theme: Them
   const patId = `pat-${theme.id}-${orientation}`.replace(/[^A-Za-z0-9_-]/g, '');
   const op = 0.18 + theme.background.strength * 0.35;
   const r = Math.min(2.4, theme.shape.radius / 12);
+  // 台紙あり: 紙ぜんたいを台紙の色で塗り、題目のほかのブロックを紙の色のカードにのせる
+  const ground = hasGround(theme);
+  const cardFill = theme.panel === 'fill' ? p.soft : p.paper;
+  const gradId = `${patId}-g`;
+  const groundInk = onGround(theme);
   return (
     <svg class={s.sketch} viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
       <defs>
@@ -182,9 +195,15 @@ export function ThemeSketch({ theme, orientation, boxes, layout }: { theme: Them
             <path d="M0 2.5q3 -0.8 6 0.3t3 0M1 5.6q2.5 0.6 5 -0.2" fill="none" stroke={p.line} stroke-width="0.22" opacity={op * 0.8} />
           </pattern>
         )}
+        {pattern === 'gradient' && (
+          <linearGradient id={gradId} x1="0" y1="0" x2="0.35" y2="1">
+            <stop offset="0" stop-color={ground ? p.ground : p.paper} />
+            <stop offset="1" stop-color={gradientEnd(theme)} />
+          </linearGradient>
+        )}
       </defs>
-      <rect width={W} height={H} fill={p.paper} />
-      {pattern !== 'plain' && <rect width={W} height={H} fill={`url(#${patId})`} />}
+      <rect width={W} height={H} fill={pattern === 'gradient' ? `url(#${gradId})` : ground ? p.ground : p.paper} />
+      {pattern !== 'plain' && pattern !== 'gradient' && <rect width={W} height={H} fill={`url(#${patId})`} />}
       {list.map((b) => {
         const x = b.x * W;
         const y = b.y * H;
@@ -195,11 +214,11 @@ export function ThemeSketch({ theme, orientation, boxes, layout }: { theme: Them
           const cx = theme.titleAlign === 'center';
           const tw = w * 0.62;
           const tx = cx ? x + (w - tw) / 2 : x + (band === 'plain' ? 0 : 3);
-          const ink = band === 'filled' ? (luminance(p.accent) < 0.4 ? p.paper : p.ink) : p.ink;
+          const ink = band === 'filled' ? (luminance(p.accent) < 0.4 ? p.paper : p.ink) : ground && band === 'plain' ? groundInk : p.ink;
           return (
             <g>
               {band === 'filled' && <rect x={x} y={y} width={w} height={h} rx={r} fill={p.accent} />}
-              {band === 'boxed' && <rect x={x + 0.4} y={y + 0.4} width={w - 0.8} height={h - 0.8} rx={r} fill="none" stroke={p.accent} stroke-width="0.9" />}
+              {band === 'boxed' && <rect x={x + 0.4} y={y + 0.4} width={w - 0.8} height={h - 0.8} rx={r} fill={ground ? p.paper : 'none'} stroke={ground ? p.line : p.accent} stroke-width={ground ? 0.45 : 0.9} />}
               <rect x={tx} y={y + h * 0.22} width={tw} height={Math.max(2.2, h * 0.3)} rx="0.6" fill={ink} opacity={0.9} />
               <rect x={cx ? x + (w - tw * 0.6) / 2 : tx} y={y + h * 0.64} width={tw * 0.6} height={Math.max(1, h * 0.12)} rx="0.4" fill={ink} opacity={0.5} />
             </g>
@@ -210,7 +229,8 @@ export function ThemeSketch({ theme, orientation, boxes, layout }: { theme: Them
         const lines = Math.max(1, Math.min(6, Math.floor((h - 6) / 3.2)));
         return (
           <g>
-            {panel === 'fill' && <rect x={x} y={y} width={w} height={h} rx={r} fill={p.soft} />}
+            {ground && <rect x={x - 0.5} y={y - 0.5} width={w + 1} height={h + 1} rx={Math.max(r, 0.8)} fill={cardFill} />}
+            {!ground && panel === 'fill' && <rect x={x} y={y} width={w} height={h} rx={r} fill={p.soft} />}
             {panel === 'box' && <rect x={x + 0.3} y={y + 0.3} width={w - 0.6} height={h - 0.6} rx={r} fill="none" stroke={p.line} stroke-width="0.45" />}
             {panel === 'line' && <rect x={x} y={y} width={w} height="0.6" fill={p.line} />}
             <rect x={x + 1.5} y={y + 2} width={Math.min(w * 0.45, 22)} height="2" rx={theme.heading === 'band' || theme.heading === 'tab' ? 0.4 : 1} fill={p.accent} opacity={theme.heading === 'plain' ? 0.55 : 0.95} />

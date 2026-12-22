@@ -7,16 +7,16 @@ export type Corners = [Pt, Pt, Pt, Pt];
 
 export const LABEL_MAX = 12;
 
-/** 「絵 1」「絵 2」… いちばん大きい番号の次 */
+/** 「イラスト1」「イラスト2」… いちばん大きい番号の次（12/22 より前の「絵 3」も数える） */
 export function nextDrawingName(labels: string[]): string {
   let n = 0;
   for (const l of labels) {
-    const m = /^絵\s*([0-9０-９]+)$/.exec((l ?? '').trim());
+    const m = /^(?:イラスト|絵)\s*([0-9０-９]+)$/.exec((l ?? '').trim());
     if (!m) continue;
     const k = Number(m[1]!.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)));
     if (Number.isFinite(k) && k > n) n = k;
   }
-  return `絵 ${n + 1}`;
+  return `イラスト${n + 1}`;
 }
 
 /** 名前を整える（前後の空白、改行、12 字まで）。空なら null */
@@ -107,9 +107,9 @@ export function shrinkPixels(src: Uint8ClampedArray, w: number, h: number, maxSi
 }
 
 export const MODE_TEXT: Record<CutoutMode, { label: string; text: string }> = {
-  line: { label: '線の絵', text: '鉛筆やペンの線だけを残す。紙は全部すける' },
-  color: { label: '色つきの絵', text: 'まわりの紙だけをすかす。ぬった色や、中の白は残る' },
-  none: { label: 'そのまま', text: '写真のまま、四角で置く。何もすかさない' },
+  line: { label: '線画', text: '線だけを残します。線はポスターの文字の色になります' },
+  color: { label: '色つき', text: 'まわりの紙だけを透明にします。塗った色は残ります' },
+  none: { label: 'そのまま', text: '写真のまま、四角い形で置きます' },
 };
 
 /** できあがりの見本の色: 線の絵は、その地の上でのポスターの文字の色にする */
@@ -187,23 +187,23 @@ export function cameraLostOnReload(pageStart: number, kv: KV | null = session())
   return lost;
 }
 
-export const CAMERA_LOST_TEXT = 'カメラからもどったら、画面が開き直した？ ふつうのカメラで撮ってから『写真の中からえらぶ』でも入れられる';
-export const CAMERA_TIP_SHORT = 'ふつうのカメラで撮って『写真の中からえらぶ』でも入れられる';
+export const CAMERA_LOST_TEXT = 'カメラから戻ったときに、画面が再読み込みされましたか？ カメラアプリで撮影してから「写真から選ぶ」で追加することもできます';
+export const CAMERA_TIP_SHORT = 'カメラアプリで撮影して、「写真から選ぶ」で追加することもできます';
 
 // ───── 送った絵が、ほんとうに届いたか ─────
 // addAsset は書きこみの返事を待たずに返る。「レーンにのった」は、送った書きこみがぜんぶ届いてから（store.pending が 0）。
 // 8 秒たっても届かなければ「つながりが弱い」。言い方と時間は、スマホのはじめの画面とそろえる。
 
 export const SEND_SLOW_MS = 8000;
-export const SENDING_TEXT = 'おくっています…';
-export const SEND_SLOW_TEXT = 'つながりが弱い。このまま待ってね（閉じると、とどかない）';
+export const SENDING_TEXT = '送信中…';
+export const SEND_SLOW_TEXT = '通信が不安定です。このままお待ちください（閉じると送信されません）';
 
 export type SendState = 'sending' | 'slow' | 'arrived';
 
 /** 送ったあとの状態。arrived は一度なったら戻さない（呼ぶ側が覚える） */
 /** できあがりの画面の題。届くまでは「できた」と言わない（本文の「おくっています…」と食いちがわないように） */
 export function doneTitle(send: SendState | null): string {
-  return send === 'arrived' ? 'できた' : 'おくっている';
+  return send === 'arrived' ? '完了' : '送信中';
 }
 
 export function sendState(pending: number, sentAt: number, now: number, arrivedBefore: boolean): SendState {

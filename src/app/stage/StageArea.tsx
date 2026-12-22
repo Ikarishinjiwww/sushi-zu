@@ -1,5 +1,11 @@
 /**
- * まんなかの台。編集の舞台（なければ代わり）と、その上の道具（ためし中の帯・見え方・お知らせ）。
+ * まんなかの舞台。編集の舞台（なければ代わり）と、その上の道具（プレビューの帯・見え方・お知らせ・1 行の知らせ）。
+ *
+ * - プレビュー中だけのキー: ← →（前・次の案）、Esc（やめる）、Space（押しているあいだ、反映前と比べる）。
+ *   文字を入れる欄にいるとき・ダイアログが開いているときは効かない。Enter では反映しない（まちがって全員に反映しない）。
+ * - 全員に反映されたとき（events.ts の sweepTick）、ポスターが 250ms でうつり変わる。
+ * - 色覚シミュレーション（ctx.cvd）: ポスターの外側の要素に data-cvd を付け、P 型・D 型の色の見え方のフィルターをかける。
+ *   印刷・PDF は別の画面（print）で作るので、効かない。
  *
  * 継ぎ目: src/editor/index.ts の PosterEditor を、読めたら使う（seams.ts の loadEditor）。
  * 読めるまで・読めなければ PosterFallback（同じ props と ref）。
@@ -8,12 +14,15 @@ import { useComputed, useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { POSTER_SIZE } from '../../contracts/design.ts';
 import type { ViewDistance } from '../../contracts/poster.ts';
-import { Icon, Stage, StageControls, ToastStack, TryBar, type Distance, type ToastItem } from '../../ui/index.ts';
+import { Button, Dialog, Icon, Stage, StageControls, ToastStack, TryBar, type Distance, type ToastItem } from '../../ui/index.ts';
 import type { AppContextX, ToastX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { loadEditor, type EditorComponent } from '../seams.ts';
+import { sweepTick } from '../room/events.ts';
 import { useConnection } from '../room/hooks.ts';
+import { stageNoteKind } from '../room/lines.ts';
 import { PosterFallback } from './Fallback.tsx';
+import { decideHooks, isOverflowTrial, voteTrialOf } from '../guide/voteTrial.ts';
 import { makeHandleRefs } from './handle.ts';
 import s from '../app.module.css';
 
@@ -59,7 +68,7 @@ export function toKitToast(t: ToastX, opts: { noAction?: boolean } = {}): ToastI
     who: t.who,
     tone: t.tone === 'good' ? 'ok' : t.tone === 'warn' ? 'warn' : 'plain',
     duration: t.ttl ?? 5000,
-    action: t.action && !opts.noAction ? { label: t.action.label, onClick: t.action.run, icon: /もどす/.test(t.action.label) ? 'undo' : undefined } : undefined,
+    action: t.action && !opts.noAction ? { label: t.action.label, onClick: t.action.run, icon: t.undoOf != null || /元に戻す/.test(t.action.label) ? 'undo' : undefined } : undefined,
   };
 }
 
@@ -69,6 +78,122 @@ export function keyIsForField(e: KeyboardEvent): boolean {
   if (!t || typeof t.closest !== 'function') return false;
   if (t.closest('input, textarea, select, [contenteditable=""], [contenteditable="true"], [role=slider], [role=spinbutton], [role=radiogroup], [role=tablist], [role=listbox], [role=menu]')) return true;
   return false;
+}
+
+/** ダイアログ・シートが開いているか（そのあいだ、舞台のキーは効かせない） */
+function dialogOpen(): boolean {
+  try {
+    return !!document.querySelector('[role=dialog], [role=alertdialog]');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * プレビュー中の Space（押しているあいだ、反映前と比べる）と Esc（やめる）。Enter は「全員に反映」に届かせない。
+ * Space は、ボタンにフォーカスがあっても比べる（カードを押した直後はカードにフォーカスがあるため）。
+ * ただし「全員に反映」「やめる」にフォーカスがあるときは、そのボタンを押す（キーボードだけで使う人の道）。
+ */
+function useCompareKeys(ctx: AppContextX) {
+  useEffect(() => {
+    const stop = () => {
+      if (ctx.comparing.peek()) ctx.comparing.value = false;
+    };
+    const down = (e: KeyboardEvent) => {
+      if (!ctx.trying.peek() || e.isComposing) return;
+      const t = e.target as HTMLElement | null;
+      if (e.key === 'Enter' && t?.closest?.('[data-testid=try-bar] [data-guide=apply-all]')) {
+        e.preventDefault();
+        return;
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
+      if (keyIsForField(e) || dialogOpen()) return;
+      if (e.key === 'Escape') {
+        if (e.defaultPrevented) return;
+        e.preventDefault();
+        ctx.stopTrying();
+        return;
+      }
+      if (e.key === ' ' || e.code === 'Space') {
+        if (t?.closest?.('[data-testid=try-bar] button:not([data-testid=try-compare])')) return;
+        e.preventDefault();
+        if (!e.repeat) ctx.comparing.value = true;
+      }
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.key === ' ' || e.code === 'Space') stop();
+    };
+    window.addEventListener('keydown', down);
+    window.addEventListener('keyup', up);
+    window.addEventListener('blur', stop);
+    return () => {
+      window.removeEventListener('keydown', down);
+      window.removeEventListener('keyup', up);
+      window.removeEventListener('blur', stop);
+      stop();
+    };
+  }, [ctx]);
+}
+
+/** 全員に反映されたとき、ポスターを 250ms でうつり変わらせる（動きを減らす設定では何もしない） */
+function useSweep(host: { current: HTMLElement | null }) {
+  const first = useRef(true);
+  const tick = sweepTick.value;
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    const el = host.current;
+    if (!el || typeof el.animate !== 'function') return;
+    try {
+      const root = el.closest('.ui-root');
+      const reduce = root?.getAttribute('data-motion') === 'reduce' || (root?.getAttribute('data-motion') !== 'full' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (reduce) return;
+      el.animate([{ opacity: 0.35, filter: 'saturate(0.6)' }, { opacity: 1, filter: 'none' }], { duration: 250, easing: 'cubic-bezier(.2,.7,.2,1)' });
+    } catch {
+      /* 動かないだけ */
+    }
+  }, [tick]);
+}
+
+/**
+ * 色覚シミュレーションのフィルター（Machado ほか 2009 の、P 型・D 型の 2 色覚の行列）。
+ * フィルターは線形の RGB で計算する（feColorMatrix の既定）。舞台に 1 つだけ置く。
+ */
+const CVD_P = '0.152286 1.052583 -0.204868 0 0  0.114503 0.786281 0.099216 0 0  -0.003882 -0.048116 1.051998 0 0  0 0 0 1 0';
+const CVD_D = '0.367322 0.860646 -0.227968 0 0  0.280085 0.672501 0.047413 0 0  -0.011820 0.042940 0.968881 0 0  0 0 0 1 0';
+function CvdFilters() {
+  return (
+    <svg width="0" height="0" aria-hidden="true" focusable="false" style={{ position: 'absolute', width: 0, height: 0 }}>
+      <filter id="sushi-cvd-p" color-interpolation-filters="linearRGB">
+        <feColorMatrix type="matrix" values={CVD_P} />
+      </filter>
+      <filter id="sushi-cvd-d" color-interpolation-filters="linearRGB">
+        <feColorMatrix type="matrix" values={CVD_D} />
+      </filter>
+    </svg>
+  );
+}
+
+/** ホストがルームにいない（切れた・閉じた）。読みこみ直しの数秒は数えない（ちらつかせない） */
+function useHostAway(ctx: AppContextX): boolean {
+  const { store } = ctx;
+  const away = useComputed(() => {
+    const host = store.meta.value?.hostUid;
+    if (!host || store.isHost.value || store.phase.value !== 'ready') return false;
+    return !store.members.value.some((m) => m.uid === host);
+  }).value;
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!away) {
+      setShown(false);
+      return;
+    }
+    const t = setTimeout(() => setShown(true), 6000);
+    return () => clearTimeout(t);
+  }, [away]);
+  return away && shown;
 }
 
 /** ためし中の帯の〔‹〕〔›〕を、キーボードの ← → でも */
@@ -138,12 +263,51 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     pickedPart: ctx.pickedPart.value?.part ?? null,
   };
 
-  const toasts: ToastItem[] = ctx.toastsX.value.map((t) => toKitToast(t));
+  const toasts: ToastItem[] = ctx.toastsX.value.filter((t) => !t.phoneOnly).map((t) => toKitToast(t));
   useTryKeys(ctx);
+  useCompareKeys(ctx);
+  useSweep(host);
 
   const conn = useConnection(ctx);
+  const hostAway = useHostAway(ctx);
+  const cvd = ctx.cvd.value;
+  const comparing = ctx.comparing.value;
 
   // 下のふちの列: 右に見え方の道具、左にためし中の帯（重ならない。せまければ帯が上の段へ）
+  // タイトル案・向きのプレビュー: 帯の主ボタンは、メンバー「この案に投票」（投票済みなら取り消し）・ホスト「この案に決定」。
+  // 「全員に反映」は出さない（タイトルと向きは、投票とホストの決定だけで決まる。決定のあとに古いプレビューから書きかえない）
+  const vote = voteTrialOf(trying);
+  const isHostNow = store.isHost.value;
+  const myVote = vote ? (store.votes.value[vote.kind] ?? {})[store.uid] ?? null : null;
+  const voteDecided = !!vote && !isHostNow && !!store.meta.value?.decided?.[vote.kind];
+  // 決定が届いたら（新しく書かれた・変わった）、全員の画面で、その種類のプレビューを終わらせる
+  // （決定のあとに、決定の前から開いていたプレビューが残らないように。お祝いのカードが出るので、お知らせは足さない）
+  const decidedTitle = store.meta.value?.decided?.title ?? null;
+  const decidedOrient = store.meta.value?.decided?.orientation ?? null;
+  const lastDecided = useRef<{ title: unknown; orientation: unknown } | null>(null);
+  useEffect(() => {
+    const prev = lastDecided.current;
+    lastDecided.current = { title: decidedTitle, orientation: decidedOrient };
+    if (!prev) return;
+    const t = voteTrialOf(ctx.trying.peek());
+    if (!t) return;
+    if ((t.kind === 'title' && decidedTitle && decidedTitle !== prev.title) || (t.kind === 'orientation' && decidedOrient && decidedOrient !== prev.orientation)) ctx.stopTrying();
+  }, [decidedTitle, decidedOrient]);
+  // 入りきらないプレビュー（文字をいちばん小さくしても）を「全員に反映」するときは、1 回たずねる
+  const [askOverflow, setAskOverflow] = useState(false);
+  const voteAction = () => {
+    if (!vote) return;
+    if (isHostNow) {
+      if (vote.kind === 'title') decideHooks.title?.(vote.value);
+      else decideHooks.orientation?.(vote.value);
+      return;
+    }
+    if (myVote === vote.value) {
+      store.vote(vote.kind, null);
+      ctx.toast({ text: '投票を取り消しました', tone: 'info', ttl: 3000 });
+    } else store.vote(vote.kind, vote.value);
+  };
+
   const dock = [
     <StageControls
       key="controls"
@@ -164,34 +328,70 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
       <TryBar
         key="try"
         what={trying.label}
-        onApply={() => ctx.applyTrying()}
+        onApply={vote ? voteAction : isOverflowTrial(trying) ? () => setAskOverflow(true) : () => ctx.applyTrying()}
         onCancel={() => ctx.stopTrying()}
-        applyDisabled={!canEdit}
+        applyDisabled={vote ? !store.me.value || voteDecided : !canEdit}
+        applyLabel={vote ? (isHostNow ? 'この案に決定' : myVote === vote.value ? '投票済み' : 'この案に投票') : undefined}
+        applyDone={!!vote && !isHostNow && myVote === vote.value}
+        applyHint={vote && !isHostNow && myVote === vote.value ? '押すと取り消します' : undefined}
         step={trying.step}
+        onCompare={(down) => (ctx.comparing.value = down)}
+        comparing={comparing}
       />
     ) : null,
   ];
 
-  // 上のふち: ひとことの札（お知らせは左下の notices）
-  const note =
-    trying && !canEdit ? (
-      <p key="locked" class={s.stageNoteInline} role="status">
-        <Icon name="lock" size={16} />
-        {store.meta.value?.locked ? '鍵がかかっているので、見るだけ' : 'まだ部屋に入っていないので、見るだけ'}
-      </p>
-    ) : conn === 'offline' ? (
-      <p key="off" class={s.stageNoteInline} role="status" data-testid="offline-note">
-        <Icon name="retry" size={16} />
-        いまつながっていない。変えたものは手元に残り、つながると送られる
-      </p>
-    ) : null;
+  // 上のふち: 1 行の知らせ（お知らせは左下の notices）。いちばん大事な 1 つだけ
+  const kind = stageNoteKind({
+    offline: conn === 'offline',
+    locked: store.meta.value?.locked === true,
+    isHost: store.isHost.value,
+    hostAway,
+    joined: !!store.me.value,
+    trying: !!trying,
+  });
+  const NOTE: Record<NonNullable<typeof kind>, { icon: 'retry' | 'lock' | 'people'; text: string; testid: string }> = {
+    offline: { icon: 'retry', text: '接続が切れています。再接続すると、自動で続きから再開します', testid: 'offline-note' },
+    locked: { icon: 'lock', text: 'ホストがロック中です。編集はできません', testid: 'locked-note' },
+    'host-away': { icon: 'people', text: 'ホストが一時的に離れています。作業は続けられます', testid: 'host-away-note' },
+    'view-only': { icon: 'lock', text: 'ルームに参加していないため、閲覧のみです', testid: 'view-only-note' },
+  };
+  // 「反映前と比べる」のあいだは、いま見ているのがどちらかを言う（ボタンを押している見た目だけでは、紙の上で分からない）
+  const note = comparing && trying ? (
+    <p key="compare" class={s.stageNoteInline} role="status" data-testid="compare-note">
+      <Icon name="compare" size={16} />
+      反映前のポスターを表示しています
+    </p>
+  ) : kind ? (
+    <p key={kind} class={s.stageNoteInline} role="status" data-testid={NOTE[kind].testid}>
+      <Icon name={NOTE[kind].icon} size={16} />
+      {NOTE[kind].text}
+    </p>
+  ) : null;
   const top = note ? [note] : undefined;
+  // ポスターのそば（下のふちの外・左）に、いまどちらの文章が出ているかの小さい札（サンプルの文字が「文字化け？」に見えないように）。
+  // 「文章は決まっている」とは言わない。いま何が出ているかだけを言う。プレビュー中は帯が同じ場所に出るので出さない
+  const source = ctx.packs.source.value;
+  const textNote = (
+    <p class={s.textSource} data-testid="text-source" data-source={source === 'dummy' ? 'sample' : 'real'}>
+      <Icon name="sheet" size={14} />
+      {source === 'dummy' ? 'サンプルの文章を表示中' : store.isHost.value && !store.sealed.value ? '本番の文章を表示中（このパソコンだけ）' : '本番の文章を表示中'}
+    </p>
+  );
   // お知らせ: 左下の 2 つの席。ためし中の帯の上に出るときは 1 つだけ（紙の上にかかるのは 1 行まで）
   const notices = toasts.length > 0 ? <ToastStack toasts={toasts} onDismiss={(id) => ctx.dismissToast(id)} placement="dock" max={trying ? 1 : 2} /> : undefined;
 
   return (
-    <Stage top={top} dock={dock} notices={notices} data-testid="stage">
-      <div ref={host} class={s.stageHost} data-editor={Editor && !editorFailed.value ? 'editor' : 'fallback'}>
+    <Stage top={top} dock={dock} notices={notices} chrome={trying ? undefined : textNote} data-testid="stage">
+      <CvdFilters />
+      <div
+        ref={host}
+        class={s.stageHost}
+        data-editor={Editor && !editorFailed.value ? 'editor' : 'fallback'}
+        data-cvd={cvd ?? undefined}
+        data-comparing={comparing && trying ? 'true' : undefined}
+        data-testid="stage-host"
+      >
         {Editor && editorFailed.value < 3 ? (
           <ErrorBoundary
             where="editor"
@@ -201,20 +401,43 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
                 <PosterFallback {...common} ref={handleRefs.rescue} />
                 <p class={s.stageNoteTop} role="alert" data-testid="oops">
                   <Icon name="alert" size={16} />
-                  動かす道具がうまく出なかった。見ることはできる
+                  編集機能を読み込めませんでした。表示はできます
                   <button type="button" class={s.inlineBtn} onClick={reset}>
-                    もう一度
+                    再読み込み
                   </button>
                 </p>
               </>
             )}
           >
-            <Editor {...common} ref={handleRefs.editor} />
+            <Editor {...common} ref={handleRefs.editor} stickerTools={ctx.stickerTools.value ?? undefined} />
           </ErrorBoundary>
         ) : (
           <PosterFallback {...common} ref={handleRefs.fallback} />
         )}
       </div>
+      <Dialog
+        open={askOverflow && !!trying}
+        onClose={() => setAskOverflow(false)}
+        title="この向きでは、文章が入りきりません"
+        text={`${trying?.label ?? ''}。文字をいちばん小さくしても、用紙からはみ出します。このまま全員に反映しますか？`}
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => setAskOverflow(false)}>
+              やめる
+            </Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setAskOverflow(false);
+                ctx.applyTrying();
+              }}
+              data-testid="overflow-apply"
+            >
+              反映する
+            </Button>
+          </>
+        }
+      />
     </Stage>
   );
 }

@@ -10,7 +10,7 @@
   margin: 0;
   font-size: var(--ui-fs-13);
   font-weight: 700;
-  color: var(--ui-ai-700);
+  color: var(--ui-primary-ink);
 }
 .confirm {
   display: flex;
@@ -24,8 +24,8 @@
   margin: 0;
   padding: 12px 14px;
   border-radius: var(--ui-r-md);
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
   font-size: var(--ui-fs-13);
   line-height: 1.6;
 }
@@ -35,6 +35,13 @@
 }
 .ask b {
   font-weight: 800;
+}
+.askBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
 }
 .label {
   display: block;
@@ -53,8 +60,8 @@
 .tips {
   padding: 12px 14px;
   border-radius: var(--ui-r-md);
-  background: var(--ui-ai-50);
-  box-shadow: inset 0 0 0 1px var(--ui-ai-100);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
 }
 .tipList {
   list-style: none;
@@ -78,8 +85,9 @@
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  background: var(--ui-ai-700);
+  background: var(--ui-mint);
   color: #fff;
+  font-family: var(--ui-font-num);
   font-size: var(--ui-fs-12);
   font-weight: 800;
 }

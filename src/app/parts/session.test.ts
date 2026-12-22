@@ -42,9 +42,9 @@ describe('parts: 下書き', () => {
     f.trying.value!.apply();
     const [theme, label] = f.applyTheme.mock.calls[0]!;
     expect(theme.id).toBe('custom');
-    expect(theme.name).toBe('しろくろ＋');
+    expect(theme.name).toBe(`${THEMES[0]!.name}＋`);
     expect(theme.heading).toBe('band');
-    expect(label).toBe('しろくろ＋');
+    expect(label).toBe(`${THEMES[0]!.name}＋`);
   });
   it('本文の大きさを変えたら applyLook（大きさつき、履歴 1 件）', () => {
     const f = fake();
@@ -58,14 +58,14 @@ describe('parts: 下書き', () => {
   });
   it('ほかの案をためしているときは、その案から始め、大きさも引きつぐ', () => {
     const f = fake();
-    f.ctx.tryOut({ label: 'ふんいき「のれん」', patch: { theme: THEMES[1]!, type: { scale: 0.9 } }, apply: () => undefined });
+    f.ctx.tryOut({ label: `スタイル「${THEMES[1]!.name}」`, patch: { theme: THEMES[1]!, type: { scale: 0.9 } }, apply: () => undefined });
     choose(f.ctx, { heading: 'underline' });
     const t = f.trying.value!;
     expect(t.patch.theme!.palette.paper).toBe(THEMES[1]!.palette.paper);
     expect(t.patch.theme!.heading).toBe('underline');
     expect(t.patch.type?.scale).toBe(0.9);
     t.apply();
-    expect(f.applyLook.mock.calls[0]![0].theme.name).toBe('のれん＋');
+    expect(f.applyLook.mock.calls[0]![0].theme.name).toBe(`${THEMES[1]!.name}＋`);
   });
   it('ほかのものをためす・やめると、下書きは消える', () => {
     const f = fake();

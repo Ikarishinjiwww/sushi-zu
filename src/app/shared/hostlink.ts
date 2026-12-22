@@ -1,8 +1,8 @@
 /**
- * 進行役の合いことば（h=）を、この端末にしまう・アドレス欄から外す。
+ * ホストの合いことば（h=）を、この端末にしまう・アドレス欄から外す。
  *
  * - しまう場所は localStorage の `sushi-studio:hostkey:<部屋>`（読み書きはこけても動く）。
- * - アドレス欄には h= を残さない（進行役がアドレス欄のリンクをそのまま組員に配っても、もれないように）。
+ * - アドレス欄には h= を残さない（ホストがアドレス欄のリンクをそのままメンバーに配っても、もれないように）。
  * - 招待のリンクと QR には入れない（src/store/link.ts の inviteUrl が外す）。
  */
 import { signal } from '@preact/signals';
@@ -39,7 +39,7 @@ export function writeHostKey(roomId: string, key: string | null): void {
   }
 }
 
-/** 進行役のリンクを、この端末で 1 回でもコピーしたか（ロビーの小さい札を消すため） */
+/** ホストのリンクを、この端末で 1 回でもコピーしたか（ロビーの小さい札を消すため） */
 export function hostLinkCopied(roomId: string): boolean {
   void copiedTick.value; // 描画の中で読めば、コピーしたときに描き直される
   return readLocal(`hostlink-copied:${roomId}`) === '1';
@@ -61,7 +61,7 @@ export function stripHostFromAddress(link: RoomLink): boolean {
   }
 }
 
-/** この端末にしまった合いことばで作る、進行役のリンク（無ければ null） */
+/** この端末にしまった合いことばで作る、ホストのリンク（無ければ null） */
 export function hostLinkFor(link: RoomLink): string | null {
   const k = readHostKey(link.roomId);
   if (!k) return null;

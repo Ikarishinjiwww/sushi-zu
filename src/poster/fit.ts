@@ -10,6 +10,7 @@
  *   [data-fit]         1行に収める行（display:block, white-space:nowrap）。中に .p-fi（inline）が 1 つ
  *   [data-card]        図のカード。--cf（中身ぜんたいの倍率）をここに書く。中身は .p-card-in
  *   [data-stack]       横にならべた列（cols）。下限まで縮めても収まらない行があれば、data-stacked を付けて縦に積む
+ *                      [data-stack-min] があれば、1 列がその幅（ポスター座標の px）より狭いときも積む
  */
 import { FIT_MIN } from '../contracts/poster.ts';
 
@@ -99,6 +100,12 @@ export function fitPass(root: HTMLElement): FitStats {
   };
   // 横にならべた列: 下限まで縮めても収まらない行があれば、縦に積む（行はリストの幅いっぱいを使える）
   const stacked = new Set<HTMLElement>();
+  // 1 列が data-stack-min（ポスター座標の px）より狭くなるなら、はじめから積む
+  for (const st of stackW.keys()) {
+    const min = parseFloat(st.getAttribute('data-stack-min') ?? '');
+    const n = st.children.length;
+    if (Number.isFinite(min) && n > 1 && st.offsetWidth / n < min) stacked.add(st);
+  }
   for (const r of reads) {
     if (!r.stack || stacked.has(r.stack)) continue;
     if (r.nat > 0 && (r.avail / r.nat) * SAFETY < floorOf(r, 1) + 0.012) stacked.add(r.stack);

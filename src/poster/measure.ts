@@ -36,6 +36,10 @@ export function naturalHeight(el: HTMLElement, stretched: boolean): number {
   return innerNatural(el, stretched) + outer;
 }
 
+function growing(el: HTMLElement): boolean {
+  return (parseFloat(getComputedStyle(el).flexGrow) || 0) > 0;
+}
+
 function innerNatural(el: HTMLElement, stretched: boolean): number {
   const split = el.getAttribute('data-split') != null;
   if (split) {
@@ -43,7 +47,8 @@ function innerNatural(el: HTMLElement, stretched: boolean): number {
     const kids = Array.from(el.children) as HTMLElement[];
     if (dir === 'row') return kids.reduce((m, k) => Math.max(m, naturalHeight(k, true)), 0);
     const gap = parseFloat(getComputedStyle(el).rowGap) || 0;
-    return kids.reduce((a, k) => a + naturalHeight(k, false), 0) + gap * Math.max(0, kids.length - 1);
+    // 台紙ありでは、縦に積んだ子がのびる（flex-grow）。のびたブロックは、のびる前の高さで数える
+    return kids.reduce((a, k) => a + naturalHeight(k, growing(k)), 0) + gap * Math.max(0, kids.length - 1);
   }
   if (!stretched || el.getAttribute('data-block') == null) return el.offsetHeight;
   const kids = (Array.from(el.children) as HTMLElement[]).filter((k) => {
@@ -64,14 +69,15 @@ export interface Measured {
   frames: Record<string, { w: number; h: number }>;
 }
 
-export function measure(root: HTMLElement, sheetH: number): Measured {
+/** minW: ブロックの幅の下限の上書き（図は内容包の図の幅から決まる。無ければ BLOCK_MIN_W） */
+export function measure(root: HTMLElement, sheetH: number, minW?: Partial<Record<BlockId, number>>): Measured {
   const blocks: Partial<Record<BlockId, Rect>> = {};
   const tooNarrow: BlockId[] = [];
   root.querySelectorAll<HTMLElement>('[data-block]').forEach((el) => {
     const id = el.getAttribute('data-block') as BlockId;
     const r = rectIn(el, root);
     blocks[id] = r;
-    const min = BLOCK_MIN_W[id];
+    const min = minW?.[id] ?? BLOCK_MIN_W[id];
     if (typeof min === 'number' && r.w < min - 0.5) tooNarrow.push(id);
   });
   const splits: PosterMetrics['splits'] = {};

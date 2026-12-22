@@ -1,6 +1,6 @@
 /**
- * 進行役が Chromium でないブラウザ（Safari・Firefox など）のときだけ出す、しずかな札（止めない）。
- * 「進行役は Chrome か Edge で…」〔このリンクをコピー〕（進行役のリンク。Chrome で開き直すため）。組員には出さない。
+ * ホストが Chromium でないブラウザ（Safari・Firefox など）のときだけ出す、しずかな札（止めない）。
+ * 「ホストは Chrome か Edge で…」〔このリンクをコピー〕（ホストのリンク。Chrome で開き直すため）。メンバーには出さない。
  */
 import { useState } from 'preact/hooks';
 import { Button, copyText, Icon } from '../../ui/index.ts';
@@ -19,7 +19,7 @@ export function HostBrowserNote({ ctx, force }: { ctx: AppContextX; /** テス�
     <div class={p.browserNote} role="note" data-testid="host-browser-note">
       <Icon name="alert" size={18} />
       <div class={p.browserBody}>
-        <p class={p.browserText}>進行役は Chrome か Edge で。このブラウザでは、PDF の紙の大きさや ことばのたのみが正しく動かないことがある</p>
+        <p class={p.browserText}>ホストはChromeかEdgeを使ってください。このブラウザでは、PDFの用紙サイズや「言葉でリクエスト」が正しく動かないことがあります</p>
         {url && (
           <Button
             size="sm"
@@ -29,11 +29,11 @@ export function HostBrowserNote({ ctx, force }: { ctx: AppContextX; /** テス�
               if (await copyText(url)) {
                 markHostLinkCopied(ctx.store.roomId);
                 setCopied(true);
-              } else ctx.toast({ text: 'コピーできなかった。もう一度ためして', tone: 'warn' });
+              } else ctx.toast({ text: 'コピーできませんでした。もう一度お試しください', tone: 'warn' });
             }}
             data-testid="host-browser-copy"
           >
-            {copied ? 'コピーした' : 'このリンクをコピー'}
+            {copied ? 'コピーしました' : 'このリンクをコピー'}
           </Button>
         )}
       </div>

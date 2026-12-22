@@ -14,16 +14,16 @@ import s from './ask.module.css';
 
 export type AskStatus =
   | { kind: 'idle' }
-  /** 受けつけて、順番を待っている */
+  /** 受け付けて、順番を待っている */
   | { kind: 'waiting' }
-  /** たのみごとを読んでいる */
+  /** リクエストを確認している */
   | { kind: 'reading' }
   /** 描いている（step 枚目 / total 枚） */
   | { kind: 'drawing'; step: number; total: number }
   | { kind: 'done'; count: number }
   /** うまくいかなかった（message はやさしい 1 文） */
   | { kind: 'error'; message?: string }
-  /** いまは受けつけていない（進行役のパソコンが休んでいる など） */
+  /** いまは受け付けていない（ホストの画面が閉じている など） */
   | { kind: 'off'; message?: string };
 
 export interface AskAttachment {
@@ -39,26 +39,26 @@ export interface AskBoxProps {
   onSubmit: (text: string) => void;
   status?: AskStatus;
   onRetry?: () => void;
-  /** 例のことば（押すと欄に入る。sendExamples なら、押すとそのまま送る） */
+  /** 例の言葉（押すと欄に入る。sendExamples なら、押すとそのまま送る） */
   examples?: string[];
   sendExamples?: boolean;
   placeholder?: string;
-  /** 引きもどした絵・案 */
+  /** ドラッグで戻した絵・案 */
   attached?: AskAttachment | null;
-  /** 引きもどしを受けたとき（type は DRAG_ASSET か DRAG_OPTION、value はその id） */
+  /** ドロップを受けたとき（type は DRAG_ASSET か DRAG_OPTION、value はその id） */
   onDropItem?: (type: string, value: string) => void;
-  /** 外から「いま引っぱっている」と知らせる（ポインターで引っぱるとき） */
+  /** 外から「いまドラッグしている」と知らせる（ポインターでドラッグするとき） */
   dropActive?: boolean;
   /** 1 行だけの小さな形（ポップオーバーの中） */
   compact?: boolean;
-  /** 送るボタンにことばを出す */
+  /** 送るボタンに文字を出す */
   sendLabel?: string;
   class?: string;
 }
 
 const DROP_TYPES = [DRAG_ASSET, DRAG_OPTION];
 
-/** ことばでたのむ欄。何も書かずに送ると「おまかせ」 */
+/** 言葉でリクエストの欄（1 行）。何も入力せずに送ると「おまかせ」 */
 export function AskBox({
   value,
   onInput,
@@ -67,7 +67,7 @@ export function AskBox({
   onRetry,
   examples,
   sendExamples,
-  placeholder = 'たとえば「明るく」',
+  placeholder = '言葉でリクエスト（例：落ち着いた感じ）',
   attached,
   onDropItem,
   dropActive,
@@ -120,12 +120,11 @@ export function AskBox({
       }}
     >
       <div class={s.field}>
-        {!attached && <span class={s.fieldIcon}><Icon name="ask" size={20} /></span>}
         {attached && (
           <span class={s.attached}>
             {attached.thumb && <img class={s.attachedThumb} src={attached.thumb} alt="" />}
             <span class={s.attachedText}>{attached.label}</span>
-            <button type="button" class={s.attachedX} aria-label="はずす" onClick={attached.onClear}>
+            <button type="button" class={s.attachedX} aria-label="外す" onClick={attached.onClear}>
               <Icon name="close" size={14} stroke={2.4} />
             </button>
           </span>
@@ -133,9 +132,9 @@ export function AskBox({
         <input
           class={s.input}
           value={value}
-          placeholder={off ? 'いまは たのめない' : attached ? 'どう直す？' : placeholder}
+          placeholder={off ? 'いまはリクエストできません' : attached ? 'どう変えたいですか？' : placeholder}
           disabled={off}
-          aria-label="ことばでたのむ"
+          aria-label="言葉でリクエスト"
           enterKeyHint="send"
           autoComplete="off"
           onCompositionStart={() => (composing.current = true)}
@@ -152,8 +151,8 @@ export function AskBox({
           type="button"
           class={cx(s.send, (sendLabel || !value.trim()) && !attached && s.sendLabel)}
           disabled={!canSend}
-          aria-label={value.trim() || attached ? 'たのむ' : 'おまかせでたのむ'}
-          title={value.trim() || attached ? 'たのむ' : '何も書かずに送ると、いまのポスターをよくする案が出る'}
+          aria-label={value.trim() || attached ? '送信' : 'おまかせでリクエスト'}
+          title={value.trim() || attached ? '送信' : '何も入力せずに送ると、今のポスターをよくする案が表示されます'}
           onClick={send}
         >
           {busy ? <Spinner size={18} /> : value.trim() || attached ? <Icon name="send" size={20} stroke={2.4} /> : sendLabel ?? 'おまかせ'}
@@ -171,39 +170,39 @@ export function AskBox({
       {tooLong && (
         <div class={cx(s.status, s.statusError)}>
           <Icon name="alert" size={18} />
-          <span class={s.statusText}>{REQUEST_TEXT_MAX} 字までにすると送れる</span>
+          <span class={s.statusText}>{REQUEST_TEXT_MAX}文字以内にすると送信できます</span>
         </div>
       )}
       {status.kind === 'waiting' && (
         <div class={s.status} role="status">
           <Spinner size={18} />
-          <span class={s.statusText}>受けつけた。じゅんびしている</span>
+          <span class={s.statusText}>受け付けました。準備しています…</span>
         </div>
       )}
       {status.kind === 'reading' && (
         <div class={s.status} role="status">
           <Spinner size={18} />
-          <span class={s.statusText}>たのみごとを読んでいる</span>
+          <span class={s.statusText}>リクエストを確認しています…</span>
         </div>
       )}
       {status.kind === 'drawing' && (
         <div class={s.status} role="status">
-          <ProgressDots total={status.total} done={Math.max(0, status.step - 1)} label="かいている" />
+          <ProgressDots total={status.total} done={Math.max(0, status.step - 1)} label="イラストを描いています" />
           <span class={s.statusText}>
-            かいている {status.step}/{status.total}
+            描いています（{status.step}/{status.total}）
           </span>
         </div>
       )}
       {status.kind === 'done' && (
         <div class={cx(s.status, s.statusDone)} role="status">
           <Icon name="check" size={18} stroke={2.6} />
-          <span class={s.statusText}>{status.count} つ出た。下から選べる</span>
+          <span class={s.statusText}>{status.count}つの案が表示されました。下から選べます</span>
         </div>
       )}
       {status.kind === 'error' && (
         <div class={cx(s.status, s.statusError)} role="status">
           <Icon name="alert" size={18} />
-          <span class={s.statusText}>{status.message ?? 'うまく受けとれなかった。もう一度たのめる'}</span>
+          <span class={s.statusText}>{status.message ?? 'うまく受け取れませんでした。もう一度リクエストできます'}</span>
           {onRetry && (
             <Button size="sm" variant="plain" icon="retry" onClick={onRetry}>
               もう一度
@@ -214,7 +213,7 @@ export function AskBox({
       {off && (
         <div class={cx(s.status, s.statusOff)} role="status">
           <Icon name="clock" size={18} />
-          <span class={s.statusText}>{status.message ?? 'いまは たのめない。手で選ぶ道具は、そのまま使える'}</span>
+          <span class={s.statusText}>{status.message ?? 'いまはリクエストできません。ほかの機能はそのまま使えます'}</span>
         </div>
       )}
 
@@ -222,7 +221,7 @@ export function AskBox({
         <div class={s.drop} aria-hidden="true">
           <span class={s.dropText}>
             <Icon name="ask" size={20} />
-            ここに引きもどすと、続きをたのめる
+            ここにドロップすると、続きをリクエストできます
           </span>
         </div>
       )}
@@ -238,20 +237,20 @@ export type OptionView =
   | { kind: 'choice'; label: string; reason?: string };
 
 export interface OptionCardsProps {
-  /** 上のひとこと（「3つ描いてみた」） */
+  /** 上のひとこと（「3つ描きました」） */
   say: string;
   options: OptionView[];
-  /** えらんだもの */
+  /** 選んだもの */
   picked?: number | null;
   onPick: (index: number) => void;
-  /** 引きもどしのための id（"reqId:番号" の reqId） */
+  /** ドラッグで戻すための id（"reqId:番号" の reqId） */
   reqId?: string;
   onAgain?: () => void;
   onClose?: () => void;
   class?: string;
 }
 
-/** たのんで出てきた 3 つの案。どれも、ことばでたのむ欄へ引きもどせる */
+/** リクエストして出てきた 3 つの案。どれも、言葉でリクエストの欄へドラッグで戻せる */
 export function OptionCards({ say, options, picked, onPick, reqId, onAgain, onClose, class: cls }: OptionCardsProps) {
   const allImages = options.length > 0 && options.every((o) => o.kind === 'image');
   return (
@@ -299,7 +298,7 @@ export function OptionCards({ say, options, picked, onPick, reqId, onAgain, onCl
       </div>
       {onAgain && (
         <div class={s.optFoot}>
-          <span class={s.optFootNote}>引きもどすと、続きをたのめる</span>
+          <span class={s.optFootNote}>リクエストの欄にドラッグすると、続きをリクエストできます</span>
           <Button size="sm" variant="quiet" icon="retry" onClick={onAgain}>
             ほかの案
           </Button>
@@ -309,7 +308,7 @@ export function OptionCards({ say, options, picked, onPick, reqId, onAgain, onCl
   );
 }
 
-// ───────── PartChoices（さわって変える の中身） ─────────
+// ───────── PartChoices（部分ごとに調整 の中身） ─────────
 
 export interface PartChoiceGroup {
   label: string;
@@ -324,7 +323,7 @@ export interface PartChoicesProps {
   title: string;
   /** 2 段まで。3 つ目からは出さない */
   groups: PartChoiceGroup[];
-  /** いちばん下の、ことばでたのむ 1 行 */
+  /** いちばん下の、言葉でリクエストの 1 行 */
   ask?: ComponentChildren;
   onClose?: () => void;
   class?: string;
@@ -335,7 +334,7 @@ export function PartChoices({ title, groups, ask, onClose, class: cls }: PartCho
     <div class={cx(s.part, cls)} data-testid="part-choices">
       <div class={s.partHead}>
         <h3 class={s.partTitle}>{title}</h3>
-        <span class={s.partNote}>ここだけ変わる</span>
+        <span class={s.partNote}>この部分だけ変わります</span>
         {onClose && <IconButton icon="close" label="閉じる" onClick={onClose} />}
       </div>
       {groups.slice(0, 2).map((g) => (

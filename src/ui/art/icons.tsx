@@ -1,6 +1,6 @@
 /**
- * 線の絵記号。24×24、線の太さ 2、角はまるく。色は currentColor。
- * 絵文字は使わない（Windows で形が変わるため）。
+ * 線の絵記号。24×24、ひとつの手で描いたように: 線の太さは既定 2.2、端と角はまるく、形は少しふっくら。
+ * 色は currentColor。絵文字は使わない（Windows で形が変わるため）。
  */
 import type { JSX } from 'preact';
 
@@ -44,13 +44,18 @@ export type IconName =
   | 'pointer'
   | 'upload'
   | 'pencil'
-  | 'trash';
+  | 'trash'
+  | 'help'
+  | 'compare'
+  | 'menu'
+  | 'sparkle'
+  | 'arrowDown';
 
 const P: Record<IconName, JSX.Element> = {
   undo: (
     <>
-      <path d="M9 14 4.5 9.5 9 5" />
-      <path d="M5 9.5h9.5a5.5 5.5 0 0 1 0 11H11" />
+      <path d="M8.6 5.6 4.6 9.4l4 3.8" />
+      <path d="M5 9.4h8.8a5.3 5.3 0 0 1 0 10.6H10" />
     </>
   ),
   plus: <path d="M12 5v14M5 12h14" />,
@@ -75,8 +80,8 @@ const P: Record<IconName, JSX.Element> = {
       <circle cx="12" cy="12.8" r="3.4" />
     </>
   ),
-  heart: <path d="M12 19.5s-7.5-4.4-7.5-10A4.1 4.1 0 0 1 12 7.2a4.1 4.1 0 0 1 7.5 2.3c0 5.6-7.5 10-7.5 10z" />,
-  heartFill: <path d="M12 19.5s-7.5-4.4-7.5-10A4.1 4.1 0 0 1 12 7.2a4.1 4.1 0 0 1 7.5 2.3c0 5.6-7.5 10-7.5 10z" fill="currentColor" />,
+  heart: <path d="M12 19.6c-.35 0-.7-.12-.98-.36C6.8 15.8 4 13.2 4 9.7 4 7.2 5.9 5.3 8.2 5.3c1.5 0 2.8.75 3.8 2 1-1.25 2.3-2 3.8-2 2.3 0 4.2 1.9 4.2 4.4 0 3.5-2.8 6.1-7.02 9.54-.28.24-.63.36-.98.36z" />,
+  heartFill: <path d="M12 19.6c-.35 0-.7-.12-.98-.36C6.8 15.8 4 13.2 4 9.7 4 7.2 5.9 5.3 8.2 5.3c1.5 0 2.8.75 3.8 2 1-1.25 2.3-2 3.8-2 2.3 0 4.2 1.9 4.2 4.4 0 3.5-2.8 6.1-7.02 9.54-.28.24-.63.36-.98.36z" fill="currentColor" />,
   close: <path d="M6.5 6.5l11 11M17.5 6.5l-11 11" />,
   check: <path d="M5 12.5l4.2 4.2L19 7" />,
   chevronDown: <path d="M6.5 9.5 12 15l5.5-5.5" />,
@@ -229,6 +234,27 @@ const P: Record<IconName, JSX.Element> = {
       <path d="M13.5 7.5l3 3" />
     </>
   ),
+  help: (
+    <>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M9.6 9.6a2.5 2.5 0 0 1 4.9.7c0 1.7-2.5 2.1-2.5 3.7" />
+      <path d="M12 17.1v.1" stroke-width="2.8" />
+    </>
+  ),
+  compare: (
+    <>
+      <rect x="3.5" y="5" width="17" height="14" rx="3" />
+      <path d="M12 3v18" />
+      <path d="M3.5 8.4 12 5M3.5 14.6 12 11.2" opacity=".55" />
+    </>
+  ),
+  menu: (
+    <>
+      <path d="M5 7h14M5 12h14M5 17h9" />
+    </>
+  ),
+  sparkle: <path d="M12 3.5c.6 4.2 2.3 5.9 6.5 6.5-4.2.6-5.9 2.3-6.5 6.5-.6-4.2-2.3-5.9-6.5-6.5 4.2-.6 5.9-2.3 6.5-6.5zM18.5 15.5c.3 1.6.9 2.2 2.5 2.5-1.6.3-2.2.9-2.5 2.5-.3-1.6-.9-2.2-2.5-2.5 1.6-.3 2.2-.9 2.5-2.5z" />,
+  arrowDown: <path d="M12 5v13.5M6.5 13l5.5 5.5 5.5-5.5" />,
   trash: (
     <>
       <path d="M4.5 7h15M9.5 7V5a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1v2" />
@@ -241,14 +267,14 @@ export interface IconProps {
   name: IconName;
   /** 大きさ（px）。既定 20 */
   size?: number;
-  /** 線の太さ（24 の中で）。既定 2 */
+  /** 線の太さ（24 の中で）。既定 2.2 */
   stroke?: number;
   class?: string;
   /** 読み上げる名前。無ければ飾りとして隠す */
   label?: string;
 }
 
-export function Icon({ name, size = 20, stroke = 2, class: cls, label }: IconProps) {
+export function Icon({ name, size = 20, stroke = 2.2, class: cls, label }: IconProps) {
   return (
     <svg
       class={cls}

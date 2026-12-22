@@ -18,9 +18,9 @@
 }
 .title {
   margin: 0;
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-weight: 700;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  letter-spacing: var(--ui-tracking-display);
   font-size: var(--ui-fs-18);
   line-height: 1.3;
   white-space: nowrap;
@@ -41,7 +41,7 @@
   margin: 6px 0 4px;
   padding: 3px;
   border-radius: 12px;
-  background: var(--ui-shari-2);
+  background: var(--ui-mist);
 }
 .tab {
   flex: 1 1 auto;
@@ -63,9 +63,9 @@
   color: var(--ui-ink);
 }
 .tab[aria-selected='true'] {
-  background: #fff;
-  color: var(--ui-ai-700);
-  box-shadow: 0 1px 2px rgba(40, 30, 20, 0.12), 0 0 0 1px var(--ui-line);
+  background: var(--ui-surface);
+  color: var(--ui-primary-ink);
+  box-shadow: 0 0 0 1px var(--ui-hair);
 }
 .tab:focus-visible {
   outline: none;
@@ -101,11 +101,14 @@
   gap: 2px;
   overflow-x: auto;
   scrollbar-width: thin;
-  scrollbar-color: var(--ui-hinoki-200) transparent;
+  scrollbar-color: var(--ui-line-2) transparent;
   margin: 0 -4px;
   padding: 2px 4px 4px;
 }
 .swatches {
+  /* 色は折り返して全部見せる（横に流すと、最後の「自由に選ぶ」が見えない） */
+  flex-wrap: wrap;
+  overflow: visible;
   gap: 0;
   padding: 2px 0 4px;
 }
@@ -139,11 +142,11 @@
   cursor: pointer;
 }
 .role:hover {
-  background: var(--ui-shari-2);
+  background: var(--ui-mist);
 }
 .role[aria-selected='true'] {
-  background: var(--ui-ai-100);
-  color: var(--ui-ai-700);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
 }
 .role:focus-visible {
   outline: none;
@@ -166,10 +169,10 @@
   margin: 0;
   padding: 3px 10px 3px 8px;
   border-radius: 999px;
-  background: var(--ui-wasabi-100);
+  background: var(--ui-ok-mist);
   font-size: var(--ui-fs-12);
   font-weight: 700;
-  color: var(--ui-wasabi);
+  color: var(--ui-ok);
   opacity: 0;
   transform: translateY(-4px);
   pointer-events: none;
@@ -204,14 +207,14 @@
   background: transparent;
   font: inherit;
   font-weight: 700;
-  color: var(--ui-ai-700);
+  color: var(--ui-primary-ink);
   cursor: pointer;
   text-decoration: underline;
-  text-decoration-color: var(--ui-ai-200);
+  text-decoration-color: var(--ui-mint-soft);
   text-underline-offset: 3px;
 }
 .trailLink:hover {
-  background: var(--ui-ai-50);
+  background: var(--ui-mint-pale);
   text-decoration-color: currentColor;
 }
 .trailLink:focus-visible {
@@ -222,4 +225,156 @@
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px dashed var(--ui-line-2);
+}
+
+/* ───── 書体: 組の切りかえ + 組の中の書体（見本の字と、書体そのものの名前） ───── */
+.fontGroups {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  margin: 2px 0 6px;
+}
+.fontGroup {
+  position: relative;
+  height: 28px;
+  padding: 0 7px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  cursor: pointer;
+}
+.fontGroup:hover {
+  background: var(--ui-mist);
+}
+.fontGroup[aria-selected='true'] {
+  background: var(--ui-mint-pale);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint);
+  color: var(--ui-primary-ink);
+}
+/* いま使っている書体がある組に、小さな点 */
+.fontGroup[data-has-current='true']::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--ui-mint);
+}
+.fontGroup:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
+}
+.fontList {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.fontItem {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 3px 6px 3px 3px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: box-shadow var(--ui-d-fast) var(--ui-ease);
+}
+.fontItem:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+}
+.fontItem[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 2px var(--ui-mint);
+}
+.fontItem:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
+}
+.fontItem:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.fontSample {
+  display: block;
+  flex: none;
+  width: 56px;
+  height: 34px;
+  border-radius: 6px;
+  overflow: hidden;
+}
+.fontName {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--ui-ink-2);
+  overflow-wrap: anywhere;
+}
+.fontItem[aria-pressed='true'] .fontName {
+  color: var(--ui-primary-ink);
+}
+
+/* ───── 色: 自由に選ぶ（OS の色えらび） ───── */
+.free {
+  position: relative;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  margin: 2px 0 0 6px;
+  padding: 0 10px 0 4px;
+  border-radius: var(--ui-r-pill);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  cursor: pointer;
+}
+.free:hover {
+  background: var(--ui-mist);
+}
+.free:focus-within {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
+}
+.freeOff {
+  opacity: 0.5;
+  cursor: default;
+}
+/* 本物の input は見えなくして、上に重ねる（押すと OS の色えらびが開く） */
+.freeInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
+  border: 0;
+  padding: 0;
+}
+.freeRing {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: conic-gradient(#ff5a5a, #ffd23f, #3ecf6b, #2fb8ff, #6c5cff, #ff5ad1, #ff5a5a);
+  box-shadow: inset 0 0 0 3px var(--ui-surface), 0 0 0 1px var(--ui-hair);
+}
+.freeText {
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  white-space: nowrap;
 }

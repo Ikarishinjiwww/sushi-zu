@@ -5,12 +5,22 @@
 import { useContext } from 'preact/hooks';
 import type { TitleBlock as TB } from '../contracts/content.ts';
 import { TYPE, BASELINE } from '../contracts/poster.ts';
+import { GAP, hasGround } from '../contracts/design.ts';
+import { gapFor } from './layout.ts';
+import { blockBox } from './TextBlock.tsx';
 import { Art } from './Art.tsx';
 import { Ctx } from './ctx.ts';
 import { FitLine, R } from './Rich.tsx';
 import { startsWithOpenBracket } from './rich.ts';
 
 export const TITLE_WIDE_MIN = 3600;
+/**
+ * せまい題（たて向きなど、幅が TITLE_WIDE_MIN より狭いとき）の、題の文字の倍率。
+ * 紙の幅が 7 割になるので、題も少しだけ小さくして、上の帯の高さを抑える（よこ向きの広い題は 1 のまま）。
+ */
+export const TITLE_NARROW_H1 = 0.92;
+/** 題の文字の下限（px）。A0 を遠くから読む題は 35mm を割らない（35mm = 132.3px）。せまくするときだけ効く */
+export const TITLE_H1_FLOOR_PX = 133;
 
 export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; grow?: number }) {
   const ctx = useContext(Ctx)!;
@@ -25,8 +35,23 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
   const identity = Array.isArray(block.identity) ? block.identity : [];
   const groupAsset = ctx.design.slots?.group;
   const groupSrc = groupAsset ? ctx.assets.src(groupAsset) : null;
-  const fs = TYPE.title.h1[0] * h1Scale * s;
-  const lh = TYPE.title.h1[1] * h1Scale * s;
+  const base = TYPE.title.h1[0] * h1Scale * s;
+  // せまい題は少し小さく。ただし 35mm を割るところまでは下げない（もとから小さいときは、大きくもしない）
+  const k = wide ? 1 : Math.min(1, Math.max(TITLE_NARROW_H1, TITLE_H1_FLOOR_PX / base));
+  const fs = base * k;
+  const lh = TYPE.title.h1[1] * h1Scale * s * k;
+  // 台紙ありの「枠」は、題目も紙の色のカードにのせる（ほかのブロックと同じ張り出し・余白）
+  const ground = hasGround(ctx.theme);
+  const card: { padding?: string; margin?: string } = ground && ctx.theme.titleBand === 'boxed' ? blockBox(ctx, 'title', false, false) : {};
+  // 台紙ありの題目（カードにのせないとき）: 根のすき間は、カードどうしのすき間に合わせて広い。
+  // 題目の下だけは、台紙なしの「すき間 + 横線 + すき間」と同じ長さにもどす（高さを食わない）
+  let marginBottom: string | undefined;
+  if (ground && !card.margin && ctx.tree.children.some((c) => c.kind === 'leaf' && c.block === 'title')) {
+    const d = ctx.theme.density;
+    const over = gapFor(ctx.tree, true, false, d, true) - (GAP.rootY * 2 * d + BASELINE.rule);
+    const last = ctx.tree.children[ctx.tree.children.length - 1];
+    if (over > 0 && !(last.kind === 'leaf' && last.block === 'title')) marginBottom = `${-Math.round(over)}px`;
+  }
   return (
     <section
       data-block="title"
@@ -35,7 +60,8 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
       data-wide={wide ? '1' : '0'}
       data-edge-top={edgeTop ? '1' : '0'}
       data-short={h1.length <= 1 ? '1' : '0'}
-      style={{ '--title-min': `${BASELINE.titleH * s}px`, flexGrow: grow != null ? String(grow) : undefined }}
+      data-title-card={card.padding ? '1' : undefined}
+      style={{ '--title-min': `${BASELINE.titleH * s}px`, flexGrow: grow != null ? String(grow) : undefined, padding: card.padding, margin: card.margin, marginBottom }}
     >
       <div class="p-title-main">
         <h1 class="p-h1" data-fg="" data-fit-min="0.6" style={{ fontSize: `${fs}px`, lineHeight: `${lh}px` }}>

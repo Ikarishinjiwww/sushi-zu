@@ -5,6 +5,7 @@
  * 確かめ・手直し・カードを出すところまで、本物とまったく同じ処理が動く（ちがうのは外へ出ないことだけ）。
  * 返事までの時間も、本物らしく少し待たせる（速さは speed で変えられる。テスト用）。
  */
+import { hasGround } from '../contracts/design.ts';
 import type { ThemeTokens } from '../contracts/design.ts';
 import { PART_TOKENS } from '../contracts/poster.ts';
 import type { PosterPart } from '../contracts/poster.ts';
@@ -109,7 +110,7 @@ function slightlyOff(hex: string): string {
   return oklchToHex({ ...c, L: Math.min(0.97, c.L + 0.18) });
 }
 
-const HINTS = ['紙と文字に色味をのせて、やわらかく', '見出しに目がいくよう、ほかを静かに', '語りがうかぶよう、地を落ち着かせた'];
+const HINTS = ['台紙と文字に色味をのせて、やわらかく', '見出しに目がいくように、ほかを控えめに', '語りが目立つように、背景を落ち着かせて'];
 
 function lookPlan(s: Situation): DirectorPlan {
   const text = s.request?.text ?? '';
@@ -119,16 +120,16 @@ function lookPlan(s: Situation): DirectorPlan {
   if (!text && !part) {
     // おまかせ: いまの見た目を 1 つずつ直す
     const fixes: [string, string, (t: Tokens) => void][] = [
-      ['見出し', '見出しに線を引いて、段の切れ目を見せた', (t) => (t.heading = t.heading === 'underline' ? 'tab' : 'underline')],
-      ['語り', '語りにマーカーを引いて、声を目立たせた', (t) => (t.voice = t.voice === 'marker' ? 'tape' : 'marker')],
-      ['和紙', '紙に和紙のすじを入れて、手ざわりを出した', (t) => (t.background = { kind: 'washi', strength: 0.3 })],
+      ['見出し', '見出しに線を引いて、区切りを分かりやすく', (t) => (t.heading = t.heading === 'underline' ? 'tab' : 'underline')],
+      ['語り', '語りにマーカーを引いて、声を目立たせて', (t) => (t.voice = t.voice === 'marker' ? 'tape' : 'marker')],
+      ['和紙', '台紙に和紙の模様を入れて、手ざわりを出して', (t) => (t.background = { kind: 'washi', strength: 0.3 })],
     ];
     for (const [label, hint, fix] of fixes) {
       const t = JSON.parse(JSON.stringify(current)) as Tokens;
       fix(t);
       themes.push({ label, hint, tokens: t, typeScale: 0, figureMaxScale: 0 });
     }
-    return { kind: 'themes', say: 'いまの形を3つ直してみた', themes, art: [], choices: [] };
+    return { kind: 'themes', say: '今のデザインを3通りに直しました', themes, art: [], choices: [] };
   }
   const picks = pickThemes(text, current);
   picks.forEach((src, i) => {
@@ -140,15 +141,25 @@ function lookPlan(s: Situation): DirectorPlan {
       for (const p of spec.tokens) setPath(t as unknown as Record<string, unknown>, p, getPath(src, p));
       for (const role of spec.palette) {
         if (role === 'paper' || role === 'ink') continue;
+        // 台紙: 手本のスタイルに台紙が無ければ、いまの紙と同じ（＝台紙なし）にする（手本の紙の色を台紙にしない）
+        if ((role === 'ground' || role === 'ground2') && !hasGround(src)) {
+          setPath(t as unknown as Record<string, unknown>, `palette.${role}`, t.palette.paper);
+          continue;
+        }
         setPath(t as unknown as Record<string, unknown>, `palette.${role}`, src.palette[role as keyof ThemeTokens['palette']]);
       }
     } else {
       t = strip(src);
+      // 3 つ目の案には、12/22 に足した値（題目のマーカー・面の影）も入れる（手直しと描画の道を通すため）
+      if (i === 2) {
+        t.titleStyle = 'marker';
+        t.panelShadow = 'soft';
+      }
     }
     if (i === 1) t.palette.accent = slightlyOff(t.palette.accent);
     themes.push({ label: src.name.slice(0, 8), hint: HINTS[i % HINTS.length], tokens: t, typeScale: /大き/.test(text) ? 1.1 : 0, figureMaxScale: 0 });
   });
-  return { kind: 'themes', say: part ? 'ここを3通りに変えてみた' : '3つの案を出してみた', themes, art: [], choices: [] };
+  return { kind: 'themes', say: part ? 'この部分を3通りに変えました' : '3つの案を用意しました', themes, art: [], choices: [] };
 }
 
 const SUBJECTS: [RegExp, string, string][] = [
@@ -165,6 +176,23 @@ const SUBJECTS: [RegExp, string, string][] = [
 function subjectsOf(text: string): { label: string; subject: string }[] {
   const found = SUBJECTS.filter(([re]) => re.test(text)).map(([, label, subject]) => ({ label, subject }));
   return found.length > 0 ? found.slice(0, 4) : [{ label: 'すし', subject: 'one piece of nigiri sushi' }];
+}
+
+/**
+ * タッチが無いときの 3 つ: 台本の決まりどおり、ちがう 3 つの group から 1 つずつ（ひとつは solid）。
+ * 題材の文字で選び方を変える（同じ 3 つばかりにならないように）
+ */
+export function threeApart(text: string): typeof ART_REPERTOIRE {
+  const h = hash(text);
+  const groups = ['solid', 'paint', 'print', 'graphic'] as const;
+  const others = groups.slice(1);
+  const skip = others[h % others.length];
+  return groups
+    .filter((g) => g !== skip)
+    .map((g, i) => {
+      const pool = ART_REPERTOIRE.filter((r) => r.group === g);
+      return pool[(h >>> (i * 3)) % pool.length];
+    });
 }
 
 function artPlan(s: Situation): DirectorPlan {
@@ -185,14 +213,14 @@ function artPlan(s: Situation): DirectorPlan {
     notes,
   });
   const roomStyle = style ? { label: style.label, style: style.promptEn } : null;
-  if (assetId && (!text || /きれい|しあげ|仕上/.test(text))) {
+  if (assetId && (!text || /きれい|しあげ|仕上|清書/.test(text))) {
     const looks = roomStyle ? [roomStyle] : ART_REPERTOIRE.slice(0, 3);
     return {
       kind: 'art',
-      say: 'しあげてみた',
+      say: '清書しました',
       themes: [],
       choices: [],
-      art: looks.map((l) => job('しあげ', 'FINISH', 'the drawing in the first reference, redrawn cleanly', l)),
+      art: looks.map((l) => job('清書', 'FINISH', 'the drawing in the first reference, redrawn cleanly', l)),
     };
   }
   if (assetId) {
@@ -202,7 +230,7 @@ function artPlan(s: Situation): DirectorPlan {
       say: `「${text.slice(0, 8)}」を3通り`,
       themes: [],
       choices: [],
-      art: ['lightly', 'as asked', 'boldly'].map((how, i) => job(['すこし', 'ちょうど', 'しっかり'][i], 'EDIT', `apply this change ${how}: ${text}`, st)),
+      art: ['lightly', 'as asked', 'boldly'].map((how, i) => job(['控えめ', '標準', 'しっかり'][i], 'EDIT', `apply this change ${how}: ${text}`, st)),
     };
   }
   const subs = subjectsOf(text);
@@ -211,12 +239,12 @@ function artPlan(s: Situation): DirectorPlan {
       subs.length > 1
         ? subs.map((x) => job(x.label, 'COMPANION', x.subject, roomStyle))
         : ['front view', 'three-quarter view', 'slightly from above'].map((v) => job(subs[0].label, 'COMPANION', `${subs[0].subject}, ${v}`, roomStyle));
-    return { kind: 'art', say: 'いまの絵にそろえた', themes: [], choices: [], art: jobs };
+    return { kind: 'art', say: '今のイラストにそろえました', themes: [], choices: [], art: jobs };
   }
-  const looks = [ART_REPERTOIRE[0], ART_REPERTOIRE[2], ART_REPERTOIRE[3]];
+  const looks = threeApart(text);
   return {
     kind: 'art',
-    say: '3つの描き方でかいた',
+    say: '3つのタッチで描きました',
     themes: [],
     choices: [],
     art: looks.map((l) => job(subs[0].label, 'NEW', subs[0].subject, l)),
@@ -226,14 +254,14 @@ function artPlan(s: Situation): DirectorPlan {
 export function mockPlan(s: Situation): DirectorPlan {
   const text = s.request?.text ?? '';
   const target = s.request?.target ?? 'theme';
-  if (/文字を|書きかえ|書き換え|消して|題目を変え/.test(text)) {
+  if (/文字を|文章を|書きかえ|書き換え|消して|題目を変え|タイトルを変え/.test(text)) {
     return {
       kind: 'refuse',
-      say: '文字はここでは変えられない',
+      say: '文章はここでは変更できません',
       themes: [],
       art: [],
       choices: [
-        { label: '見出しを目立たせる', hint: '飾りで目がいくように', followText: '見出しを目立たせて' },
+        { label: '見出しを目立たせる', hint: '飾りで目を引くように', followText: '見出しを目立たせて' },
         { label: '文字を大きく', hint: '遠くから読めるように', followText: '文字を大きくして' },
       ],
     };
@@ -241,13 +269,13 @@ export function mockPlan(s: Situation): DirectorPlan {
   if (/どれか|まよう|わからない/.test(text)) {
     return {
       kind: 'choices',
-      say: 'どれのこと？',
+      say: 'どれのことですか？',
       themes: [],
       art: [],
       choices: [
-        { label: '色を変える', hint: '紙と文字の色', followText: '色をあたたかく' },
-        { label: '書体を変える', hint: '題目と見出しの字', followText: '書体をやわらかく' },
-        { label: '絵を足す', hint: 'すしの絵', followText: 'まぐろの絵がほしい' },
+        { label: '色を変える', hint: '台紙と文字の色', followText: '色をあたたかく' },
+        { label: 'フォントを変える', hint: 'タイトルと見出しの文字', followText: 'フォントをやわらかく' },
+        { label: 'イラストを追加', hint: 'すしのイラスト', followText: 'まぐろのイラストがほしい' },
       ],
     };
   }

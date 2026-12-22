@@ -7,7 +7,7 @@ import type { CutoutApi, CutoutResult } from '../contracts/assets.ts';
 import type { DesignState } from '../contracts/design.ts';
 import type { PosterMetrics, PosterProbe } from '../contracts/poster.ts';
 import { tinyImages } from '../store/testkit.ts';
-import { isPng } from './png.ts';
+import { Raster, bytesToBase64, encodePng, isPng } from './png.ts';
 import type { ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
 import { ANTHROPIC_URL, OPENAI_URL } from './services.ts';
 
@@ -82,6 +82,34 @@ export const readerOk = (plan: unknown, stop = 'end_turn') =>
 
 export const painterOk = (b64: string) => respond({ status: 'completed', output: [{ type: 'image_generation_call', status: 'completed', result: b64 }] });
 
+/** 描き役の返事で、絵の呼び出しが 2 つ以上あるもの（status と result を指定） */
+export const painterMany = (calls: { status: string; result?: string }[]) =>
+  respond({ status: 'completed', output: calls.map((c) => ({ type: 'image_generation_call', ...c })) });
+
+/**
+ * 門番の確かめ用の絵（base64 の PNG、64 四方）。
+ *   clean   … 透明の上にまんなかの丸 → ok
+ *   dirty   … 丸 + 透明なところが黒で埋まる（こわれた絵）→ broken
+ *   film    … 丸 + 透明なところに a=5 の膜（ところどころ 20）→ 膜を取って cleaned
+ *   empty   … 小さな点だけ（不透明な点が 3% 未満）→ broken
+ *   clipped … 丸が右の端で切れている → clipped
+ */
+export async function gatePicture(kind: 'clean' | 'dirty' | 'film' | 'empty' | 'clipped'): Promise<string> {
+  const n = 64;
+  const r = new Raster(n, n);
+  const rad = kind === 'empty' ? 4 : 18;
+  const cx = kind === 'clipped' ? 54 : 32;
+  r.fill((x, y) => (x - cx) ** 2 + (y - 32) ** 2 <= rad * rad, [190, 60, 40]);
+  if (kind === 'dirty' || kind === 'film') {
+    for (let i = 0; i < r.data.length; i += 4) {
+      if (r.data[i + 3] !== 0) continue;
+      const a = kind === 'dirty' ? 255 : (i >> 2) % 10 === 0 ? 20 : 5;
+      r.data.set([12, 12, 12, a], i);
+    }
+  }
+  return bytesToBase64(await encodePng(r));
+}
+
 /** 1×1 の透明な PNG を、それらしい長さにのばした base64（中身は PNG の頭） */
 export { PNG_1PX } from '../store/testkit.ts';
 
@@ -90,7 +118,7 @@ export function proposal(over: Partial<LookProposal> = {}, theme?: DesignState['
     v: 1,
     id: 'x',
     name: 'x',
-    palette: { paper: '#f6f1e4', ink: '#17233f', accent: '#223a70', mark: '#e9dcb8', soft: '#ece4cf', line: '#17233f' },
+    palette: { paper: '#f6f1e4', ink: '#17233f', accent: '#223a70', mark: '#e9dcb8', soft: '#ece4cf', line: '#17233f', ground: '#f6f1e4', ground2: '#f6f1e4' },
     participants: { A: '#b5452c', B: '#cf7340', C: '#b08a2e' },
     fonts: { title: 'shippori', heading: 'shippori', body: 'zen-kaku', voice: 'klee' },
     titleWeight: 800,
@@ -98,10 +126,12 @@ export function proposal(over: Partial<LookProposal> = {}, theme?: DesignState['
     heading: 'band',
     label: 'number',
     panel: 'line',
+    panelShadow: 'none',
     card: { fill: 'paper', shadow: 'none' },
     voice: 'marker',
     background: { kind: 'washi', strength: 0.3 },
     titleBand: 'plain',
+    titleStyle: 'plain',
     titleAlign: 'left',
     density: 1,
   };

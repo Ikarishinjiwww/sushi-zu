@@ -134,7 +134,7 @@ await withDevServer(async (base) => {
   await settle(page);
 
   const allThemes = await page.evaluate(() => window.__poster.themes);
-  const themes = QUICK ? ['shirokuro', 'kaiten', 'yatai'] : allThemes;
+  const themes = QUICK ? ['shirokuro', 'lemon', 'yoru'] : allThemes;
   const presets = await page.evaluate(() => window.__poster.presets);
   const packs = [{ id: 'dummy', pack: null }];
   if (existsSync(REAL)) packs.push({ id: 'real', pack: JSON.parse(readFileSync(REAL, 'utf8')) });
@@ -193,7 +193,7 @@ await withDevServer(async (base) => {
 
   // ── 絵（ステッカー・場所の絵）と「見本」の印
   await page.evaluate((p) => window.__poster.setPack(p), dummy);
-  await page.evaluate(() => window.__poster.setDesign({ theme: 'kaiten', preset: 'yoko-3dan', variant: 'toi', names: 'sushi', stickers: true, slots: true }));
+  await page.evaluate(() => window.__poster.setDesign({ theme: 'lemon', preset: 'yoko-3dan', variant: 'toi', names: 'sushi', stickers: true, slots: true }));
   await settle(page);
   const st = await page.evaluate(() => ({
     stickers: document.querySelectorAll('#stage [data-sticker]').length,
@@ -206,7 +206,7 @@ await withDevServer(async (base) => {
 
   // ── 狭い題目・anata なし・文字の大きさ（極端なところでもこわれない）
   for (const extra of [{ scale: 1.15 }, { scale: 0.85, maxScale: 0.95 }, { anata: false }]) {
-    await page.evaluate((o) => window.__poster.setDesign(o), { theme: 'ehon', preset: 'tate-zu-chuo', variant: 'katari', names: 'sushi', ...extra });
+    await page.evaluate((o) => window.__poster.setDesign(o), { theme: 'mint', preset: 'tate-zu-chuo', variant: 'katari', names: 'sushi', ...extra });
     await settle(page);
     const m = await page.evaluate(() => window.__poster.getMetrics());
     const r = await page.evaluate(inspect);
@@ -300,7 +300,7 @@ await withDevServer(async (base) => {
   }
 
   // ── 線の絵（lineArt）: 絵の画素ではなく、テーマの文字の色で描く
-  for (const theme of ['yatai', 'shirokuro']) {
+  for (const theme of ['yoru', 'shirokuro']) {
     await page.evaluate((o) => window.__poster.setDesign(o), { theme, preset: 'yoko-3dan', variant: 'toi', names: 'letter', stickers: true, slots: true });
     await settle(page);
     const la = await page.evaluate(() => {
@@ -327,7 +327,7 @@ await withDevServer(async (base) => {
       const pack = P.getPack();
       const blob64 = (b) => new Promise((r) => { if (!b) return r(null); const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(b); });
       const time = async (k, f) => { const t0 = performance.now(); const v = await f(); out.t[k] = Math.round(performance.now() - t0); return v; };
-      const d = P.build({ theme: 'noren', preset: 'yoko-3dan', variant: 'toi', names: 'letter' });
+      const d = P.build({ theme: 'cobalt', preset: 'yoko-3dan', variant: 'toi', names: 'letter' });
       const r1 = await time('metricsCold', () => P.probe.render(d, { pack }));
       const r2 = await time('metricsWarm', () => P.probe.render({ ...d, titleVariant: 'ketsuron' }, { pack }));
       const r3 = await time('png1400', () => P.probe.render(d, { pack, png: true, width: 1400 }));
@@ -361,7 +361,7 @@ await withDevServer(async (base) => {
       out.dummyUsed = !!r6.metrics && probeText.includes(dummyTitle);
       out.realAbsent = pack.kind === 'dummy' || !probeText.includes(pack.blocks.title.variants[0].h1[0]);
       // 線の絵を、こい紙の上で絵にする
-      const dl = P.build({ theme: 'yatai', preset: 'yoko-3dan', variant: 'toi', names: 'letter', stickers: true });
+      const dl = P.build({ theme: 'yoru', preset: 'yoko-3dan', variant: 'toi', names: 'letter', stickers: true });
       const r7 = await P.probe.render(dl, { pack, assets: P.assets, png: true, width: 1400 });
       out.bLine = await blob64(r7.png);
       if (r7.png && r7.metrics) {
@@ -396,7 +396,7 @@ await withDevServer(async (base) => {
       out.hostHidden = (() => { const h = document.querySelector('[data-poster-probe]'); const r = h.getBoundingClientRect(); return getComputedStyle(h).visibility === 'hidden' && r.width === 0 && r.height === 0; })();
       return out;
     });
-    for (const [k, f] of [['b1400', 'probe-1400.png'], ['b480', 'probe-480.png'], ['bNoFont', 'probe-480-nofonts.png'], ['bLine', 'probe-lineart-yatai.png']]) {
+    for (const [k, f] of [['b1400', 'probe-1400.png'], ['b480', 'probe-480.png'], ['bNoFont', 'probe-480-nofonts.png'], ['bLine', 'probe-lineart-yoru.png']]) {
       if (pr[k] && !args.has('--no-shots')) writeFileSync(join(SHOTS, f), Buffer.from(pr[k], 'base64'));
       delete pr[k];
     }
@@ -419,7 +419,7 @@ await withDevServer(async (base) => {
   //    （直しの波で見つかったこと: 8 秒の時間切れのあとに届いた書体では合わせ直さず、代わりの書体の はみ出しのまま残っていた）
   if (!args.has('--no-late-fonts')) {
     const want = {};
-    for (const theme of ['noren', 'kaiten']) {
+    for (const theme of ['cobalt', 'lemon']) {
       await page.evaluate((o) => window.__poster.setDesign(o), { theme, preset: 'yoko-3dan', variant: 'toi', names: 'letter' });
       await settle(page);
       const m = await page.evaluate(() => window.__poster.getMetrics());
@@ -443,7 +443,7 @@ await withDevServer(async (base) => {
     lp.on('pageerror', (e) => lateErr.push(e.message));
     await lp.goto(`${base}/demo/poster.html?k=0.25`);
     await lp.waitForFunction(() => window.__poster && document.querySelector('#stage .poster'), null, { timeout: 30000 });
-    for (const theme of ['noren', 'kaiten']) {
+    for (const theme of ['cobalt', 'lemon']) {
       await lp.evaluate((o) => window.__poster.setDesign(o), { theme, preset: 'yoko-3dan', variant: 'toi', names: 'letter' });
       // 書体が届いて、合わせ直しが落ち着くまで
       await lp.waitForFunction(() => document.fonts.status === 'loaded' && window.__poster.getMetrics()?.fontsReady, null, { timeout: 60000 }).catch(() => undefined);
@@ -468,7 +468,7 @@ await withDevServer(async (base) => {
     off.on('pageerror', (e) => offErr.push(e.message));
     await off.goto(`${base}/demo/poster.html?k=0.25`);
     await off.waitForFunction(() => window.__poster && document.querySelector('#stage .poster'), null, { timeout: 30000 });
-    await off.evaluate(() => window.__poster.setDesign({ theme: 'kaiten', preset: 'yoko-3dan', variant: 'toi', names: 'letter' }));
+    await off.evaluate(() => window.__poster.setDesign({ theme: 'lemon', preset: 'yoko-3dan', variant: 'toi', names: 'letter' }));
     await sleep(300);
     await off
       .waitForFunction(() => window.__poster.getMetrics()?.fontsReady && window.__posterFit.finished === window.__posterFit.passes, null, { timeout: 20000 })
@@ -477,6 +477,128 @@ await withDevServer(async (base) => {
     check('書体が読めなくても描ける（例外なし・fontsReady になる）', offErr.length === 0 && !!m && m.fontsReady, `${offErr.join(' / ')} ready=${m?.fontsReady}`);
     console.log(`  ・ 書体なし（OS の書体）: overflowY=${m?.overflowY} shrunk=${m?.fit.shrunk} broken=${m?.fit.broken}`);
     await ctx.close();
+  }
+
+  // ── 12/22: 台紙・グラデーション・題目の飾り・面の影・見出しの bar（どのならべ方でも、こわれない・すき間がそろう・PDF でベクターのまま）
+  {
+    await page.evaluate(() => window.__poster.setMode('screen'));
+    await page.evaluate((p) => window.__poster.setPack(p), dummy);
+    const V2 = [
+      { name: 'cobalt', palette: { ground: '#1f46e0', paper: '#ffffff', ink: '#101426', accent: '#1f46e0', mark: '#ffe45c', soft: '#eef2ff', line: '#101426' }, fonts: { title: 'line-seed' }, titleWeight: 800, heading: 'marker', label: 'pill', panel: 'open', shape: { radius: 28 } },
+      { name: 'tamago', palette: { ground: '#ffd43b', paper: '#ffffff', ink: '#1a1a1a', accent: '#e03131', mark: '#ffe066', soft: '#fff9db', line: '#1a1a1a' }, fonts: { title: 'dela' }, titleWeight: 400, titleStyle: 'outline', label: 'number', panel: 'box', shape: { radius: 10 }, panelShadow: 'hard' },
+      { name: 'yoru-rough', palette: { ground: '#12172b', paper: '#fbfaf5', ink: '#171a2b', accent: '#e64980', mark: '#ffe3ec', soft: '#f1efe6', line: '#171a2b' }, titleStyle: 'shadow', heading: 'bar', panel: 'fill', shape: { radius: 16, stroke: 'rough' }, panelShadow: 'soft', titleBand: 'boxed' },
+      { name: 'soda-grad', palette: { paper: '#f4fbff', ground2: '#dff5ea', ink: '#12303a', accent: '#0b7285', mark: '#c5f6fa', soft: '#ffffff' }, background: { kind: 'gradient', strength: 1 }, titleStyle: 'marker', heading: 'bar', panel: 'fill', panelShadow: 'hard' },
+      { name: 'band-outline', palette: { paper: '#ffffff', ink: '#1b1b1b', accent: '#d9480f', mark: '#ffe8cc', ground: '#1b1b1b' }, fonts: { title: 'wdxl' }, titleBand: 'filled', titleStyle: 'outline', heading: 'band', background: { kind: 'dots', strength: 0.5 } },
+    ];
+    const applyV2 = (o) =>
+      (async () => {
+        const { sanitizeTheme } = await import('/src/contracts/design.ts');
+        const { SHIROKURO } = await import('/src/presets/themes.ts');
+        const raw = JSON.parse(JSON.stringify(SHIROKURO));
+        delete raw.palette.ground;
+        delete raw.palette.ground2;
+        for (const [k, v] of Object.entries(o.spec)) if (k !== 'name') raw[k] = v && typeof v === 'object' ? { ...(raw[k] ?? {}), ...v } : v;
+        const d = window.__poster.build({ theme: 'shirokuro', preset: o.preset, variant: o.variant ?? 'toi', names: o.names ?? 'letter', ...(o.extra ?? {}) });
+        d.theme = sanitizeTheme(raw, SHIROKURO);
+        window.__poster.setDesign(d);
+        return { ground: d.theme.palette.ground !== d.theme.palette.paper };
+      })();
+    const cardGaps = () => {
+      const root = document.querySelector('#stage .poster');
+      const k = root.getBoundingClientRect().width / root.offsetWidth;
+      const pr = root.getBoundingClientRect();
+      const cards = [...root.querySelectorAll('.p-block')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return { id: el.getAttribute('data-block'), x: (r.left - pr.left) / k, y: (r.top - pr.top) / k, w: r.width / k, h: r.height / k };
+      });
+      const gaps = [];
+      for (const a of cards)
+        for (const b of cards) {
+          if (a === b) continue;
+          const ovY = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y);
+          const ovX = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x);
+          const between = (c, axis) => (axis === 'x' ? c.x >= a.x + a.w - 1 && c.x + c.w <= b.x + 1 && Math.min(a.y + a.h, c.y + c.h) - Math.max(a.y, c.y) > 40 : c.y >= a.y + a.h - 1 && c.y + c.h <= b.y + 1 && Math.min(a.x + a.w, c.x + c.w) - Math.max(a.x, c.x) > 40);
+          if (ovY > 40 && b.x >= a.x + a.w - 1 && !cards.some((c) => c !== a && c !== b && between(c, 'x'))) gaps.push(Math.round((b.x - a.x - a.w) * 10) / 10);
+          if (ovX > 40 && b.y >= a.y + a.h - 1 && !cards.some((c) => c !== a && c !== b && between(c, 'y'))) gaps.push(Math.round((b.y - a.y - a.h) * 10) / 10);
+        }
+      return { gaps, ground: root.getAttribute('data-ground'), style: root.getAttribute('data-title-style') };
+    };
+    for (const preset of presets) {
+      for (const spec of V2) {
+        for (const variant of ['toi', 'katari']) {
+          const label = `v2 ${spec.name} ${preset} ${variant}`;
+          const errBefore = errors.length;
+          const extra = preset.startsWith('yoko') ? {} : { scale: 0.85, maxScale: 1.0 };
+          const g = await page.evaluate(applyV2, { spec, preset, variant, extra });
+          await settle(page);
+          const m = await page.evaluate(() => window.__poster.getMetrics());
+          const r = await page.evaluate(inspect);
+          const cg = await page.evaluate(cardGaps);
+          check(`${label}: エラーなし`, errors.length === errBefore, errors.slice(errBefore).join(' / '));
+          check(`${label}: 1行に収まらない行が無い`, m.fit.broken === 0, `broken=${m.fit.broken}`);
+          check(`${label}: カードの外に文字が無い`, r.cardsOut.length === 0 && r.cardsOver.length === 0, [...r.cardsOut, ...r.cardsOver].join(','));
+          check(`${label}: ブロックの外に文字が無い`, r.bad.length === 0, r.bad.slice(0, 3).join(' / '));
+          check(`${label}: fit が 2 フレーム以内で止まる`, r.frames <= 2, `frames=${r.frames}`);
+          if (g.ground) {
+            check(`${label}: 台紙あり（data-ground=1）`, cg.ground === '1');
+            check(`${label}: カードのすき間が 24px 以上で、そろう`, cg.gaps.length > 0 && Math.min(...cg.gaps) >= 24 && Math.max(...cg.gaps) - Math.min(...cg.gaps) <= 2, cg.gaps.join(','));
+          }
+          table.push({ pack: 'dummy', preset, cfg: 'v2', theme: spec.name, names: 'letter', variant, overflowY: m.overflowY, shrunk: m.fit.shrunk, figureScale: m.figureScale, minBodyMm: m.minBodyMm, minTextMm: m.minTextMm, minTextAt: m.minTextAt ?? '', narrow: m.tooNarrow.join(',') });
+        }
+      }
+    }
+    // 古いデータ（ground・titleStyle・panelShadow の無いテーマ）は、今までと同じ DOM の属性になる
+    const old = await page.evaluate(async () => {
+      const { sanitizeTheme } = await import('/src/contracts/design.ts');
+      const { THEMES, SHIROKURO } = await import('/src/presets/themes.ts');
+      // 台紙・グラデーション・題目の飾り・面の影を使っていないスタイル（一式は入れかわるので、性質で選ぶ）
+      const base = THEMES.find((x) => x.palette.ground === x.palette.paper && x.palette.ground2 === x.palette.paper && x.titleStyle === 'plain' && x.panelShadow === 'none' && x.background.kind !== 'gradient' && x.panel !== 'open') ?? THEMES.find((x) => x.palette.ground === x.palette.paper && x.titleStyle === 'plain' && x.panelShadow === 'none');
+      const t = JSON.parse(JSON.stringify(base));
+      delete t.palette.ground;
+      delete t.palette.ground2;
+      delete t.titleStyle;
+      delete t.panelShadow;
+      const d = window.__poster.build({ theme: base.id, preset: 'yoko-3dan', variant: 'toi', names: 'letter' });
+      d.theme = sanitizeTheme(t, SHIROKURO);
+      window.__poster.setDesign(d);
+      return JSON.stringify(d.theme) === JSON.stringify(base);
+    });
+    await settle(page);
+    const oldAttrs = await page.evaluate(() => {
+      const root = document.querySelector('#stage .poster');
+      return { g: root.getAttribute('data-ground'), s: root.getAttribute('data-title-style'), sh: root.getAttribute('data-panel-shadow'), rules: root.querySelectorAll('.p-rule').length };
+    });
+    check('v2: 古いデータを読んでも、今までと同じテーマになる', old && oldAttrs.g === '0' && oldAttrs.s === 'plain' && oldAttrs.sh === 'none' && oldAttrs.rules > 0, JSON.stringify(oldAttrs));
+
+    // PDF: グラデーション・台紙・ふくろ文字・マーカー・面の影が、画像にならずに出る（文字は文字のまま）
+    if (!args.has('--no-pdf')) {
+      const tmp = join(ROOT, '.tmp');
+      mkdirSync(tmp, { recursive: true });
+      for (const spec of [V2[1], V2[3], { ...V2[4], name: 'grad-ground-marker', palette: { ...V2[0].palette, ground2: '#7b2ff7' }, background: { kind: 'gradient', strength: 1 }, titleStyle: 'marker', panelShadow: 'soft' }]) {
+        await page.evaluate(applyV2, { spec, preset: 'yoko-3dan' });
+        await page.evaluate(() => window.__poster.setMode('print'));
+        await settle(page);
+        await page.evaluate(() => window.__poster.preparePrint());
+        const file = join(tmp, `poster-v2-${spec.name}.pdf`);
+        await page.pdf({ path: file, preferCSSPageSize: true, printBackground: true });
+        await page.evaluate(() => window.__poster.cleanupPrint());
+        const text = execFileSync('pdftotext', [file, '-']).toString();
+        const imgs = execFileSync('pdfimages', ['-list', file]).toString().split('\n').slice(2).filter(Boolean);
+        const mb = statSync(file).size / 1e6;
+        check(`PDF v2 ${spec.name}: 文字が文字のまま`, text.includes(dummy.blocks.toi.label), dummy.blocks.toi.label);
+        check(`PDF v2 ${spec.name}: 画像が 0 枚（地・飾り・影がベクターのまま）`, imgs.length === 0, `${imgs.length} 枚`);
+        check(`PDF v2 ${spec.name}: 40MB 未満（${mb.toFixed(1)}MB）`, mb < 40);
+        if (!args.has('--no-shots')) {
+          try {
+            execFileSync('pdftoppm', ['-png', '-r', '12', '-singlefile', file, join(SHOTS, `pdf-v2-${spec.name}`)]);
+          } catch {
+            /* 絵は見るためだけ */
+          }
+        }
+        rmSync(file, { force: true });
+        await page.evaluate(() => window.__poster.setMode('screen'));
+      }
+    }
   }
 
   check('ページのエラーが 0 件', errors.length === 0, errors.slice(0, 5).join(' / '));

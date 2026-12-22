@@ -16,20 +16,18 @@ import type { HistoryEntry } from '../../contracts/room.ts';
 import type { AppContextX } from '../context.ts';
 import { overflowCm } from '../panels/narabe/fix.ts';
 import { applyPlanKnobs, planFor, planKey } from '../panels/narabe/plan.ts';
+import { historyLabel } from './legacy.ts';
 
 /** 操作のあとで、はみ出しを見に行く時間（ms）。これより古い操作のせいにはしない */
 export const NUDGE_WINDOW_MS = 8000;
 
-/** 履歴の説明 → 「〜したら」 */
+/** 履歴の説明（「スタイルを「のれん」に変更」の形）→「〜したため」。古いルームの説明は legacy.ts で読みかえる */
 export function actionPhrase(label: string): string {
-  if (label === '呼び名をすしにした') return 'すしの名前にしたら';
-  const t = label.trim();
-  if (t.endsWith('た')) return `${t}ら`;
-  return `${t}で`;
+  return `${historyLabel(label)}したため`;
 }
 
 export function nudgeText(label: string, overflowY: number): string {
-  return `${actionPhrase(label)} ${overflowCm(overflowY).toFixed(1)}cm はみ出した`;
+  return `${actionPhrase(label)}、用紙から${overflowCm(overflowY).toFixed(1)}cmはみ出しています`;
 }
 
 /**
@@ -85,7 +83,7 @@ export function watchOverflow(ctx: AppContextX): () => void {
       text: nudgeText(h.label, m.overflowY),
       tone: 'warn',
       ttl: 9000,
-      action: canFix ? { label: '紙におさめる', run: () => void runFitFromNudge(ctx) } : undefined,
+      action: canFix ? { label: 'はみ出しを自動調整', run: () => void runFitFromNudge(ctx) } : undefined,
     });
   });
 }

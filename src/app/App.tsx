@@ -47,7 +47,8 @@ const packs = createPackStore();
 function openSession(raw: RoomLink, create: boolean, newHostKey?: string): Session {
   // 合いことばは、リンクから外して別に持つ（ctx.link にも、アドレス欄にも残さない）
   const claim = isHostKey(raw.host) ? raw.host : null;
-  const link: RoomLink = { roomId: raw.roomId, firebase: raw.firebase, key: raw.key, mode: raw.mode };
+  // owner（つなぐ相手）は m=cam のときだけ。スマホをその人のカメラとしてつなぐ（入る画面を出さない）
+  const link: RoomLink = { roomId: raw.roomId, firebase: raw.firebase, key: raw.key, mode: raw.mode, ...(raw.mode === 'cam' && raw.owner ? { owner: raw.owner } : {}) };
   stripHostFromAddress(link);
   const uid = resolveUid();
   const adapter = createAdapter(link);
@@ -155,7 +156,10 @@ function RoomRoot({ session }: { session: Session }) {
   // （替えると、撮っている途中の写真の画面が消える）。パソコンは、窓をとても細くしたときだけスマホの形にする
   const device = useMemo(() => detectDevice(), []);
   const touchFirst = useMemo(() => isTouchFirst(), []);
-  const rejoin = useRef(joinedProfile(store.roomId, store.uid));
+  // つなぐ相手の入った m=cam のリンク（自分のパソコンの QR を、自分のスマホで読んだ）: その人のカメラとして入る。
+  // 自分を指すリンク（同じブラウザで開いた）は、ふつうの道（I2 の店も、自分を指す owner は無視する）
+  const owner = ctx.link.mode === 'cam' && ctx.link.owner && ctx.link.owner.uid !== store.uid ? ctx.link.owner : null;
+  const rejoin = useRef(owner ? null : joinedProfile(store.roomId, store.uid));
 
   // 前にこの部屋に入っていたら、同じ呼び名とすしで入り直す
   useEffect(() => {
@@ -164,9 +168,16 @@ function RoomRoot({ session }: { session: Session }) {
     void store.join({ ...p, device: detectDevice() }).catch(() => undefined);
   }, [store]);
 
+  // つなぐスマホ: 名前とアイコンを聞かずに、持ち主の名前とアイコンで入る（同じ QR をもう一度読んでも、同じ uid で入り直すだけ）
+  useEffect(() => {
+    if (!owner || store.me.peek() || phase !== 'ready') return;
+    void store.join({ name: owner.name, avatar: owner.avatar, device: 'phone', owner: owner.uid }).catch(() => undefined);
+  }, [store, phase, !!owner]);
+
   if (!me) {
     if (phase === 'missing') return <Missing />;
-    if (rejoin.current) return phase === 'loading' ? <Waiting /> : <Waiting text="部屋に入り直している" />;
+    if (owner) return <Waiting text={`${owner.name}さんのスマホとしてつないでいます`} />;
+    if (rejoin.current) return phase === 'loading' ? <Waiting /> : <Waiting text="ルームに再接続しています" />;
     if (phase === 'loading') return <Waiting />;
     return (
       <Join
@@ -228,7 +239,7 @@ function useSushiClash(ctx: AppContextX) {
     const p = { name: me.name, avatar: free, device: me.device };
     store.updateProfile(p);
     rememberJoined(store.roomId, store.uid, p);
-    ctx.toast({ text: `${clash.name} と同じすしだったので、${SUSHI_LABEL[free]} にした。あつまる で変えられる`, tone: 'info', ttl: 8000 });
+    ctx.toast({ text: `${clash.name}さんと同じアイコンだったため、${SUSHI_LABEL[free]}に変更しました。「集合」のステップで変更できます`, tone: 'info', ttl: 8000 });
   });
 }
 
@@ -300,16 +311,16 @@ function FileDrop({ ctx }: { ctx: AppContextX }) {
         if (f) void loadPackFile(ctx, f);
         else if (img) {
           if (!ctx.store.canEdit.peek()) {
-            ctx.toast({ text: ctx.store.meta.peek()?.locked ? '鍵がかかっているので、いまは絵を入れられない' : 'まだ部屋に入っていないので、絵を入れられない', tone: 'warn', ttl: 5000 });
+            ctx.toast({ text: ctx.store.meta.peek()?.locked ? 'ホストがロック中のため、イラストを追加できません' : 'ルームに参加するとイラストを追加できます', tone: 'warn', ttl: 5000 });
             return;
           }
           // 写真の画面がもう開いていれば、そちらに任せる（2 つ重ねない）
           if (document.querySelector('[data-testid=cutout-file-input]')) {
-            ctx.toast({ text: '写真の画面の上に落とすと、その写真を読む', tone: 'info', ttl: 5000 });
+            ctx.toast({ text: '写真の画面にドロップすると、その写真を読み込みます', tone: 'info', ttl: 5000 });
             return;
           }
           setPhoto(img);
-        } else if (files.length > 0) ctx.toast({ text: 'ここに落とせるのは、内容のファイル（.json）か画像だけ', tone: 'info', ttl: 6000 });
+        } else if (files.length > 0) ctx.toast({ text: 'ドロップできるのは、文章ファイル（.json）か画像だけです', tone: 'info', ttl: 6000 });
       },
     }),
     [ctx],
@@ -333,14 +344,14 @@ function FileDrop({ ctx }: { ctx: AppContextX }) {
           {over === 'image' ? (
             <div class={s.dropCard}>
               <Icon name="image" size={28} />
-              <span>はなすと、写真の画面で開く</span>
-              <span class={s.dropSub}>紙の白をぬいて、レーンに入れる</span>
+              <span>ドロップすると写真の画面で開きます</span>
+              <span class={s.dropSub}>紙の白い部分を抜いて、イラスト一覧に追加します</span>
             </div>
           ) : (
             <div class={s.dropCard}>
               <Icon name="sheet" size={28} />
-              <span>はなすと、本当の文字を読みこむ</span>
-              <span class={s.dropSub}>このパソコンの中だけで使う</span>
+              <span>ドロップすると本番の文章を読み込みます</span>
+              <span class={s.dropSub}>このパソコンの中だけで使われます</span>
             </div>
           )}
         </div>

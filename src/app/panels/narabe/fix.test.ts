@@ -30,7 +30,7 @@ describe('narabe: 見せ方', () => {
     expect(bodyMm(0.85)).toBe('9.0');
   });
   it('すき間のことば', () => {
-    expect(densityText(1)).toBe('ふつう');
+    expect(densityText(1)).toBe('標準');
     expect(densityText(0.94)).toBe('94%');
   });
   it('きざみにそろえる', () => {

@@ -3,6 +3,7 @@
  *
  * 決まり:
  * - 測る係（probe）があれば、ためす前に、紙におさまるいちばん大きい文字の倍率をさがす（この端末の内容包で。どこにも送らない）
+ * - テーマだけの案は max(いまの倍率, 1) から探す（lookStartScale。小さいまま残さない）
  * - 900ms で終わらなければ、先に今の大きさでためしを見せ、わかったら差しかえる（そのあいだ、ためし中が自分のままなら）
  * - 測る係が無ければ、今の大きさのまま（おさまりの目もりが、はみ出しを正しく出す）
  * - 何度も押されたら、最後に押したものだけを使う
@@ -14,8 +15,10 @@ import type { DesignState, LayoutPreset } from '../../contracts/design.ts';
 import { normalizeLayout } from '../../contracts/design.ts';
 import type { PreviewPatch, TryState } from '../../contracts/app.ts';
 import type { AppContextX } from '../context.ts';
+import { markOverflowTrial, markVoteTrial, type VoteTrial } from '../guide/voteTrial.ts';
+import { undoMine } from '../room/undoMark.ts';
 import type { PosterProbeEx } from '../../poster/index.ts';
-import { lookTrialLabel, presetTrialLabel, stepsDown, type Look } from './logic.ts';
+import { lookTrialLabel, presetTrialLabel, sizeChangeText, type Look, type LookWhat } from './logic.ts';
 
 export interface FitAnswer {
   typeScale: number;
@@ -93,10 +96,15 @@ interface TrialPlan {
   patch: PreviewPatch;
   /** 文字の倍率をここから下げてさがす */
   startScale: number;
-  label: (lowered: number, fits: boolean | null, checking: boolean) => string;
-  apply: (scale: number, lowered: number, fits: boolean | null) => void;
+  /** 帯の言葉。from = いま反映されている倍率、to = プレビューする倍率 */
+  label: (from: number, to: number, fits: boolean | null, checking: boolean) => string;
+  apply: (scale: number, fits: boolean | null) => void;
   /** ならびの前・次（ためしの帯の〔‹〕〔›〕と ← →） */
   step?: TryState['step'];
+  /** 投票で決まるもののプレビュー（向き）。帯の主ボタンが「この案に投票」「この案に決定」になる（./guide/voteTrial.ts） */
+  vote?: VoteTrial;
+  /** false なら測らずに startScale のまま見せる（色だけを替えるとき。文字の幅は変わらない） */
+  measure?: boolean;
 }
 
 /**
@@ -108,7 +116,7 @@ export function stepAt(i: number, n: number, go: (j: number) => void): TryState[
   return {
     prev: i > 0 ? () => go(i - 1) : undefined,
     next: i < n - 1 ? () => go(i + 1) : undefined,
-    at: `${i + 1} / ${n}`,
+    at: `${i + 1}/${n}`,
   };
 }
 
@@ -127,16 +135,18 @@ async function startFittedTrial(ctx: AppContextX, plan: TrialPlan): Promise<void
 
   let shown: (() => void) | null = null;
   const show = (scale: number, fits: boolean | null, checking: boolean) => {
-    const lowered = stepsDown(plan.startScale, scale);
-    const apply = () => plan.apply(scale, lowered, fits);
+    const raw = () => plan.apply(scale, fits);
+    const apply = plan.vote ? markVoteTrial(raw, plan.vote) : fits === false ? markOverflowTrial(raw) : raw;
     shown = apply;
-    ctx.tryOut({ label: plan.label(lowered, fits, checking), patch: { ...plan.patch, type: { scale } }, apply, ...(plan.step ? { step: plan.step } : {}) });
+    // 帯は「いま反映されている大きさ」とくらべて言う（探しはじめた値とはくらべない）
+    const from = ctx.store.design.peek().type.scale;
+    ctx.tryOut({ label: plan.label(from, scale, fits, checking), patch: { ...plan.patch, type: { scale } }, apply, ...(plan.step ? { step: plan.step } : {}) });
   };
   // パネルを替えたら（ミッションが進んだら）、あとから届いた答えでためしを始めない
   const panelAtStart = ctx.panel.peek();
   const stillMine = () => my === seq && ctx.panel.peek() === panelAtStart;
 
-  if (!ctx.probe.peek()) {
+  if (!ctx.probe.peek() || plan.measure === false) {
     show(plan.startScale, null, false);
     return;
   }
@@ -165,45 +175,101 @@ async function startFittedTrial(ctx: AppContextX, plan: TrialPlan): Promise<void
   }
 }
 
+/**
+ * 文字の大きさを探しはじめる倍率。
+ * - 案が大きさも決めている（リクエストの案）→ その大きさ
+ * - テーマだけ → max(いまの倍率, 1)。測る係は下にしか探さないので、いまの倍率から始めると、
+ *   前のスタイルで小さくした文字が、標準で収まるスタイルに替えても小さいまま残る（用紙の下が空いたまま印刷される）。
+ *   標準（1）より大きくしていたら、それは引きつぐ。
+ * - 測る係が無いと確かめられないので、いまの倍率のまま（大きくして、はみ出させない）
+ */
+export function lookStartScale(current: number, look: Look, canMeasure: boolean, what: LookWhat = 'style'): number {
+  if (typeof look.typeScale === 'number') return look.typeScale;
+  // 色だけなら、文字の幅は変わらない。大きさはそのまま
+  if (what === 'color') return current;
+  return canMeasure ? Math.max(current, 1) : current;
+}
+
 /** 見た目（テーマと大きさ）をためす。当てるときは applyLook（履歴 1 件） */
-export function tryLook(ctx: AppContextX, opts: { key: string; name: string; look: Look; step?: TryState['step'] }): Promise<void> {
+export function tryLook(ctx: AppContextX, opts: { key: string; name: string; look: Look; step?: TryState['step']; what?: LookWhat }): Promise<void> {
   const { store } = ctx;
   const d = store.design.peek();
-  const start = opts.look.typeScale ?? d.type.scale;
+  const what: LookWhat = opts.what ?? 'style';
+  const start = lookStartScale(d.type.scale, opts.look, !!ctx.probe.peek(), what);
   const fig = opts.look.figureMaxScale ?? d.figure.maxScale;
   return startFittedTrial(ctx, {
     key: opts.key,
     startScale: start,
     patch: { theme: opts.look.theme, figure: { maxScale: fig } },
     step: opts.step,
-    label: (lowered, fits, checking) => lookTrialLabel(opts.name, lowered, fits, checking),
-    apply: (scale, lowered, fits) => {
+    measure: !(what === 'color' && typeof opts.look.typeScale !== 'number'),
+    label: (from, to, fits, checking) => lookTrialLabel(opts.name, from, to, fits, checking, what),
+    apply: (scale, fits) => {
       const cur = store.design.peek();
       const look: { theme: typeof opts.look.theme; typeScale?: number; figureMaxScale?: number } = { theme: opts.look.theme };
       if (Math.abs(scale - cur.type.scale) > 1e-6) look.typeScale = scale;
       if (Math.abs(fig - cur.figure.maxScale) > 1e-6) look.figureMaxScale = fig;
-      store.applyLook(look, opts.name);
-      if (lowered > 0) ctx.toast({ text: lowered === 1 ? 'おさまるように、文字を1段小さくした' : `おさまるように、文字を${lowered}段小さくした`, tone: 'info', ttl: 6000 });
-      if (fits === false) ctx.toast({ text: 'まだ紙からはみ出している。「ならべる」で直せる', tone: 'warn', ttl: 7000 });
+      store.applyLook(look, opts.name, what);
+      const said = sizeChangeText(cur.type.scale, scale);
+      if (said) {
+        // お知らせの席は 1 つなので、文字サイズの知らせを別に出すと、反映した本人の「全員に反映しました〔元に戻す〕」を
+        // 押しのけて消してしまう。いま当てた自分の履歴があれば、同じお知らせ（同じ key）に 1 文として足す
+        const h = store.history.peek()[0];
+        if (h && h.by === store.uid) {
+          ctx.toast({
+            text: `全員に反映しました。${said}`,
+            tone: 'info',
+            ttl: 8000,
+            key: `mine:${h.id}`,
+            undoOf: h.id,
+            action: {
+              label: '元に戻す',
+              run: () => {
+                if (!undoMine(store)) ctx.toast({ text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
+              },
+            },
+          } as Parameters<typeof ctx.toast>[0]);
+        } else ctx.toast({ text: said, tone: 'info', ttl: 6000 });
+      }
+      if (fits === false) ctx.toast({ text: 'まだ用紙からはみ出しています。「レイアウト」で調整できます', tone: 'warn', ttl: 7000 });
     },
   });
 }
 
-/** ならべ方をためす。当てるときは applyPreset（文字の大きさはおさまるものに） */
-export function tryPreset(ctx: AppContextX, preset: LayoutPreset, step?: TryState['step']): Promise<void> {
+/**
+ * ならべ方をためす。当てるときは applyPreset（文字の大きさはおさまるものに）。
+ * opts.density: 余白も替えて見せる・当てる（向きの見こみが「はみ出しを自動調整」と同じ答えで、余白も動かしたとき）。
+ * opts.vote: 向きのカードのプレビュー（投票とホストの決定で決まる。帯に「全員に反映」を出さない）。
+ * opts.decide: ホストの「この案に決定」のときに呼ぶ（ふつうの当て方の代わり）。
+ */
+export function tryPreset(
+  ctx: AppContextX,
+  preset: LayoutPreset,
+  step?: TryState['step'],
+  opts: { density?: number; vote?: VoteTrial; decide?: () => void } = {},
+): Promise<void> {
   const { store } = ctx;
   const d = store.design.peek();
   const start = preset.type?.scale ?? d.type.scale;
   const figure = preset.figure ?? d.figure;
   const layout = normalizeLayout(preset.layout, d.layout);
+  const density = typeof opts.density === 'number' && Number.isFinite(opts.density) && Math.abs(opts.density - d.theme.density) > 1e-6 ? opts.density : undefined;
   return startFittedTrial(ctx, {
     key: `preset:${preset.id}`,
     startScale: start,
-    patch: { orientation: preset.orientation, layout, figure: { maxScale: figure.maxScale } },
+    patch: { orientation: preset.orientation, layout, figure: { maxScale: figure.maxScale }, ...(density !== undefined ? { theme: { ...d.theme, density } } : {}) },
     step,
-    label: (lowered, fits, checking) => presetTrialLabel(preset.name, lowered, fits, checking),
+    vote: opts.vote,
+    label: (from, to, fits, checking) => presetTrialLabel(preset.name, from, to, fits, checking),
     apply: (scale) => {
-      store.applyPreset({ ...preset, type: { scale }, figure: { maxScale: figure.maxScale } });
+      if (opts.decide) {
+        opts.decide();
+        return;
+      }
+      const p = { ...preset, type: { scale }, figure: { maxScale: figure.maxScale } };
+      // 余白も、同じ書きこみで（履歴 1 件。「元に戻す」1 回で全部戻る）
+      if (density !== undefined) store.applyPreset(p, { density });
+      else store.applyPreset(p);
     },
   });
 }

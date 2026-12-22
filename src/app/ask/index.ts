@@ -30,6 +30,6 @@
  *
  * ほかに使ってよいもの: optionLikeId(reqId, index)（いいねの id）、OFF_HELPER（受けつけていないときのことば）。
  */
-export { Ask, OFF_HELPER, OFF_NOT_JOINED, type AskProps } from './Ask.tsx';
+export { Ask, OFF_HELPER, OFF_NOT_JOINED, OFF_NOT_SET, OFF_NOT_SET_HOST, askOffReason, type AskProps } from './Ask.tsx';
 export { AskResults, type AskResultsProps } from './AskResults.tsx';
 export { optionLikeId } from './logic.ts';

@@ -1,19 +1,23 @@
 /**
- * 入口。「部屋をつくる」で、つなぐ先（Firebase）がわかっていれば、すぐ部屋を作る。
- * わからなければ、設定を 1 回だけ貼りつけてもらう（この端末に覚える）。
- * 「ひとりで ためす」は、このブラウザの中だけの部屋。
+ * 入口。「ルームを作成」で、つなぐ先（データベースの設定）がわかっていれば、すぐルームを作る。
+ * わからなければ、設定を 1 回だけ貼り付けてもらう（このパソコンに覚える）。
+ * 「ひとりで試す」は、このブラウザの中だけのルーム（ボタンは入口の画面の 1 か所だけ）。
  */
 import { useState } from 'preact/hooks';
 import type { FirebaseConfig } from '../../contracts/sync.ts';
-import { Button, Dialog, LandingScreen, TextArea } from '../../ui/index.ts';
+import { Button, Dialog, IconButton, LandingScreen, TextArea } from '../../ui/index.ts';
 import { firebaseFromHash, parseFirebaseSnippet, storeFirebase, storedFirebase } from '../boot.ts';
 import s from '../app.module.css';
+import ls from './screens.module.css';
 
 export interface LandingProps {
-  /** 部屋を作る（firebase = null なら、このブラウザの中だけ） */
+  /** ルームを作る（firebase = null なら、このブラウザの中だけ） */
   onCreate: (firebase: FirebaseConfig | null) => void;
   busy?: boolean;
 }
+
+/** 空のまま押したとき: 何が起きたか + どうすればよいか */
+export const EMPTY_REASON = '設定がまだ貼り付けられていません。firebaseConfig の { } の中をすべてコピーして、ここに貼り付けてください';
 
 export function Landing({ onCreate, busy }: LandingProps) {
   const fromLink = firebaseFromHash(typeof location !== 'undefined' ? location.hash : '');
@@ -34,7 +38,7 @@ export function Landing({ onCreate, busy }: LandingProps) {
   const submit = () => {
     const r = parseFirebaseSnippet(text);
     if (!r.ok) {
-      setError(r.reason);
+      setError(text.trim() ? r.reason : EMPTY_REASON);
       return;
     }
     storeFirebase(r.config);
@@ -45,12 +49,9 @@ export function Landing({ onCreate, busy }: LandingProps) {
 
   return (
     <div class={s.fill}>
-      <LandingScreen onCreate={create} busy={busy} />
-      <div class={s.landingCorner}>
-        <Button variant="onDark" size="sm" onClick={() => !busy && onCreate(null)} data-testid="create-solo">
-          ひとりで ためす
-        </Button>
-        {known && !fromLink && (
+      <LandingScreen onCreate={create} onSolo={() => !busy && onCreate(null)} busy={busy} />
+      {known && !fromLink && (
+        <div class={s.landingCorner}>
           <Button
             variant="onDark"
             size="sm"
@@ -59,33 +60,32 @@ export function Landing({ onCreate, busy }: LandingProps) {
               setError('');
               setAskOpen(true);
             }}
+            data-testid="change-connection"
           >
-            つなぐ先を変える
+            接続先を変更
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       <Dialog
         open={askOpen}
         onClose={() => setAskOpen(false)}
-        title="みんなをつなぐ設定"
-        text="進行役がはじめに 1 回だけ。Firebase の画面の「firebaseConfig = { … }」を、そのまま貼りつける。このパソコンが覚えておく"
+        title="接続の設定"
+        text="最初に1回だけ、ホストが設定します。データベースの設定（firebaseConfig = { … }）を、そのまま貼り付けてください。このパソコンに保存されます"
+        class={ls.connectDialog}
         actions={
           <>
-            <Button
-              variant="quiet"
-              onClick={() => {
-                setAskOpen(false);
-                onCreate(null);
-              }}
-            >
-              ひとりで ためす
+            <Button variant="quiet" onClick={() => setAskOpen(false)}>
+              キャンセル
             </Button>
             <Button variant="primary" icon="plus" onClick={submit} busy={busy} data-testid="firebase-submit">
-              つないで つくる
+              接続して作成
             </Button>
           </>
         }
       >
+        <span class={ls.dialogClose}>
+          <IconButton icon="close" label="閉じる" onClick={() => setAskOpen(false)} data-testid="firebase-close" />
+        </span>
         <TextArea
           label="設定"
           hideLabel
@@ -100,6 +100,7 @@ export function Landing({ onCreate, busy }: LandingProps) {
           onEnter={submit}
           data-testid="firebase-paste"
         />
+        <p class={ls.dialogNote}>ホスト用リンクを開いた場合は、この画面は出ません</p>
         {known && (
           <div class={s.dialogLine}>
             <Button
@@ -110,7 +111,7 @@ export function Landing({ onCreate, busy }: LandingProps) {
                 setKnown(null);
               }}
             >
-              覚えている設定を消す
+              保存した設定を削除
             </Button>
           </div>
         )}

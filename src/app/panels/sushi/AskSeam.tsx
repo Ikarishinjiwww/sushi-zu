@@ -10,6 +10,8 @@ import type { AiCard, AiTarget } from '../../../contracts/ai.ts';
 import type { AppContext } from '../../../contracts/app.ts';
 import { AskBox, type AskStatus } from '../../../ui/index.ts';
 import { assetDrag, beginAssetDrag, shouldSwallowClick } from '../../lane/index.ts';
+import { askOffReason } from '../../ask/offReason.ts';
+import type { AppContextX } from '../../context.ts';
 import s from './sushi.module.css';
 
 type AskComp = ComponentType<{ ctx: AppContext; target: AiTarget; examples?: string[]; placeholder?: string; lead?: string; compact?: boolean }>;
@@ -63,9 +65,8 @@ export function AskSeam({ ctx, target, examples, placeholder }: { ctx: AppContex
 function FallbackAsk({ ctx, target, examples, placeholder }: { ctx: AppContext; target: AiTarget; examples?: string[]; placeholder?: string }) {
   const [text, setText] = useState('');
   const about = ctx.askAbout.value;
-  const joined = !!ctx.store.me.value;
-  const alive = ctx.store.helperAlive.value;
-  const status: AskStatus = !joined ? { kind: 'off', message: 'まだ部屋に入っていない' } : !alive ? { kind: 'off', message: '進行役のパソコンが、いまは受けつけていない' } : { kind: 'idle' };
+  const off = askOffReason(ctx as AppContextX);
+  const status: AskStatus = off ? { kind: 'off', message: off.text } : { kind: 'idle' };
   return (
     <AskBox
       value={text}

@@ -27,7 +27,7 @@ type Pending = {
 
 const yieldToUi = () => new Promise<void>((r) => setTimeout(r, 0));
 
-const RUN_FAILED = '切り抜きに失敗した。もう一度ためして';
+const RUN_FAILED = '切り抜きに失敗しました。もう一度お試しください';
 /** 使う人に見せる一文（こちらで書いた日本語でなければ、決まった一文にする） */
 const shown = (msg: string | undefined): string => (msg && isUserFacing(new Error(msg)) ? msg : RUN_FAILED);
 

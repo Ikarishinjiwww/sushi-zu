@@ -1,6 +1,6 @@
 /**
- * ミッションごとのパネルの「見本の組み立て」（見本のデータで描く。データの層はまだつながない）。
- * 本番の画面（src/app）は、これを手本に組み立てる。
+ * ステップごとのパネルの「見本の組み立て」（見本のデータで描く。データの層にはつながない）。
+ * 本番の画面（src/app）は、これを手本に組み立てる: 見出し → いまやること（TaskCard）→ 中身 → 下に固定。
  */
 import { useState } from 'preact/hooks';
 import { THEMES } from '../../presets/themes.ts';
@@ -8,78 +8,101 @@ import { MISSIONS, type MissionId } from '../../contracts/room.ts';
 import { Icon } from '../art/icons.tsx';
 import { Button } from '../primitives/Button.tsx';
 import { Chip, Swatch } from '../primitives/choices.tsx';
-import { Segmented, Stepper, Switch } from '../primitives/inputs.tsx';
+import { Switch } from '../primitives/inputs.tsx';
 import { QRCard } from '../primitives/qr.tsx';
 import { Sheet } from '../primitives/overlay.tsx';
-import { MemberList, ConnectionDot, Timer, type MemberView } from '../composites/bar.tsx';
+import { MemberList, Timer, type MemberView } from '../composites/bar.tsx';
 import { PanelSection, PanelShell } from '../composites/panel.tsx';
 import { FitMeter } from '../composites/stage.tsx';
 import { LayoutSketch, PresetCard, ThemeCard, VoteCard, cardGrid, MiniSheet } from '../composites/cards.tsx';
 import { Lane } from '../composites/lane.tsx';
 import { AskBox, OptionCards, type AskStatus } from '../composites/ask.tsx';
 import { Plate } from '../composites/plates.tsx';
-import { MOCK_DRAWINGS, MOCK_LANE, MOCK_MEMBERS, MOCK_TITLES, MockPoster } from './mock.tsx';
+import { TaskCard } from '../guide/TaskCard.tsx';
+import { LikesRow } from '../guide/LikesRow.tsx';
+import { StyleShelf } from '../guide/StyleShelf.tsx';
+import { OutlookBadge } from '../guide/OutlookBadge.tsx';
+import { HostChecklist } from '../guide/HostChecklist.tsx';
+import { MOCK_ART_STYLES, MOCK_DRAWINGS, MOCK_HOST_CHECKS, MOCK_LANE, MOCK_MEMBERS, MOCK_TASKS, MOCK_TITLES, ThumbPoster } from './mock.tsx';
 import s from './screens.module.css';
 
-const people = (uids: string[]) =>
-  MOCK_MEMBERS.filter((m) => uids.includes(m.uid)).map((m) => ({ kind: m.avatar, name: m.name }));
+const people = (uids: string[]) => MOCK_MEMBERS.filter((m) => uids.includes(m.uid)).map((m) => ({ kind: m.avatar, name: m.name }));
 
-// ───────── 0 あつまる ─────────
+const STEP_WHO: Partial<Record<MissionId, string>> = {
+  daimoku: '投票で選び、ホストが決定します',
+  narabe: '向きは投票で決めます',
+  funiki: '「全員に反映」はだれでも押せます。迷ったら♡の多いものを',
+  sushi: 'だれでも追加・配置できます',
+  shiage: '保存とPDFの作成はホストが行います',
+};
+
+/** 見本の「いまやること」 */
+function Guide({ step, isHost, peek = 'tamago' }: { step: MissionId; isHost: boolean; peek?: 'tamago' | 'maguro' }) {
+  const tasks = MOCK_TASKS[isHost ? 'host' : 'member'][step] ?? [];
+  return <TaskCard tasks={tasks} peek={peek} onAction={() => undefined} />;
+}
+
+// ───────── 1 集合 ─────────
 
 export function LobbyPanel({ isHost, members = MOCK_MEMBERS, onStart }: { isHost: boolean; members?: MemberView[]; onStart?: () => void }) {
   return (
     <PanelShell
       mission="lobby"
-      title="みんなが入るのを待つ"
-      goal="スマホのカメラで QR をうつすか、リンクを開くと入れる"
+      title="メンバーを待つ"
+      goal="メンバーがそろうのを待ちます"
+      guide={<Guide step="lobby" isHost={isHost} />}
       primary={
         isHost ? (
-          <Button variant="primary" size="lg" block iconEnd="chevronRight" onClick={onStart}>
-            そろった。はじめる
+          <Button variant="primary" size="lg" block iconEnd="chevronRight" onClick={onStart} data-guide="start">
+            始める
           </Button>
         ) : undefined
       }
-      primaryNote={isHost ? `${members.length} 人が入っている` : undefined}
+      primaryNote={isHost ? `いま${members.length}人が参加中` : undefined}
       data-testid="panel-lobby"
     >
       <PanelSection>
-        <QRCard url="https://example.github.io/sushi/#r=demo0room0for0sushi&k=dummy" size={150} />
+        <QRCard url="https://example.github.io/sushi/#r=demo0room0for0sushi&k=dummy" size={140} />
       </PanelSection>
-      <PanelSection title="部屋にいる人" note={`${members.length} 人`}>
+      <PanelSection title="ルームのメンバー" note={`${members.length}人`}>
         <MemberList members={members} waitingSlots={Math.max(0, 5 - members.length)} />
       </PanelSection>
-      {!isHost && (
-        <PanelSection>
-          <p class={cardGrid.hint}>進行役が「はじめる」を押すと、最初のミッションになる</p>
-        </PanelSection>
-      )}
     </PanelShell>
   );
 }
 
-// ───────── 1 題目 ─────────
+// ───────── 2 タイトル ─────────
 
 export function DaimokuPanel({ isHost, onDecide }: { isHost: boolean; onDecide?: (text: string) => void }) {
-  const [mine, setMine] = useState<number | null>(1);
+  const [mine, setMine] = useState<number | null>(isHost ? 1 : null);
   const [trying, setTrying] = useState<number | null>(null);
-  const votes: string[][] = [['u2'], ['u3', 'u4'], []];
+  const votes: string[][] = [['u2'], ['u3', 'u4'], ['u5']];
   return (
-    <PanelShell mission="daimoku" title="題目を 1 つ選ぶ" goal="押すと、ポスターの上で見くらべられる。1 人 1 票" data-testid="panel-daimoku">
+    <PanelShell
+      mission="daimoku"
+      title="タイトルを決める"
+      goal="ポスターのタイトルを、3つの案から選びます"
+      who={STEP_WHO.daimoku}
+      guide={<Guide step="daimoku" isHost={isHost} />}
+      data-testid="panel-daimoku"
+    >
       <PanelSection>
-        <div class={cardGrid.one}>
-          {MOCK_TITLES.map((t, i) => {
+        <div class={cardGrid.one} data-guide="title-cards">
+          {MOCK_TITLES.map((tt, i) => {
             const v = [...votes[i]!, ...(mine === i ? ['u1'] : [])];
             return (
               <VoteCard
-                kind={t.kind}
-                preview={<span class={s.titlePreview}>{t.text}</span>}
+                key={tt.kind}
+                kind={tt.kind}
+                preview={<span class={s.titlePreview}>{tt.text}</span>}
                 voters={people(v)}
                 total={5}
                 voted={mine === i}
                 onVote={() => setMine(mine === i ? null : i)}
                 trying={trying === i}
                 onTry={() => setTrying(trying === i ? null : i)}
-                onDecide={isHost ? () => onDecide?.(t.text) : undefined}
+                onDecide={isHost ? () => onDecide?.(tt.text) : undefined}
+                compact
               />
             );
           })}
@@ -89,12 +112,12 @@ export function DaimokuPanel({ isHost, onDecide }: { isHost: boolean; onDecide?:
   );
 }
 
-// ───────── 2 ならべる ─────────
+// ───────── 3 レイアウト ─────────
 
 const PRESETS = [
   {
     id: 'three',
-    name: '3 つの列',
+    name: '3列',
     hint: '左から右へ読む',
     boxes: [
       { x: 0, y: 0, w: 1, h: 0.16, strong: true },
@@ -106,8 +129,8 @@ const PRESETS = [
   },
   {
     id: 'figure',
-    name: '図を主役に',
-    hint: '図を大きく、文字は左に',
+    name: '図を大きく',
+    hint: '図を中心に、文章は左',
     boxes: [
       { x: 0, y: 0, w: 1, h: 0.16, strong: true },
       { x: 0, y: 0.16, w: 0.3, h: 0.84 },
@@ -116,96 +139,125 @@ const PRESETS = [
   },
 ];
 
-export function NarabePanel({ overflowCm, onFix }: { overflowCm: number; onFix?: () => void }) {
+export function NarabePanel({ overflowCm, onFix, isHost = false }: { overflowCm: number; onFix?: () => void; isHost?: boolean }) {
   const [orient, setOrient] = useState<'landscape' | 'portrait'>('landscape');
   const [preset, setPreset] = useState('three');
-  const [scale, setScale] = useState(1);
-  const [gap, setGap] = useState(1);
   return (
     <PanelShell
       mission="narabe"
-      title="ならべ方を決める"
-      goal="ブロックはポスターの上で引っぱって入れかえられる"
-      peek={<FitMeter overflowCm={overflowCm} fix={overflowCm > 0.5 ? { label: '文字を 1 段小さくする', onClick: () => onFix?.() } : undefined} />}
+      title="レイアウトを決める"
+      goal="用紙の向きと、ブロックの並びを決めます"
+      who={STEP_WHO.narabe}
+      guide={<Guide step="narabe" isHost={isHost} />}
       data-testid="panel-narabe"
     >
-      <PanelSection title="紙の向き">
-        <Segmented
-          block
-          label="紙の向き"
-          value={orient}
-          onChange={setOrient}
-          options={[
-            { value: 'landscape', label: 'よこ' },
-            { value: 'portrait', label: 'たて' },
-          ]}
-        />
-      </PanelSection>
-      <PanelSection title="ならべ方">
-        <div class={cardGrid.two}>
-          {PRESETS.map((p) => (
-            <PresetCard name={p.name} hint={p.hint} preview={<LayoutSketch boxes={p.boxes} />} selected={preset === p.id} onSelect={() => setPreset(p.id)} />
+      <PanelSection title="用紙の向き">
+        <div class={cardGrid.two} data-guide="orientation">
+          {(['landscape', 'portrait'] as const).map((o) => (
+            <div class={s.orient} key={o}>
+              <PresetCard
+                name={o === 'landscape' ? '横向き' : '縦向き'}
+                preview={<LayoutSketch orientation={o} boxes={PRESETS[0]!.boxes} />}
+                orientation={o}
+                selected={orient === o}
+                onSelect={() => setOrient(o)}
+              />
+              <OutlookBadge outlook={o === 'landscape' ? { text: '文字サイズ：標準', ok: true, steps: 0 } : { text: '文字が1段階小さくなります', ok: true, steps: 1 }} />
+            </div>
           ))}
         </div>
       </PanelSection>
-      <PanelSection title="大きさとすき間">
-        <Stepper label="文字の大きさ" value={scale} min={0.85} max={1.15} step={0.05} onChange={setScale} format={(v) => (Math.abs(v - 1) < 0.01 ? 'ふつう' : `${Math.round(v * 100)}%`)} />
-        <Stepper label="すき間" value={gap} min={0.9} max={1.1} step={0.05} onChange={setGap} format={(v) => (Math.abs(v - 1) < 0.01 ? 'ふつう' : v < 1 ? 'つめる' : 'ゆったり')} />
+      <PanelSection title="用紙に収まっているか">
+        <FitMeter overflowCm={overflowCm} fix={overflowCm > 0.5 ? { label: 'はみ出しを自動調整', onClick: () => onFix?.() } : undefined} />
+      </PanelSection>
+      <PanelSection title="ブロックの並び">
+        <div class={cardGrid.two}>
+          {PRESETS.map((p) => (
+            <PresetCard key={p.id} name={p.name} hint={p.hint} preview={<LayoutSketch boxes={p.boxes} />} selected={preset === p.id} onSelect={() => setPreset(p.id)} />
+          ))}
+        </div>
       </PanelSection>
     </PanelShell>
   );
 }
 
-// ───────── 3 ふんいき ─────────
+// ───────── 4 スタイル ─────────
 
-export const ASK_EXAMPLES = ['もう少しあたたかく', '夜の屋台っぽく', '線を太く、元気に', '落ちついた和の色'];
+export const ASK_EXAMPLES = ['もっと落ち着いた感じに', '夏祭りっぽく', '見出しを目立たせたい', '和の色で'];
 
-export function FuniPanel({ trying, onTry, askStatus = { kind: 'idle' }, showOptions }: { trying: string | null; onTry: (id: string | null) => void; askStatus?: AskStatus; showOptions?: boolean }) {
+/** 見本に並べるスタイル（THEMES の順のまま。下の一覧の順番は動かさない） */
+const FUNI_IDS = ['mint', 'cobalt', 'lemon', 'yuuyake', 'ai', 'soda', 'shinya', 'katsuji'];
+const LIKERS: Record<string, string[]> = { mint: ['u2', 'u3', 'u4'], cobalt: ['u5', 'u2'], lemon: ['u4'] };
+
+export function FuniPanel({
+  trying,
+  onTry,
+  askStatus = { kind: 'idle' },
+  showOptions,
+  isHost = false,
+}: {
+  trying: string | null;
+  onTry: (id: string | null) => void;
+  askStatus?: AskStatus;
+  showOptions?: boolean;
+  isHost?: boolean;
+}) {
   const [text, setText] = useState('');
-  const [likes, setLikes] = useState<Record<string, boolean>>({ noren: true });
+  const [likes, setLikes] = useState<Record<string, boolean>>({});
   const [picked, setPicked] = useState<number | null>(null);
-  const likers: Record<string, string[]> = { noren: ['u2', 'u4'], kaiten: ['u3'], 'washi-sumi': [], shoyu: ['u5'] };
-  const list = THEMES.filter((t) => ['noren', 'kaiten', 'washi-sumi', 'shoyu', 'wasabi', 'yatai'].includes(t.id)).slice(0, 6);
+  const list = FUNI_IDS.map((id) => THEMES.find((x) => x.id === id)).filter((x): x is (typeof THEMES)[number] => !!x);
+  const count = (id: string) => (LIKERS[id]?.length ?? 0) + (likes[id] ? 1 : 0);
+  const top = list
+    .map((x, order) => ({ id: x.id, label: x.name, count: count(x.id), order, thumb: <ThumbPoster theme={x} /> }))
+    .filter((x) => x.count > 0)
+    .sort((a, b) => b.count - a.count || a.order - b.order)
+    .slice(0, 3);
   return (
     <PanelShell
       mission="funiki"
-      title="ふんいきを選ぶ"
-      goal="押すと自分だけにためせる。気に入ったら、みんなに当てる"
-      primary={<AskBox compact value={text} onInput={setText} onSubmit={() => setText('')} status={askStatus} onRetry={() => undefined} placeholder="ことばでたのむ" />}
-      primaryNote={askStatus.kind === 'idle' ? '書かずに送ると、よくする案が 3 つ出る' : undefined}
+      title="スタイルを決める"
+      goal="色やフォントなど、全体のスタイルを決めます"
+      who={STEP_WHO.funiki}
+      guide={<Guide step="funiki" isHost={isHost} />}
+      ask={<AskBox compact value={text} onInput={setText} onSubmit={() => setText('')} status={askStatus} onRetry={() => undefined} />}
       data-testid="panel-funiki"
     >
       {showOptions && (
         <PanelSection>
           <OptionCards
-            say="3 つ考えてみた"
+            say="3つの案を考えました"
             reqId="demo"
             picked={picked}
             onPick={setPicked}
             onAgain={() => undefined}
-            options={THEMES.slice(5, 8).map((t, i) => ({
+            options={THEMES.slice(8, 11).map((x, i) => ({
               kind: 'theme' as const,
-              label: t.name,
-              reason: ['赤みを足して、湯気の立つ感じに', '木の色を地にして、手ざわりを出した', '夜の明かりで、題目を光らせた'][i],
-              preview: <MockPoster theme={t} detail="thumb" />,
+              label: x.name,
+              reason: ['色数をしぼって、静かな印象に', '見出しの帯を太く、元気に', '背景を濃くして、文字を白で'][i],
+              preview: <ThumbPoster theme={x} />,
             }))}
           />
         </PanelSection>
       )}
-      <PanelSection title="ふんいき" note={`${list.length} 種類`}>
-        <div class={cardGrid.two}>
-          {list.map((t) => {
-            const by = [...(likers[t.id] ?? []), ...(likes[t.id] ? ['u1'] : [])];
+      <PanelSection>
+        <LikesRow items={top} previewing={trying} applied="katsuji" onPick={(id) => onTry(id)} />
+      </PanelSection>
+      <PanelSection>
+        <div class={cardGrid.two} data-guide="theme-cards">
+          {list.map((x, i) => {
+            const by = [...(LIKERS[x.id] ?? []), ...(likes[x.id] ? ['u1'] : [])];
             return (
               <ThemeCard
-                name={t.name}
-                preview={<MockPoster theme={t} detail="thumb" />}
-                trying={trying === t.id}
-                applied={t.id === 'shoyu'}
+                key={x.id}
+                name={x.name}
+                preview={<ThumbPoster theme={x} />}
+                trying={trying === x.id}
+                applied={x.id === 'katsuji'}
                 likedBy={people(by)}
-                liked={!!likes[t.id]}
-                onLike={() => setLikes({ ...likes, [t.id]: !likes[t.id] })}
-                onTry={() => onTry(trying === t.id ? null : t.id)}
+                liked={!!likes[x.id]}
+                onLike={() => setLikes({ ...likes, [x.id]: !likes[x.id] })}
+                onTry={() => onTry(trying === x.id ? null : x.id)}
+                likeGuide={i < 2 ? 'like' : undefined}
               />
             );
           })}
@@ -215,40 +267,39 @@ export function FuniPanel({ trying, onTry, askStatus = { kind: 'idle' }, showOpt
   );
 }
 
-// ───────── 4 すしと絵 ─────────
+// ───────── 5 イラスト ─────────
 
-export function SushiPanel() {
+export function SushiPanel({ isHost = false }: { isHost?: boolean }) {
   const [names, setNames] = useState<Record<string, string>>({ A: 'まぐろ', B: 'たまご', C: '' });
-  const choices = ['まぐろ', 'たまご', 'いくら', 'えび', 'かっぱ'];
+  const [touch, setTouch] = useState<string | null>(null);
+  const choices = ['まぐろ', 'たまご', 'いくら', 'えび', 'かっぱ巻き'];
   return (
     <PanelShell
       mission="sushi"
-      title="絵をのせる"
-      goal="スマホで撮った絵がレーンに流れてくる。ポスターへ引っぱって置く"
-      primary={
-        <Button variant="plain" block icon="phone">
-          スマホで撮る（QR を出す）
-        </Button>
-      }
+      title="イラストを置く"
+      goal="イラストを用意して、ポスターに置きます"
+      who={STEP_WHO.sushi}
+      guide={<Guide step="sushi" isHost={isHost} peek="maguro" />}
       data-testid="panel-sushi"
     >
-      <PanelSection title="レーン" note="引っぱって置く">
+      <PanelSection title="イラスト一覧" note="ドラッグして置く">
         <Lane items={MOCK_LANE} onAdd={() => undefined} freshIds={['a5']} />
       </PanelSection>
-      <PanelSection title="協力者の呼び名" note="すしの名前で呼ぶ">
+      <PanelSection>
+        <StyleShelf items={MOCK_ART_STYLES} value={touch} onPick={setTouch} recommended={['gloss3d', 'sticker']} />
+      </PanelSection>
+      <PanelSection title="協力者の呼び方" note="すしの名前">
         <div class={s.stack}>
           {(['A', 'B', 'C'] as const).map((k) => (
-            <div class={s.slotRow}>
+            <div class={s.slotRow} key={k}>
               <span class={s.slotKey}>{k}</span>
-              <span class={s.slotName}>{names[k] || 'まだ決めていない'}</span>
+              <span class={s.slotName}>{names[k] || 'まだ決めていません'}</span>
             </div>
           ))}
         </div>
-      </PanelSection>
-      <PanelSection title="C さんの呼び名">
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+        <div class={s.chipRow}>
           {choices.map((c) => (
-            <Chip label={c} selected={names.C === c} onClick={() => setNames({ ...names, C: c })} disabled={(names.A === c || names.B === c) && names.C !== c} />
+            <Chip key={c} label={c} selected={names.C === c} onClick={() => setNames({ ...names, C: c })} disabled={(names.A === c || names.B === c) && names.C !== c} />
           ))}
         </div>
       </PanelSection>
@@ -256,44 +307,50 @@ export function SushiPanel() {
   );
 }
 
-// ───────── 5 しあげ ─────────
+// ───────── 6 仕上げ ─────────
 
 export function ShiagePanel({ isHost, onSave, saving, onDistance }: { isHost: boolean; onSave?: () => void; saving?: boolean; onDistance?: () => void }) {
   const checks: { ok: boolean; main: string; sub: string }[] = [
-    { ok: true, main: '紙におさまっている', sub: 'はみ出しはない' },
-    { ok: true, main: '文字が読める大きさ', sub: 'いちばん小さい字でも 3 m から読める' },
-    { ok: false, main: '紙からはみ出した絵が 1 枚ある', sub: '「ちょうちん」を紙の中へ動かすと、しあがる' },
+    { ok: true, main: '用紙に収まっています', sub: 'はみ出しはありません' },
+    { ok: true, main: '文字が読める大きさです', sub: 'いちばん小さい文字でも、3m離れて読めます' },
+    { ok: false, main: '用紙からはみ出したイラストが1つあります', sub: '「ちょうちん」を用紙の中へ動かしてください' },
   ];
   return (
     <PanelShell
       mission="shiage"
-      title="遠くから見て、のこす"
-      goal="会場で見る人の目で、最後に確かめる"
+      title="仕上げる"
+      goal="離れて見て確認し、保存します"
+      who={STEP_WHO.shiage}
+      guide={<Guide step="shiage" isHost={isHost} peek="maguro" />}
       primary={
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-          <Button variant="primary" size="lg" block icon="save" busy={saving} onClick={onSave} data-testid="save">
-            このデザインをのこす
-          </Button>
-          {isHost && (
-            <Button variant="plain" block icon="sheet">
-              PDF にする
+        isHost ? (
+          <div class={s.footCol}>
+            <Button variant="primary" size="lg" block icon="save" busy={saving} onClick={onSave} data-testid="save" data-guide="finish">
+              完成にする
             </Button>
-          )}
-        </div>
+            <Button variant="plain" block icon="sheet">
+              PDFを作成
+            </Button>
+          </div>
+        ) : (
+          <Button variant="plain" size="lg" block icon="save" busy={saving} onClick={onSave} data-testid="save">
+            保存
+          </Button>
+        )
       }
       data-testid="panel-shiage"
     >
       <PanelSection>
-        <Button variant="plain" block icon="far" onClick={onDistance}>
-          3 m はなれて見る
+        <Button variant="plain" block icon="eye" onClick={onDistance} data-guide="distance">
+          3m離れて見る
         </Button>
       </PanelSection>
-      <PanelSection title="チェック">
-        <ul class={s.checks}>
+      <PanelSection title="チェック項目">
+        <ul class={s.checks} data-guide="checks">
           {checks.map((c) => (
-            <li class={`${s.check} ${c.ok ? s.checkOk : s.checkWarn}`}>
+            <li key={c.main} class={`${s.check} ${c.ok ? s.checkOk : s.checkWarn}`}>
               <span class={s.checkMark}>
-                <Icon name={c.ok ? 'check' : 'alert'} size={15} stroke={2.6} />
+                <Icon name={c.ok ? 'check' : 'alert'} size={14} stroke={3} />
               </span>
               <span class={s.checkText}>
                 <span class={s.checkMain}>{c.main}</span>
@@ -307,7 +364,7 @@ export function ShiagePanel({ isHost, onSave, saving, onDistance }: { isHost: bo
   );
 }
 
-// ───────── 進行役の引き出し ─────────
+// ───────── ホストメニュー ─────────
 
 export interface HostDrawerProps {
   open: boolean;
@@ -318,7 +375,7 @@ export interface HostDrawerProps {
   now?: number;
 }
 
-/** 進行役の道具（骨組み）。進行・部屋に入る・ことばでたのむ・しあげ・のこしたもの */
+/** ホストメニュー（骨組み）。授業前の準備・進め方・言葉でリクエスト・ロック・保存したデザイン・QR */
 export function HostDrawer({ open, onClose, mission, onJump, endsAt = 0, now }: HostDrawerProps) {
   const [accept, setAccept] = useState(true);
   const [locked, setLocked] = useState(false);
@@ -327,27 +384,29 @@ export function HostDrawer({ open, onClose, mission, onJump, endsAt = 0, now }: 
     <Sheet
       open={open}
       onClose={onClose}
-      title="進行役の道具"
-      lead={<Icon name="flag" size={22} />}
+      title="ホストメニュー"
       foot={
         <Button variant="primary" block icon="sheet">
-          PDF にする
+          PDFを作成
         </Button>
       }
       data-testid="host-drawer"
     >
       <section class={s.hostSection}>
+        <HostChecklist items={MOCK_HOST_CHECKS} onAction={() => undefined} />
+      </section>
+      <section class={s.hostSection}>
         <h3 class={s.hostTitle}>進め方</h3>
         <div class={s.hostMissions}>
           {MISSIONS.map((m, i) => (
-            <div class={`${s.hostMission} ${m.id === mission ? s.hostMissionNow : ''}`}>
-              <Plate mission={m.id} state={i < ci ? 'done' : m.id === mission ? 'plain' : 'upcoming'} size={26} light />
+            <div key={m.id} class={`${s.hostMission} ${m.id === mission ? s.hostMissionNow : ''}`}>
+              <Plate mission={m.id} state={i < ci ? 'done' : m.id === mission ? 'current' : 'upcoming'} size={30} />
               <span class={s.hostMissionName}>{m.name}</span>
               {m.id === mission ? (
-                endsAt ? <Timer endsAt={endsAt} minutes={m.minutes} now={now} light /> : null
+                endsAt ? <Timer endsAt={endsAt} minutes={m.minutes} now={now} /> : null
               ) : (
                 <Button size="sm" variant="quiet" onClick={() => onJump?.(m.id)}>
-                  ここへ進める
+                  全員をこのステップへ
                 </Button>
               )}
             </div>
@@ -355,30 +414,23 @@ export function HostDrawer({ open, onClose, mission, onJump, endsAt = 0, now }: 
         </div>
       </section>
       <section class={s.hostSection}>
-        <h3 class={s.hostTitle}>ことばでたのむ</h3>
-        <div class={s.hostRow}>
-          <ConnectionDot state={accept ? 'online' : 'solo'} />
-          <span class={s.hostRowText}>{accept ? 'このパソコンが受けつけている' : '受けつけていない（手で選ぶ道具は使える）'}</span>
-          <Button size="sm" variant="plain" icon="lock">
-            鍵
-          </Button>
-        </div>
-        <Switch label="たのみごとを受けつける" hint="このパソコンを閉じると止まる" checked={accept} onChange={setAccept} />
+        <h3 class={s.hostTitle}>言葉でリクエスト</h3>
+        <Switch label="リクエストを受け付ける" hint="このパソコンのブラウザを閉じると止まります" checked={accept} onChange={setAccept} />
       </section>
       <section class={s.hostSection}>
-        <h3 class={s.hostTitle}>しあげ</h3>
-        <Switch label="鍵をかける" hint="進行役のほかは、変えられなくなる" checked={locked} onChange={setLocked} />
+        <h3 class={s.hostTitle}>ロック</h3>
+        <Switch label="ロックする" hint="ホスト以外は編集できなくなります" checked={locked} onChange={setLocked} />
       </section>
       <section class={s.hostSection}>
-        <h3 class={s.hostTitle}>のこしたもの</h3>
+        <h3 class={s.hostTitle}>保存したデザイン</h3>
         {[
-          { name: 'ふんいき決定', when: '10 分前', theme: THEMES[1] },
-          { name: 'ならべる のおわり', when: '22 分前', theme: THEMES[0] },
+          { name: 'スタイルを決定', when: '10分前', theme: THEMES.find((x) => x.id === 'mint') ?? THEMES[0]! },
+          { name: 'レイアウトの終わり', when: '22分前', theme: THEMES[0]! },
         ].map((x) => (
-          <div class={s.snap}>
+          <div class={s.snap} key={x.name}>
             <span class={s.snapThumb}>
               <MiniSheet>
-                <MockPoster theme={x.theme} detail="thumb" />
+                <ThumbPoster theme={x.theme} />
               </MiniSheet>
             </span>
             <span class={s.snapText}>
@@ -386,26 +438,26 @@ export function HostDrawer({ open, onClose, mission, onJump, endsAt = 0, now }: 
               <span class={s.snapWhen}>{x.when}</span>
             </span>
             <Button size="sm" variant="quiet" icon="undo">
-              もどす
+              この状態に戻す
             </Button>
           </div>
         ))}
       </section>
       <section class={s.hostSection}>
-        <h3 class={s.hostTitle}>部屋に入る QR</h3>
+        <h3 class={s.hostTitle}>招待用のQRコード</h3>
         <QRCard url="https://example.github.io/sushi/#r=demo0room0for0sushi&k=dummy" size={132} />
       </section>
     </Sheet>
   );
 }
 
-/** パネルの中の色えらび（見本） */
+/** パネルの中の色選び（見本） */
 export function DemoSwatches() {
   return (
     <div style={{ display: 'flex', gap: '2px' }}>
-      <Swatch color="#223a70" name="藍" selected />
-      <Swatch color="#b5452c" name="朱" />
-      <Swatch color="#3a7f47" name="わさび" />
+      <Swatch color="#19b394" name="ミント" selected />
+      <Swatch color="#2f5fd0" name="コバルト" />
+      <Swatch color="#ff6f91" name="いちご" />
     </div>
   );
 }

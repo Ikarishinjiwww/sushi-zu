@@ -1,12 +1,17 @@
+/* ステップ 6「仕上げ」。白い面・1px の線。通らないチェックだけが目立つ（黄の「!」と薄い黄の面） */
 .line {
   margin: 8px 2px 0;
-  font-size: var(--ui-fs-13);
-  line-height: 1.55;
-  color: var(--ui-ink-2);
-}
-.quiet {
-  color: var(--ui-ink-3);
   font-size: var(--ui-fs-12);
+  line-height: 1.55;
+  color: var(--ui-ink-3);
+}
+.seg {
+  border-radius: var(--ui-r-pill);
+}
+
+/* ── チェック ── */
+.checksWrap {
+  border-radius: var(--ui-r-md);
 }
 .tryNote {
   display: flex;
@@ -15,8 +20,8 @@
   margin: 0 0 8px;
   padding: 6px 10px;
   border-radius: var(--ui-r-sm);
-  background: var(--ui-ai-50);
-  color: var(--ui-ai-700);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
   font-size: var(--ui-fs-12);
   font-weight: 700;
 }
@@ -26,74 +31,142 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
 }
-.check {
+.bad {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 7px 4px;
-  border-radius: var(--ui-r-sm);
+  padding: 12px 12px 10px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-warn-mist);
+  box-shadow: inset 0 0 0 1px #f3dfa0;
 }
-.check + .check {
-  border-top: 1px solid var(--ui-line);
+.bad[data-state='wait'] {
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
 }
 .mark {
   flex: none;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  margin-top: 1px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
-  font-size: 13px;
-  font-weight: 900;
+  background: var(--ui-warn-fill);
+  color: var(--ui-warn);
+  font-family: var(--ui-font-num);
+  font-size: 14px;
+  font-weight: 700;
   line-height: 1;
 }
-.check[data-state='ok'] .mark {
-  background: var(--ui-wasabi-100);
-  color: var(--ui-wasabi);
-}
-.check[data-state='warn'] .mark {
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
-  box-shadow: inset 0 0 0 1.5px var(--ui-tamago);
-}
-.check[data-state='wait'] .mark {
-  background: var(--ui-shari-2);
+.bad[data-state='wait'] .mark {
+  background: transparent;
   color: var(--ui-ink-3);
 }
 .text {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
-  line-height: 1.45;
+  gap: 2px;
+  line-height: 1.5;
 }
 .main {
-  font-size: var(--ui-fs-13);
+  font-size: var(--ui-fs-14);
   font-weight: 700;
-}
-.check[data-state='ok'] .main {
-  color: var(--ui-ink-2);
+  color: var(--ui-ink);
 }
 .sub {
   font-size: var(--ui-fs-12);
-  color: var(--ui-ink-3);
-}
-.check[data-state='warn'] .sub {
   color: var(--ui-ink-2);
 }
+.fix {
+  align-self: flex-start;
+  margin-top: 6px;
+}
+.goodRow {
+  display: flex;
+  flex-direction: column;
+}
+.goodToggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 8px 6px 4px;
+  border: 0;
+  border-radius: var(--ui-r-sm);
+  background: none;
+  color: var(--ui-ink-3);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  text-align: left;
+  cursor: pointer;
+}
+.goodToggle:hover {
+  background: var(--ui-mist);
+}
+.goodToggle:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.okMark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ui-mint);
+  color: var(--ui-on-primary);
+}
+.goodText {
+  flex: 1 1 auto;
+  min-width: 0;
+  /* 長いときは 2 行に折る（「…」で切らない）。区切りの「・」のあとで折れるよう、項目ごとに折らない塊にしている */
+  line-height: 1.45;
+}
+.goodItem {
+  display: inline-block;
+}
+.turned {
+  transform: rotate(180deg);
+}
+.goodList {
+  list-style: none;
+  margin: 2px 0 0 38px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.goodList[hidden] {
+  display: none;
+}
+.good {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  line-height: 1.45;
+}
+.good .main {
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+}
+
+/* ── 保存 ── */
 .saveRow {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
 }
 .saveRow > :last-child {
-  margin-bottom: 0;
+  flex: none;
 }
 .saveField {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 .snaps {
@@ -102,19 +175,21 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  max-height: 220px;
-  overflow-y: auto;
+  max-height: 260px;
+  overflow: auto;
 }
 .snap {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 2px;
+  padding: 6px 2px;
+}
+.snap + .snap {
+  border-top: 1px solid var(--ui-line);
 }
 .snap[data-auto] .snapName {
   color: var(--ui-ink-2);
-  font-weight: 600;
+  font-weight: 500;
 }
 .snapWho {
   flex: none;
@@ -126,26 +201,30 @@
   width: 10px;
   height: 10px;
   border-radius: 50%;
-  background: var(--ui-line-2);
+  background: var(--ui-ink-4);
 }
 .snapText {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   display: flex;
   flex-direction: column;
   line-height: 1.35;
 }
 .snapName {
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink);
 }
 .snapMeta {
+  font-family: var(--ui-font);
   font-size: var(--ui-fs-11);
   color: var(--ui-ink-3);
 }
+
+/* ── ファイル（まるごと保存・開く） ── */
 .files {
   display: flex;
   flex-wrap: wrap;
@@ -179,43 +258,190 @@
   cursor: default;
 }
 
-.fix {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  align-self: flex-start;
-  min-height: 30px;
-  margin-top: 2px;
-  padding: 0 8px 0 0;
-  border: 0;
-  background: none;
-  color: var(--ui-ai-700);
-  font: inherit;
-  font-size: var(--ui-fs-12);
-  font-weight: 800;
-  cursor: pointer;
+/* ── ホストの下の段 ── */
+.hostFoot {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
-.fix:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.fix:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
-  border-radius: 6px;
+.hostFoot > :last-child {
+  align-self: center;
 }
 
-/* 高さ 640px 以下の画面: 確かめの表をつめる（スクロールしなくても見えるように） */
+/* ── 完成の記念 ── */
+.memento {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 4px 0 8px;
+  padding: 14px 14px 12px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-mint-pale);
+  box-shadow: inset 0 0 0 1px var(--ui-mint-soft);
+}
+.mementoText {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-size: var(--ui-fs-15);
+  font-weight: 700;
+  color: var(--ui-primary-ink);
+}
+.mementoRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cmpDialog {
+  width: min(880px, calc(100vw - 32px));
+  max-width: none;
+}
+.cmp {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+}
+.cmpFig {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.cmpImg {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-height: 180px;
+  border-radius: var(--ui-r-sm);
+  background: var(--ui-wall);
+  padding: 12px;
+  box-sizing: border-box;
+}
+.cmpImg img {
+  display: block;
+  max-width: 100%;
+  max-height: 46vh;
+  box-shadow: var(--ui-lift-poster);
+}
+.cmpFig figcaption {
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+
+/* 高さ 640px 以下の画面: つめる（スクロールしなくても見えるように） */
 @media (max-height: 640px) {
-  .check {
-    padding: 5px 4px;
-    gap: 8px;
-  }
-  .text {
-    line-height: 1.38;
+  .bad {
+    padding: 9px 10px 8px;
   }
   .fix {
-    min-height: 26px;
-    margin-top: 0;
+    margin-top: 2px;
   }
+}
+
+/* ── 自動保存（たたんだ 1 行） ── */
+.autoBox {
+  margin-top: 6px;
+  border-top: 1px solid var(--ui-line);
+}
+.autoToggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  cursor: pointer;
+  text-align: left;
+}
+.autoToggle > span {
+  flex: 1 1 auto;
+}
+.autoToggle:hover {
+  color: var(--ui-ink);
+}
+.autoToggle:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
+  border-radius: var(--ui-r-sm);
+}
+.autoBox .snaps {
+  margin-top: 0;
+}
+
+/* ── 記念の画像（小さい見本 + ボタン） ── */
+.mementoSave {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.mementoMini {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 58px;
+  padding: 6px 7px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--ui-surface);
+  box-shadow: 0 0 0 1px var(--ui-line), var(--ui-lift-1);
+}
+.mementoMiniPoster {
+  flex: none;
+  position: relative;
+  display: block;
+  height: 100%;
+  aspect-ratio: 1189 / 841;
+  overflow: hidden;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(30, 32, 40, 0.12);
+}
+.mementoMiniPoster[data-orientation='portrait'] {
+  aspect-ratio: 841 / 1189;
+}
+.mementoMiniPoster img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mementoMiniFaces {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+}
+.mementoMiniFaces img {
+  display: block;
+  width: 13px;
+  height: 13px;
+  object-fit: contain;
+}
+.mementoSaveText {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.mementoNote {
+  font-size: var(--ui-fs-12);
+  line-height: 1.45;
+  color: var(--ui-ink-3);
+}
+.saveRow[hidden] {
+  display: none;
 }

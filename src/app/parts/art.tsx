@@ -90,6 +90,7 @@ export function HeadingArt({ kind, p }: { kind: ThemeTokens['heading']; p: P }) 
       {kind === 'marker' && <rect x="8" y="13" width="34" height="7" rx="1.5" fill={markOf(p)} />}
       <rect x={kind === 'tab' ? 13 : 9} y="10" width="30" height="6" rx="1.5" fill={textInk} />
       {kind === 'underline' && <rect x="9" y="20" width="38" height="2" rx="1" fill={p.accent} />}
+      {kind === 'bar' && <rect x="9" y="4" width="12" height="3" rx="1" fill={p.accent} />}
       {lines(p, 9, 27, 38, 2)}
     </Frame>
   );
@@ -251,7 +252,13 @@ export function PatternArt({ kind, strength, p }: { kind: ThemeTokens['backgroun
           </pattern>
         )}
       </defs>
-      {kind !== 'plain' && <rect width="56" height="42" fill={`url(#${id})`} opacity={op} />}
+      {kind === 'gradient' && (
+        <linearGradient id={id} x1="0" y1="0" x2="0.35" y2="1">
+          <stop offset="0" stop-color={p.ground} />
+          <stop offset="1" stop-color={p.ground2} />
+        </linearGradient>
+      )}
+      {kind !== 'plain' && <rect width="56" height="42" fill={`url(#${id})`} opacity={kind === 'gradient' ? 1 : op} />}
     </Frame>
   );
 }
@@ -263,4 +270,63 @@ export function StrengthArt({ strength, kind, p }: { strength: number; kind: The
 /** 紙の色が暗いか（選択肢の地の色を決めるのに使う） */
 export function darkPaper(p: P): boolean {
   return luminance(p.paper) < 0.2;
+}
+
+// ───── 12/22 に足した選択肢の絵 ─────
+
+/** 題目の文字の飾り（なし・マーカー・影・ふくろ文字）。「字」の形の代わりに太い棒で描く */
+export function TitleStyleArt({ style, p }: { style: ThemeTokens['titleStyle']; p: P }) {
+  const light = luminance(p.paper) >= luminance(p.ink) ? p.paper : p.ink;
+  const dark = light === p.paper ? p.ink : p.paper;
+  const bar = (x: number, y: number, w: number, h: number) => <rect x={x} y={y} width={w} height={h} rx="1.6" />;
+  return (
+    <Frame p={p}>
+      {style === 'marker' && <rect x="7" y="18" width="40" height="7" fill={markOf(p)} />}
+      {style === 'shadow' && <g fill={p.accent}>{bar(10, 13, 34, 9)}</g>}
+      {style === 'outline' && <g fill={p.accent}>{bar(10, 13, 34, 9)}</g>}
+      {style === 'outline' ? (
+        <g fill={light} stroke={dark} stroke-width="1.6">
+          {bar(8, 11, 34, 9)}
+        </g>
+      ) : (
+        <g fill={p.ink}>{bar(8, 11, 34, 9)}</g>
+      )}
+      {lines(p, 8, 30, 38, 1)}
+    </Frame>
+  );
+}
+
+/** ブロックの面の影 */
+export function PanelShadowArt({ shadow, p, radius }: { shadow: ThemeTokens['panelShadow']; p: P; radius: number }) {
+  const r = Math.min(8, radius / 3);
+  const bg = p.ground.toLowerCase() !== p.paper.toLowerCase() ? p.ground : p.paper;
+  const face = p.ground.toLowerCase() !== p.paper.toLowerCase() ? p.paper : p.soft.toLowerCase() === p.paper.toLowerCase() ? '#f1eee8' : p.soft;
+  return (
+    <Frame p={p} bg={bg}>
+      {shadow === 'hard' && <rect x="11" y="10" width="38" height="26" rx={r} fill={p.ink} />}
+      {shadow === 'soft' && <rect x="10" y="9.5" width="38" height="26" rx={r} fill={p.accent} opacity="0.3" />}
+      <rect x="7" y="6" width="38" height="26" rx={r} fill={face} stroke={p.line} stroke-width="0.8" stroke-opacity="0.5" />
+      {lines(p, 11, 13, 28, 3)}
+    </Frame>
+  );
+}
+
+/** 台紙: 色の地の上に、紙の色のカード 3 枚 */
+export function GroundArt({ ground, p }: { ground: string | null; p: P }) {
+  const g = ground ?? p.paper;
+  const card = ground ? p.paper : p.paper;
+  return (
+    <Frame p={p} bg={g}>
+      {ground ? (
+        <g fill={card}>
+          <rect x="5" y="6" width="22" height="30" rx="2.5" />
+          <rect x="30" y="6" width="21" height="13" rx="2.5" />
+          <rect x="30" y="22" width="21" height="14" rx="2.5" />
+        </g>
+      ) : null}
+      {lines(p, 8, 11, 16, 3)}
+      {lines(p, 33, 10, 15, 2)}
+      {lines(p, 33, 26, 15, 2)}
+    </Frame>
+  );
 }

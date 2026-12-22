@@ -21,7 +21,7 @@ describe('部屋のまもり', () => {
     const f = fake({ ruleSet: 'new', essentialsOk: true, protectedOk: true, checks: [ok('join: set members/<uid>')] });
     const v = await runRulesCheck(FB, f);
     expect(v.state).toBe('good');
-    expect(v.text).toBe('まもりが入っている。進行役の乗っ取りと、部屋を丸ごと消すことを止められる');
+    expect(v.text).toBe('セキュリティルールが設定されています。ホストの乗っ取りとルーム全体の削除を防げます');
     expect(v.offerCopy).toBe(false);
     expect(f.calls[0]).toEqual([FB.databaseURL, CHECK_PREFIX, { apiKey: FB.apiKey, projectId: FB.projectId }]);
     expect(CHECK_PREFIX.startsWith('zz')).toBe(true);
@@ -29,14 +29,14 @@ describe('部屋のまもり', () => {
   it('古い決まり → 古いまま。コピーの一手', async () => {
     const v = await runRulesCheck(FB, fake({ ruleSet: 'old', essentialsOk: true, protectedOk: false, checks: [] }));
     expect(v.state).toBe('old');
-    expect(v.text).toContain('まもりが古いまま');
+    expect(v.text).toContain('セキュリティルールが古いまま');
     expect(v.offerCopy).toBe(true);
   });
   it('新しいが、要る書きこみが落ちた → ちがう。落ちた項目をやさしいことばで', async () => {
     const v = await runRulesCheck(FB, fake({ ruleSet: 'new', essentialsOk: false, protectedOk: true, checks: [ok('join: set members/<uid>'), ng('cursor: set cursors/<uid>'), ng('lock: set locks/theme')] }));
     expect(v.state).toBe('wrong');
-    expect(v.text).toBe('決まりがどこかちがう。もう一度コピーして貼り直す');
-    expect(v.failed).toEqual(['カーソル', 'つかむ印']);
+    expect(v.text).toBe('ルールの一部が正しくありません。もう一度コピーして貼り直してください');
+    expect(v.failed).toEqual(['カーソル', '操作中マーク']);
     expect(v.failed.join('')).not.toMatch(/[A-Za-z]/);
   });
   it('つながらない・わからない・こけた → 少し待って、もう一度', async () => {
@@ -47,7 +47,7 @@ describe('部屋のまもり', () => {
     ]) {
       const v = await runRulesCheck(FB, fake(r));
       expect(v.state).toBe('unreachable');
-      expect(v.text).toBe('データベースにつながらない。少し待って、もう一度');
+      expect(v.text).toBe('データベースに接続できません。少し待ってから、もう一度お試しください');
     }
   });
 });

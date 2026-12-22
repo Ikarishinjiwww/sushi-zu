@@ -91,6 +91,16 @@ describe('geometry', () => {
     expect(minWidth(YOKO)).toBeLessThanOrEqual(4274);
   });
 
+  it('図の幅の下限は、内容包の図の大きさで決まる（内容包が無ければ決め打ちのまま）', () => {
+    const col: LayoutNode = { id: 'r', dir: 'col', weights: [1, 1], children: [{ block: 'toi' }, { block: 'kekka' }] };
+    const pack = { blocks: { kekka: { size: { w: 1600 } } } };
+    // 1600 × 0.95 = 1520
+    expect(minWidth(col, { orientation: 'portrait', density: 1, pack })).toBe(1520);
+    expect(minWidth(col, { orientation: 'portrait', density: 1, pack: null })).toBe(2261);
+    // 大きさが読めない内容包も、決め打ちのまま
+    expect(minWidth(col, { orientation: 'portrait', density: 1, pack: { blocks: {} } })).toBe(2261);
+  });
+
   it('minWidth: row = sum + gaps, col = max', () => {
     const row: LayoutNode = { id: 'r', dir: 'col', weights: [1], children: [{ id: 'x', dir: 'row', weights: [1, 1], children: [{ block: 'toi' }, { block: 'houhou' }] }] };
     // 根の直下の row のすき間は colX = 67。ほかのブロックは木に無いので数えない

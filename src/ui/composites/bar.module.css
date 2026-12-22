@@ -1,91 +1,108 @@
-/* ── のれん（上のバー） ── */
+/*
+ * 上のバー: 白い面。アプリの印・ステップのビーズ・残り時間・メンバーのおはじき・元に戻す・？。
+ * 入りきらないときにたたむ順（バーの幅で決める。container query）:
+ *   1. アプリの名前の文字（印のすしは残す）
+ *   2. 「元に戻す」「ホストメニュー」の文字（記号だけに）
+ *   3. できたステップの名前（チェックのビーズだけに。名前はヒントと読み上げに残る）
+ *   4. まだのステップの名前
+ * いまのステップの名前と「いまここ」、タイマー、自分のおはじきは、最後まで残す。
+ */
 .bar {
   box-sizing: border-box;
   position: relative;
+  z-index: 5;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 18px;
   height: var(--ui-bar-h);
-  padding: 0 10px 0 14px;
-  background: var(--ui-ai-900);
-  color: var(--ui-on-dark);
+  padding: 0 16px 0 18px;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  border-bottom: 1px solid var(--ui-hair);
   container-type: inline-size;
   container-name: bar;
-  /* のれんの織り目（ごく薄く） */
-  background-image:
-    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.018) 0 1px, transparent 1px 3px),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.04), transparent 60%);
-}
-.bar::after {
-  /* 下のふち: 白木の細い線 */
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -2px;
-  height: 2px;
-  background: linear-gradient(90deg, var(--ui-hinoki-400), var(--ui-hinoki-200) 40%, var(--ui-hinoki-400));
-  opacity: 0.9;
-  pointer-events: none;
-  z-index: 1;
 }
 .brand {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: none;
-  padding-right: 6px;
+  margin-right: 4px;
+}
+.brandMark {
+  margin-left: -3px;
 }
 .brandName {
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-weight: 700;
-  font-size: 19px;
-  letter-spacing: 0.04em;
-  line-height: 1;
+  display: flex;
+  flex-direction: column;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: 15px;
+  line-height: 1.15;
   white-space: nowrap;
 }
-.sep {
-  width: 1px;
-  height: 26px;
-  background: var(--ui-line-dark);
-  flex: none;
+.brandSub {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--ui-ink-3);
+}
+.coin.coinAll {
+  display: none;
 }
 .spacer {
-  flex: 1;
-  min-width: 4px;
+  flex: 1 1 0;
+  min-width: 0;
 }
 .status {
-  max-width: 22em;
-  margin-right: 6px;
-  padding: 4px 10px;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 220px;
+  padding: 4px 12px;
   border-radius: var(--ui-r-pill);
-  background: rgba(255, 253, 249, 0.12);
-  color: rgba(255, 253, 249, 0.86);
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
   font-size: var(--ui-fs-12);
+  font-weight: 700;
   line-height: 1.35;
-  overflow-wrap: anywhere;
-}
-.right {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: none;
-}
-@container bar (max-width: 1380px) {
-  .brandName {
-    display: none;
-  }
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-/* ── ミッション ── */
+/* ── ステップの並び: 細い線でつながった丸。できた＝ミントのチェック、いま＝はずむすし ── */
 .missions {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin: 0 auto;
+}
+.stepList {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.stepItem {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0;
-  min-width: 0;
-  flex: none;
+}
+.stepItem + .stepItem {
+  padding-left: 18px;
+}
+/* 丸をつなぐ細い線 */
+.stepItem + .stepItem::before {
+  content: '';
+  position: absolute;
+  left: 1px;
+  top: 50%;
+  width: 16px;
+  height: 1px;
+  background: var(--ui-ink-4);
+}
+.stepItem[data-state='done'] + .stepItem::before {
+  height: 1.5px;
+  background: var(--ui-mint);
 }
 .step {
   box-sizing: border-box;
@@ -93,138 +110,213 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  height: 44px;
-  padding: 0 10px 0 7px;
+  min-width: 40px;
+  justify-content: center;
+  height: 40px;
+  padding: 0 8px 0 4px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ui-r-pill);
   background: transparent;
-  color: var(--ui-on-dark-2);
+  color: var(--ui-ink-faint);
   font: inherit;
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-  white-space: nowrap;
   cursor: pointer;
-  transition:
-    background-color var(--ui-d-fast) var(--ui-ease),
-    color var(--ui-d-fast) var(--ui-ease);
+  white-space: nowrap;
+  transition: background-color var(--ui-d-fast) var(--ui-ease);
 }
 .step:hover {
-  background: rgba(255, 255, 255, 0.08);
-  color: #fff;
+  background: var(--ui-mist);
 }
 .step:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ui-ai-900), 0 0 0 4.5px #8fb4ff;
-}
-.step[data-state='done'] {
-  color: #dfe5f2;
-}
-.step[data-state='current'] {
-  color: #fff;
-}
-.plateWrap {
-  display: block;
-  transition: transform var(--ui-d-spring) var(--ui-bounce);
-}
-.step[data-state='current'] .plateWrap {
-  transform: translateY(-3px) scale(1.12);
-}
-.step:active .plateWrap {
-  transform: scale(0.9);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
 }
 .stepName {
-  position: relative;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.01em;
 }
-/* 自分が見ているところ（いまのミッションとちがうとき）に下線 */
+.step[data-state='done'] {
+  color: var(--ui-ink-2);
+}
+.bead {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink-4);
+}
+.bead svg {
+  width: 11px;
+  height: 11px;
+}
+.step[data-state='done'] .bead {
+  background: var(--ui-mint);
+  color: #fff;
+  box-shadow: none;
+}
+/* いま: はずむすしと「いまここ」（地の色は付けない） */
+.step[data-state='current'] {
+  color: var(--ui-ink);
+  cursor: default;
+}
+.step[data-state='current']:hover {
+  background: transparent;
+}
+.step[data-state='current'] .bead {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  box-shadow: none;
+}
+.step[data-state='current'] .bead svg,
+.step[data-state='current'] .bead img {
+  width: 40px;
+  height: 40px;
+}
+/* はずむすしの下の、つぶれる影 */
+.step[data-state='current'] .bead::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 3px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(42, 47, 69, 0.16);
+  filter: blur(1.5px);
+  animation: shadowSquish 3.8s ease-in-out infinite;
+}
+.beadSushi {
+  position: relative;
+  z-index: 1;
+  transform-origin: 50% 90%;
+  animation: squish 3.8s ease-in-out infinite;
+}
+.step[data-state='current'] .stepName {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: 15px;
+  letter-spacing: var(--ui-tracking-display);
+}
+.here {
+  font-family: var(--ui-font);
+  font-weight: 700;
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  color: var(--ui-primary-ink);
+}
 .step[data-viewing='true']::after {
   content: '';
   position: absolute;
-  left: 12px;
-  right: 12px;
-  bottom: 3px;
+  left: 4px;
+  right: 8px;
+  bottom: 0;
   height: 2px;
-  border-radius: 2px;
-  background: currentColor;
-  opacity: 0.8;
+  border-radius: 1px;
+  background: var(--ui-sky);
 }
-.link {
-  width: 10px;
-  height: 2px;
-  flex: none;
-  border-radius: 2px;
-  background: rgba(185, 195, 217, 0.25);
-}
-.linkDone {
-  background: rgba(185, 195, 217, 0.6);
-}
-@container bar (max-width: 1240px) {
-  .step:not([data-state='current']) .stepName {
-    display: none;
+@keyframes squish {
+  0%,
+  64%,
+  100% {
+    transform: translateY(0) scale(1, 1);
   }
-  .step:not([data-state='current']) {
-    padding: 0 6px;
+  71% {
+    transform: translateY(0) scale(1.08, 0.9);
+  }
+  80% {
+    transform: translateY(-5px) scale(0.95, 1.06);
+  }
+  89% {
+    transform: translateY(0) scale(1.03, 0.97);
+  }
+  95% {
+    transform: scale(1, 1);
   }
 }
-@container bar (max-width: 900px) {
-  .step[data-state='current'] .stepName {
-    display: none;
+@keyframes shadowSquish {
+  0%,
+  64%,
+  100% {
+    transform: scaleX(1);
+    opacity: 1;
   }
-  .link {
-    width: 4px;
+  80% {
+    transform: scaleX(0.7);
+    opacity: 0.5;
+  }
+}
+:global(.ui-root[data-motion='reduce']) .beadSushi,
+:global(.ui-root[data-motion='reduce']) .step .bead::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.ui-root:not([data-motion='full'])) .beadSushi,
+  :global(.ui-root:not([data-motion='full'])) .step .bead::after {
+    animation: none;
   }
 }
 
-/* ── 時間 ── */
+/* ── ホストの「次のステップへ」 ── */
+.next {
+  flex: none;
+}
+
+/* ── 残り時間: 時計の記号・「残り」・数字（線も地も付けない） ── */
 .timer {
-  box-sizing: border-box;
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 32px;
-  padding: 0 10px 0 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  color: #fff;
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
+  height: 40px;
+  color: var(--ui-ink-2);
+  font-size: 13px;
   white-space: nowrap;
-  flex: none;
 }
 .timerLight {
-  background: var(--ui-shari-2);
-  color: var(--ui-ink);
-  box-shadow: inset 0 0 0 1px var(--ui-line);
+  /* 古い名前。見た目は同じ */
+}
+.timerText {
+  display: inline-flex;
+  align-items: baseline;
 }
 .timerWord {
-  font-weight: 500;
-  opacity: 0.8;
-  font-size: var(--ui-fs-12);
+  margin-right: 4px;
+  color: var(--ui-ink-2);
 }
-.timerOver {
-  background: rgba(242, 193, 78, 0.16);
-  color: var(--ui-tamago);
+.timerNum {
+  font-family: var(--ui-font-num);
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--ui-ink);
+  font-variant-numeric: tabular-nums;
 }
-.timerLight.timerOver {
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
+/* 過ぎても赤くしない・点滅させない。数字が少し小さくなるだけ */
+.timerOver .timerNum {
+  font-size: 15px;
 }
 .ring {
   display: block;
+  flex: none;
   transform: rotate(-90deg);
 }
 .ringTrack {
-  stroke: currentColor;
-  opacity: 0.25;
+  stroke: var(--ui-hair);
 }
 .ringFill {
-  stroke: currentColor;
+  stroke: var(--ui-ink-3);
   transition: stroke-dashoffset 1s linear;
 }
-@container bar (max-width: 980px) {
-  .timerWord {
-    display: none;
-  }
+.timerOver .ringFill {
+  stroke: transparent;
 }
 
 /* ── つながり ── */
@@ -243,7 +335,7 @@
   border-radius: 50%;
   flex: none;
   background: var(--dot);
-  box-shadow: 0 0 0 2px var(--dot-ring, transparent);
+  box-shadow: 0 0 0 2.5px #fff;
 }
 .connDot[data-state='syncing']::after,
 .connDot[data-state='offline']::after {
@@ -274,32 +366,280 @@
   }
 }
 
-/* ── 組員 ── */
+/* ── メンバー: 細い線で区切り、すしだけを並べる（自分にだけ、ミントの淡色と輪） ── */
 .membersBtn {
   box-sizing: border-box;
+  position: relative;
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 44px;
-  padding: 0 10px 0 8px;
+  height: 48px;
+  padding: 0 4px 0 18px;
   border: 0;
-  border-radius: 12px;
+  border-left: 1px solid var(--ui-hair);
+  border-radius: 0;
   background: transparent;
   color: inherit;
   font: inherit;
   cursor: pointer;
 }
-.membersBtn:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
 .membersBtn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--ui-ai-900), 0 0 0 4.5px #8fb4ff;
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
+  border-radius: 12px;
 }
+.coins {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.coin {
+  position: relative;
+  box-sizing: border-box;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+}
+.coinMe {
+  background: var(--ui-mint-pale);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint);
+}
+.coinMe img,
+.coinMe svg {
+  margin-top: -2px;
+}
+.coinAway {
+  opacity: 0.45;
+  filter: grayscale(0.7);
+}
+.coinMore {
+  background: var(--ui-mist);
+  font-family: var(--ui-font-num);
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.meTag {
+  position: absolute;
+  left: 50%;
+  bottom: -8px;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-primary);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.barConn {
+  position: absolute;
+  right: 0;
+  top: 2px;
+}
+
+/* ── 元に戻す・ホストメニュー（白いカプセル） ── */
+.undo,
+.hostBtn {
+  box-sizing: border-box;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 14px 0 11px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--ui-press-soft);
+  transition:
+    transform var(--ui-d-fast) var(--ui-squish),
+    box-shadow var(--ui-d-fast) var(--ui-ease);
+}
+.undo svg,
+.hostBtn svg {
+  color: var(--ui-ink-2);
+}
+.undo:active:not(:disabled),
+.hostBtn:active {
+  transform: translateY(var(--ui-press-depth));
+  box-shadow: var(--ui-press-soft-down);
+}
+.undo:focus-visible,
+.hostBtn:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
+}
+/* 戻せるものが無いとき: 薄く */
+.undoOff {
+  color: var(--ui-ink-3);
+  background: var(--ui-mist);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+}
+.undoOff svg {
+  color: var(--ui-ink-4);
+}
+.undo:disabled {
+  cursor: not-allowed;
+}
+.help {
+  flex: none;
+}
+
+/* ── せまいバー: たたむ順は上の説明のとおり ── */
+@container bar (max-width: 1330px) {
+  .brandName {
+    display: none;
+  }
+  .bar {
+    gap: 12px;
+  }
+  .membersBtn {
+    padding-left: 12px;
+  }
+}
+@container bar (max-width: 1170px) {
+  .undoLabel,
+  .hostLabel {
+    display: none;
+  }
+  .undo,
+  .hostBtn {
+    width: 40px;
+    padding: 0;
+  }
+}
+@container bar (max-width: 1100px) {
+  .step[data-state='done'] .stepName {
+    display: none;
+  }
+  .step[data-state='done'] {
+    padding: 0 4px;
+    margin: 0 -8px; /* 見た目の幅は丸だけ。押せる幅は 40px */
+  }
+  .stepItem + .stepItem {
+    padding-left: 14px;
+  }
+  .stepItem + .stepItem::before {
+    width: 12px;
+  }
+}
+@container bar (max-width: 960px) {
+  .step[data-state='upcoming'] .stepName {
+    display: none;
+  }
+  .step[data-state='upcoming'] {
+    padding: 0 4px;
+    margin: 0 -8px; /* 見た目の幅は丸だけ。押せる幅は 40px */
+  }
+}
+/*
+ * ホストはボタンが 2 つ多い（次のステップへ・ホストメニュー）ので、早めにたたむ。
+ * たたむ順: アプリの名前（と「元に戻す」の文字）→ タイマーの飾り → メンバーの並び（自分 +N に）
+ *   → できたステップの名前・「ホストメニュー」の文字 → まだのステップの名前。
+ * 1280px では、ステップの名前と「ホストメニュー」の文字を残す。
+ * 「次のステップへ」の文字と、いまのステップの名前は最後まで残す。
+ */
+@container bar (max-width: 1720px) {
+  .barHost .brandName {
+    display: none;
+  }
+  .barHost .undoLabel {
+    display: none;
+  }
+  .barHost .undo {
+    width: 40px;
+    padding: 0;
+  }
+  .barHost.bar {
+    gap: 12px;
+  }
+  .barHost .membersBtn {
+    padding-left: 12px;
+  }
+}
+@container bar (max-width: 1600px) {
+  .barHost .ring,
+  .barHost .timerWord {
+    display: none;
+  }
+}
+@container bar (max-width: 1500px) {
+  .barHost .coin:not(.coinMe):not(.coinAll) {
+    display: none;
+  }
+  .barHost .coin.coinAll {
+    display: grid;
+  }
+  .barHost.bar {
+    gap: 10px;
+  }
+  .barHost .stepItem + .stepItem {
+    padding-left: 14px;
+  }
+  .barHost .stepItem + .stepItem::before {
+    width: 12px;
+  }
+  .barHost .step {
+    gap: 5px;
+    padding: 0 5px 0 2px;
+  }
+  .barHost .timer {
+    gap: 4px;
+  }
+}
+@container bar (max-width: 1200px) {
+  .barHost .step[data-state='done'] .stepName {
+    display: none;
+  }
+  .barHost .step[data-state='done'] {
+    padding: 0 4px;
+    margin: 0 -8px; /* 見た目の幅は丸だけ。押せる幅は 40px */
+  }
+  .barHost .hostLabel {
+    display: none;
+  }
+  .barHost .hostBtn {
+    width: 40px;
+    padding: 0;
+  }
+}
+@container bar (max-width: 1100px) {
+  .barHost.bar {
+    gap: 8px;
+    padding-left: 12px;
+  }
+}
+@container bar (max-width: 1100px) {
+  .barHost .step[data-state='upcoming'] .stepName {
+    display: none;
+  }
+  .barHost .step[data-state='upcoming'] {
+    padding: 0 4px;
+    margin: 0 -8px; /* 見た目の幅は丸だけ。押せる幅は 40px */
+  }
+}
+
+/* ── メンバーの一覧（引き出し・パネルの中） ── */
 .list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -309,8 +649,11 @@
   align-items: center;
   gap: 12px;
   min-height: 52px;
-  padding: 4px 8px;
-  border-radius: 12px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--ui-hair);
+}
+.memberMe .memberName {
+  color: var(--ui-primary-ink);
 }
 .memberNew {
   animation: memberIn var(--ui-d-spring) var(--ui-spring) both;
@@ -329,7 +672,7 @@
 }
 .memberName {
   font-weight: 700;
-  font-size: var(--ui-fs-15);
+  font-size: var(--ui-fs-14);
   line-height: 1.3;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -337,7 +680,8 @@
 }
 .memberSub {
   font-size: var(--ui-fs-12);
-  color: var(--ui-ink-2);
+  font-weight: 700;
+  color: var(--ui-ink-3);
   line-height: 1.4;
 }
 .memberIcons {
@@ -351,9 +695,11 @@
   align-items: center;
   gap: 12px;
   min-height: 52px;
-  padding: 4px 8px;
+  padding: 6px 10px 6px 6px;
+  border-radius: var(--ui-r-md);
   color: var(--ui-ink-3);
   font-size: var(--ui-fs-13);
+  font-weight: 700;
 }
 .waitingPlate {
   box-sizing: border-box;

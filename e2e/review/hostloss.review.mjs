@@ -24,7 +24,7 @@ await withQuietServer(5198, async (base) => {
     await H.page.evaluate(() => { window.__app.store.setMission('shiage'); window.__app.store.setLocked(true); });
     await sleep(1500);
     await H.context.close(); // 進行役のブラウザがなくなる
-    // ふつうの招待リンクで入り直しても、進行役にはなれない（招待リンクを知っている組員が乗っ取れないため）
+    // ふつうの招待リンクで入り直しても、進行役にはなれない（招待リンクを知っているメンバーが乗っ取れないため）
     const P = await openPerson(browser, base, { room, f, k, who: uid('hostlplain'), profile: { name: 'しん', avatar: 'maguro', device: 'pc' }, errors });
     await until(P.page, () => window.__app?.store?.me.value && window.__app.store.phase.value === 'ready', null, 20000);
     await sleep(1500);

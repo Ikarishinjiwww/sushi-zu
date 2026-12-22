@@ -197,6 +197,11 @@
   mask-position: center;
   mask-mode: alpha;
 }
+/* 濃い台紙の上でも線が見えるように（--art-halo は theme.ts の artHalo。ふだんは none）。
+   filter は mask より先にかかる（同じ要素に付けると、ふちどりが mask で切られる）ので、外の箱に付ける */
+.p-sticker[data-lineart='1'] {
+  filter: var(--art-halo, none);
+}
 .p-lineart-fill {
   -webkit-mask-size: 100% 100%;
   mask-size: 100% 100%;
@@ -844,14 +849,19 @@
   opacity: 0.55;
 }
 .poster[data-title-align='center'] .p-title[data-wide='0'] .p-title-side {
-  flex-direction: column;
+  /* せまい題（たて）でも、一句と所属は左右にならべる（縦に積むと題が高くなり、本文の場所を食う）。2 つを 1 組にして中央へ */
+  flex-direction: row;
+  justify-content: center;
   align-items: center;
-  text-align: center;
-  gap: calc(28px * var(--s));
+  text-align: left;
+  gap: calc(72px * var(--s));
+}
+.poster[data-title-align='center'] .p-title[data-wide='0'] .p-lead {
+  flex: 0 1 auto;
 }
 .poster[data-title-align='center'] .p-title[data-wide='0'] .p-ident {
-  max-width: none;
-  justify-content: center;
+  max-width: 46%;
+  justify-content: flex-start;
 }
 .poster[data-title-align='center'] .p-title[data-wide='0'] .p-ident-lines {
   flex: 0 1 auto;
@@ -1258,10 +1268,135 @@
 }
 
 /* 方眼の紙: 方眼は余白とすき間に見せ、文字のうしろでは引っこめる（紙の色をうすく敷く） */
-.poster[data-bg='grid']:is([data-panel='open'], [data-panel='line']) :is(.p-block, .p-title) {
+.poster[data-bg='grid']:not([data-ground='1']):is([data-panel='open'], [data-panel='line']) :is(.p-block, .p-title) {
   background-color: color-mix(in srgb, var(--paper) 84%, transparent);
   box-shadow: 0 0 0 16px color-mix(in srgb, var(--paper) 84%, transparent);
 }
-.poster[data-bg='grid']:is([data-panel='open'], [data-panel='line']) .p-fig-wrap {
+.poster[data-bg='grid']:not([data-ground='1']):is([data-panel='open'], [data-panel='line']) .p-fig-wrap {
   background-color: transparent;
+}
+
+/* ═════════════ 12/22 に足したもの（台紙・グラデーション・題目の飾り・面の影・見出しの bar） ═════════════
+ * どれも、今までのスタイル（台紙なし・plain・none）では効かない属性の値にだけかける。 */
+
+.poster {
+  /* 面の影（soft）の色。台紙ありでは、台紙の上で見える色に替える（theme.ts の panelShadowColors） */
+  --panel-shadow-soft: var(--shadow-soft);
+}
+
+/* ───────────── 台紙 ───────────── */
+
+.poster[data-ground='1'] {
+  background: var(--ground);
+  --panel-shadow-soft: var(--shadow-soft-g);
+}
+/* グラデーション: 紙ぜんたいを CSS の linear-gradient で（PDF でもベクターの面のまま。画像にしない） */
+.poster[data-bg='gradient'] {
+  background: var(--ground-fill, var(--paper));
+}
+/* 台紙にじかにのる模様は、台紙の上の文字の色の系統で */
+.poster[data-ground='1'] .p-pat-grid,
+.poster[data-ground='1'] .p-pat-stripe {
+  stroke: var(--accent-g);
+}
+.poster[data-ground='1'] .p-pat-dots,
+.poster[data-ground='1'] .p-pat-washi {
+  color: var(--on-ground);
+}
+
+/* 題目は台紙にじかにのる（帯・枠のときを除く） */
+.poster[data-ground='1'][data-title-band='plain'] :is(.p-title, .p-h1) {
+  color: var(--on-ground);
+}
+.poster[data-ground='1'][data-title-band='plain'] .p-title-side::before {
+  background: var(--on-ground-60);
+  opacity: 1;
+}
+/* 枠（boxed）: 題目も紙の色のカードに（余白と張り出しは Title.tsx が style で付ける） */
+.poster[data-ground='1'][data-title-band='boxed'] .p-title {
+  border: var(--lw) solid var(--line);
+  border-radius: var(--r-panel);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+/* カード: 題目のほかのブロックは、どれも面にのる。余白と張り出しは TextBlock.tsx の blockBox（style） */
+.poster[data-ground='1'] .p-block {
+  background: var(--card);
+  border-radius: var(--r-panel);
+}
+.poster[data-ground='1'][data-panel='line'] .p-block {
+  border-top: calc(var(--lw) + 2px) solid var(--accent);
+}
+.poster[data-ground='1'][data-panel='box'] .p-foot {
+  border: var(--lw) solid var(--line);
+}
+.poster[data-ground='1'] .p-main[data-optional='1'] {
+  border-radius: var(--r-panel);
+}
+.poster[data-ground='1'][data-panel='line'] .p-main[data-optional='1'] {
+  border-top: 3px dashed var(--line);
+}
+/* 縦に積んだカードは、のびて下のふちをそろえる（すき間が、列ごとにばらばらに広がらない） */
+.poster[data-ground='1'] .p-split[data-dir='col']:not([data-root]) > * {
+  flex-grow: 1;
+}
+/* 手がき風: 面・枠・影は SVG（.p-panel-frame）で描く */
+.poster[data-ground='1'][data-stroke='rough'] .p-block {
+  background: none;
+}
+.poster[data-ground='1'][data-stroke='rough'][data-panel='box'] .p-block {
+  border-color: transparent;
+}
+
+/* ───────────── 面の影（ぼかさない。ずらした色の面） ───────────── */
+
+.poster[data-ground='1'][data-panel-shadow='hard'] :is(.p-block, .p-title[data-title-card='1']),
+.poster[data-ground='0'][data-panel-shadow='hard']:is([data-panel='box'], [data-panel='fill']) :is(.p-main, .p-figblock) {
+  box-shadow: 12px 12px 0 var(--shadow-hard);
+}
+.poster[data-ground='1'][data-panel-shadow='soft'] :is(.p-block, .p-title[data-title-card='1']),
+.poster[data-ground='0'][data-panel-shadow='soft']:is([data-panel='box'], [data-panel='fill']) :is(.p-main, .p-figblock) {
+  box-shadow: 10px 12px 0 var(--panel-shadow-soft);
+}
+.poster[data-stroke='rough'][data-panel-shadow] .p-block {
+  box-shadow: none;
+}
+
+/* ───────────── 見出し: bar（見出しの上に、短く太い線） ───────────── */
+
+.poster[data-heading='bar'] .p-h::before {
+  content: '';
+  display: block;
+  width: calc(110px * var(--s));
+  height: var(--sw);
+  /* 上の小さいラベルからは離し、見出しに寄せる（ラベルの下線に見えないように） */
+  margin-top: calc(14px * var(--s));
+  margin-bottom: calc(10px * var(--s));
+  background: var(--accent);
+  border-radius: min(var(--r), calc(var(--sw) / 2));
+}
+.poster[data-heading='bar'][data-stroke='rough'] .p-h::before {
+  border-radius: 46% 54% 40% 60% / 50%;
+  transform: rotate(-0.8deg);
+}
+
+/* ───────────── 題目の文字の飾り（h1 の行だけ。色は theme.ts の titleDecor が、読める組み合わせだけ出す） ───────────── */
+
+/* マーカー: 行ごとに、字の下半分のうしろへ太い線。文字の幅は変えない（1 行に収める測りがずれない） */
+.poster[data-title-style='marker'] .p-title .p-h1 .p-fi {
+  background-image: linear-gradient(180deg, transparent 60%, var(--title-mark) 60%, var(--title-mark) 90%, transparent 90%);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* ずらした影（ぼかさない） */
+.poster[data-title-style='shadow'] .p-title .p-h1 {
+  text-shadow: 0.045em 0.045em 0 var(--title-shadow);
+}
+/* ふくろ文字: ふちと影は、文字の外側にだけ塗る text-shadow の輪（theme.ts の outlineShadows）。字の中に線が出ない */
+.poster[data-title-style='outline'] .p-title .p-h1 {
+  color: var(--title-fill);
+  /* となりの字のふちがくっつかないように、少しだけ字間をあける（幅は 1 行に収める測りが見る） */
+  letter-spacing: 0.03em;
+  text-shadow: var(--title-outline);
 }

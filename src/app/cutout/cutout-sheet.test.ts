@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { cleanLabel, fitInBox, friendly, fullFrame, lineInkFor, nextDrawingName, quadOk, rotateCorners, shrinkPixels } from './logic.ts';
 
 describe('絵の名前', () => {
-  it('はじめの名前は「絵 1」「絵 2」…（いちばん大きい番号の次）', () => {
-    expect(nextDrawingName([])).toBe('絵 1');
-    expect(nextDrawingName(['まぐろ', '絵 1'])).toBe('絵 2');
-    expect(nextDrawingName(['絵 3', '絵1', '絵 ２'])).toBe('絵 4');
-    expect(nextDrawingName(['絵 かき'])).toBe('絵 1');
+  it('はじめの名前は「イラスト1」「イラスト2」…（いちばん大きい番号の次）', () => {
+    expect(nextDrawingName([])).toBe('イラスト1');
+    expect(nextDrawingName(['まぐろ', 'イラスト1'])).toBe('イラスト2');
+    // 12/22 より前の名前（「絵 3」）も数える
+    expect(nextDrawingName(['絵 3', 'イラスト1', '絵 ２'])).toBe('イラスト4');
+    expect(nextDrawingName(['イラスト5', 'イラスト１２'])).toBe('イラスト13');
+    expect(nextDrawingName(['絵 かき'])).toBe('イラスト1');
   });
   it('整える: 空白をつめて 12 字まで。空なら null', () => {
     expect(cleanLabel('  まぐろ  ')).toBe('まぐろ');

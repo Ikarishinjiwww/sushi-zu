@@ -62,8 +62,8 @@ export interface QRCardProps {
   class?: string;
 }
 
-/** 部屋に入るための QR。まんなかに小さなすし。リンクはコピーできる */
-export function QRCard({ url, size = 180, caption = 'スマホのカメラでうつすと入れる', showLink = true, class: cls }: QRCardProps) {
+/** ルームに参加するための QR。まんなかに小さなすし。リンクはコピーできる */
+export function QRCard({ url, size = 180, caption = 'スマホのカメラで読み取ると参加できます', showLink = true, class: cls }: QRCardProps) {
   const qr = useMemo(() => {
     try {
       return qrPath(url);
@@ -78,21 +78,21 @@ export function QRCard({ url, size = 180, caption = 'スマホのカメラでう
     <div class={cx(s.qr, cls)}>
       <div class={s.code} style={{ width: `${size + 20}px` }}>
         {qr ? (
-          <svg width={size} height={size} viewBox={`0 0 ${qr.size} ${qr.size}`} shape-rendering="crispEdges" role="img" aria-label="部屋に入る QR コード">
-            <path d={qr.d} fill="#1e2a44" />
+          <svg width={size} height={size} viewBox={`0 0 ${qr.size} ${qr.size}`} shape-rendering="crispEdges" role="img" aria-label="ルームに参加するためのQRコード">
+            <path d={qr.d} fill="#2a2f45" />
           </svg>
         ) : (
           <div style={{ width: `${size}px`, height: `${size}px` }} />
         )}
         <span class={s.center} style={{ width: `${Math.round(size * 0.2)}px`, height: `${Math.round(size * 0.2)}px` }} aria-hidden="true">
-          <Sushi kind="maguro" size={Math.round(size * 0.17)} />
+          <Sushi kind="maguro" size={Math.round(size * 0.19)} />
         </span>
       </div>
       <p class={s.caption}>{caption}</p>
       {showLink && (
         <div class={s.linkRow}>
           <span class={cx(s.link, copied && s.copied)} title={url} data-truncate-ok="">
-            {copied ? 'リンクをコピーした' : url}
+            {copied ? 'リンクをコピーしました' : url}
           </span>
           <IconButton
             icon={copied ? 'check' : 'copy'}

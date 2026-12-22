@@ -3,7 +3,7 @@
  *   node e2e/ui.e2e.mjs
  * 見ること: ページのエラーが 0、横にはみ出さない、部屋の画面で文字が切れない、
  * ポップオーバーが画面のはしでも画面の中に収まる、主な操作が動く。
- * 写真は shots/ui/ に置く。
+ * 写真は shots/ui/ に置く。目で見るための @2x の写真は e2e/ui-shots.mjs（shots/ui2/）。
  */
 import { mkdirSync } from 'node:fs';
 import { chromium, check, done, withServer } from './lib.mjs';
@@ -47,7 +47,7 @@ const clippedText = (page, root) =>
       const el = n.parentElement;
       if (!el || seen.has(el)) continue;
       seen.add(el);
-      if (el.closest('[aria-hidden="true"]') || el.closest('[data-truncate-ok]')) continue;
+      if (el.closest('[aria-hidden="true"]') || el.closest('[data-truncate-ok]') || el.closest('.ui-visually-hidden')) continue;
       const cs = getComputedStyle(el);
       if (cs.visibility === 'hidden' || cs.display === 'none') continue;
       const r = el.getBoundingClientRect();
@@ -90,30 +90,32 @@ await withServer(PORT, async (base) => {
     console.log(`\n見本帳 ${vp.width}×${vp.height}`);
     const page = await open(base, '', vp);
     check('横にはみ出さない', await noHScroll(page));
-    check('すしが 8 つ描かれている', (await page.locator('#sushi svg[role="img"]').count()) === 8);
+    check('すしが 8 つ描かれている', (await page.locator('#sushi [data-kind] img, #sushi [data-kind] svg').count()) === 8);
     await page.screenshot({ path: `${OUT}gallery-${vp.width}.png`, fullPage: vp.width === 1280 });
 
     if (vp.width === 1280) {
-      // 舞台の下の列: ためしの帯の〔‹〕〔›〕と、左下のお知らせ（2 つの席）
+      // 舞台の下の列: プレビューの帯の〔‹〕〔›〕と、お知らせ（2 つの席）。右のふちには見え方の縦の帯
       const lab = page.getByTestId('dock-lab');
       await lab.scrollIntoViewIfNeeded();
       await page.waitForTimeout(800);
       const at = () => lab.getByTestId('try-at').textContent();
-      check('帯に〔‹〕〔›〕と位置（2 / 5）', (await lab.getByTestId('try-prev').count()) === 1 && (await at()) === '2 / 5');
+      check('帯に〔‹〕〔›〕と位置（2/5）', (await lab.getByTestId('try-prev').count()) === 1 && (await at()) === '2/5');
       const bb = await lab.getByTestId('try-prev').boundingBox();
       check('〔‹〕は押せる大きさ（40px 以上）', !!bb && bb.width >= 40 && bb.height >= 40, JSON.stringify(bb));
       await lab.getByTestId('try-prev').click();
-      check('〔‹〕で前へ。端では押せない', (await at()) === '1 / 5' && (await lab.getByTestId('try-prev').isDisabled()));
+      check('〔‹〕で前へ。端では押せない', (await at()) === '1/5' && (await lab.getByTestId('try-prev').isDisabled()));
       for (let i = 0; i < 6; i += 1) if (!(await lab.getByTestId('try-next').isDisabled())) await lab.getByTestId('try-next').click();
-      check('〔›〕で次へ。最後では押せない', (await at()) === '5 / 5' && (await lab.getByTestId('try-next').isDisabled()));
+      check('〔›〕で次へ。最後では押せない', (await at()) === '5/5' && (await lab.getByTestId('try-next').isDisabled()));
       const n1 = await lab.locator('[data-testid=toasts] [role=status]').count();
-      check('帯があるとき、お知らせは 1 つだけ（帯の上）', n1 === 1);
+      check('帯があるとき、お知らせは 1 つだけ', n1 === 1);
       const geo = await lab.evaluate((el) => {
         const bar = el.querySelector('[data-testid=try-bar]').getBoundingClientRect();
         const t = el.querySelector('[data-testid=toasts] [role=status]').getBoundingClientRect();
-        return { above: t.bottom <= bar.top + 0.5, left: Math.abs(t.left - bar.left) < 2 };
+        const above = t.bottom <= bar.top + 0.5 && Math.abs(t.left - bar.left) < 2;
+        const beside = t.left >= bar.right - 0.5;
+        return { above, beside };
       });
-      check('お知らせは帯のすぐ上・左そろえ', geo.above && geo.left, JSON.stringify(geo));
+      check('お知らせは帯の右か、帯のすぐ上（重ならない）', geo.above || geo.beside, JSON.stringify(geo));
       await page.evaluate(() => window.__uiDemo.dockTry(false));
       await page.waitForTimeout(500);
       check('帯が無いとき、席は 2 つ（気をつける知らせが上）', await lab.evaluate((el) => {
@@ -216,34 +218,62 @@ await withServer(PORT, async (base) => {
       await page.keyboard.press('Escape');
       await page.waitForTimeout(300);
 
-      // ためす → みんなに当てる → もどす
+      // プレビュー → 全員に反映 → 元に戻す
       await page.getByTestId('theme-card').nth(1).locator('button[aria-pressed]').first().click();
       await page.waitForTimeout(400);
-      check('カードを押すと「ためし中」が出る', await page.getByTestId('try-bar').isVisible());
+      check('カードを押すと「プレビュー中」の帯が出る', await page.getByTestId('try-bar').isVisible());
       await page.screenshot({ path: `${OUT}room-trying-1280x600.png` });
-      await page.getByTestId('try-bar').getByRole('button', { name: 'みんなに当てる' }).click();
+      await page.getByTestId('try-bar').getByRole('button', { name: '全員に反映' }).click();
       await page.waitForTimeout(500);
-      check('当てると「ためし中」が消える', (await page.getByTestId('try-bar').count()) === 0);
-      check('「もどす」つきのお知らせが出る', await page.getByRole('button', { name: 'もどす' }).last().isVisible());
+      check('反映すると「プレビュー中」の帯が消える', (await page.getByTestId('try-bar').count()) === 0);
+      check('「元に戻す」つきのお知らせが出る', await page.getByTestId('toasts').getByRole('button', { name: '元に戻す' }).last().isVisible());
       await page.screenshot({ path: `${OUT}room-applied-1280x600.png` });
 
-      // 進行役の道具
+      // ホストのバー（1280）: ステップの名前と「ホストメニュー」の文字が残る
+      const barNames = await page.getByTestId('room-bar').evaluate((bar) => {
+        const vis = (el) => getComputedStyle(el).display !== 'none' && el.getBoundingClientRect().width > 0;
+        const btns = [...bar.querySelectorAll('nav ol li button')];
+        const named = btns.filter((b) => [...b.querySelectorAll('span')].some((x) => /stepName/.test(x.className) && vis(x)));
+        const label = [...bar.querySelectorAll('[data-testid=host-entry] span')].some((x) => vis(x) && x.textContent === 'ホストメニュー');
+        return { all: btns.length, named: named.length, label };
+      });
+      check('ホストのバー（1280）: ステップの名前がすべて出ている', barNames.all > 0 && barNames.named === barNames.all, JSON.stringify(barNames));
+      check('ホストのバー（1280）: 「ホストメニュー」の文字が出ている', barNames.label);
+
+      // ホストメニュー
       await page.getByTestId('host-entry').click();
       await page.waitForTimeout(700);
-      check('進行役の引き出しが開く', await page.getByTestId('host-drawer').isVisible());
+      check('ホストメニューが開く', await page.getByTestId('host-drawer').isVisible());
+      const prep = await page.evaluate(() => {
+        const box = document.querySelector('[data-testid=host-checklist]');
+        if (!box) return { rows: 0 };
+        const rows = [...box.querySelectorAll('li')];
+        return { rows: rows.length, withItem: rows.filter((li) => li.dataset.item).length, actions: box.querySelectorAll('button[data-action]').length };
+      });
+      check('準備の行に data-item・ボタンに data-action', prep.rows > 0 && prep.withItem === prep.rows && prep.actions > 0, JSON.stringify(prep));
       await page.screenshot({ path: `${OUT}room-host-drawer-1280x600.png` });
       await page.keyboard.press('Escape');
       await page.waitForTimeout(400);
       check('Esc で引き出しが閉じる', (await page.getByTestId('host-drawer').count()) === 0);
 
-      // はなれて見る
-      await page.getByTestId('stage-controls').getByRole('button', { name: 'はなれて見る' }).click();
-      check('はなれて見る: 距離が選べる', (await page.getByRole('radio', { name: '3 m' }).count()) === 1);
+      // 離れて見る（舞台の右のふちの縦の帯）
+      await page.getByTestId('stage-controls').getByRole('button', { name: '離れて見る' }).click();
+      check('離れて見る: 距離が選べる', (await page.getByRole('radio', { name: '3m' }).count()) === 1);
+      const rail = await page.getByTestId('stage-controls').boundingBox();
+      const stageBox = await page.locator('[data-testid="room-frame"] section[aria-label="ポスター"]').boundingBox();
+      check('見え方の道具は舞台の右のふち', !!rail && !!stageBox && Math.abs(rail.x + rail.width - (stageBox.x + stageBox.width)) < 2, JSON.stringify(rail));
+
+      // 使い方（？）
+      await page.getByTestId('help').click();
+      await page.waitForTimeout(600);
+      check('「？」で使い方が開く', await page.getByTestId('help-sheet').isVisible());
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(400);
     }
     if (hash === '#room/shiage' && vp.width === 1280) {
       await page.getByTestId('save').click();
       await page.waitForTimeout(1300);
-      check('のこすと、はんこが出る', (await page.getByTestId('celebration').count()) === 1);
+      check('完成にすると、お祝いが出る', (await page.getByTestId('celebration').count()) === 1);
       await page.screenshot({ path: `${OUT}room-saved-1280x600.png` });
     }
     await page.context().close();
@@ -256,11 +286,12 @@ await withServer(PORT, async (base) => {
     const page = await open(base, hash, vp);
     check('横にはみ出さない', await noHScroll(page));
     if (hash === '#join') {
-      check('すしを選ぶまで入れない', await page.getByTestId('join-submit').isDisabled());
+      check('アイコンを選ぶまで参加できない', await page.getByTestId('join-submit').isDisabled());
       await page.getByRole('radio', { name: 'えび' }).click();
       await page.getByTestId('join-name').fill('そら');
-      check('呼び名とすしで入れる', await page.getByTestId('join-submit').isEnabled());
-      check('ほかの人のすしは選べない', await page.getByRole('radio', { name: /まぐろ/ }).isDisabled());
+      check('名前とアイコンで参加できる', await page.getByTestId('join-submit').isEnabled());
+      check('ほかの人のアイコンは選べない', await page.getByRole('radio', { name: /まぐろ/ }).isDisabled());
+      check('3 つの約束が出ている', (await page.getByText('タイトル、レイアウト、スタイル、イラストの順に進めます').count()) === 1);
     }
     await page.waitForTimeout(400);
     await page.screenshot({ path: `${OUT}${hash.slice(1)}-1280x600.png` });
@@ -275,17 +306,99 @@ await withServer(PORT, async (base) => {
     check('横にはみ出さない', await noHScroll(page));
     if (hash === '#phone-home') {
       const shoot = await page.getByTestId('shoot').boundingBox();
-      check('「絵を撮る」が大きい（親指で押せる）', !!shoot && shoot.height >= 200 && shoot.width >= 300);
+      check('「イラストを撮影」が大きい（親指で押せる）', !!shoot && shoot.height >= 200 && shoot.width >= 300);
       await page.getByTestId('shoot').tap();
       await page.waitForTimeout(400);
       check('撮ると整える画面へ', (await page.getByTestId('phone-adjust').count()) === 1);
     }
     if (hash === '#join') {
+      const order = await page.evaluate(() => {
+        const name = document.querySelector('[data-testid=join-name]')?.getBoundingClientRect();
+        const pick = document.querySelector('[role=radiogroup]')?.getBoundingClientRect();
+        const prom = document.querySelector('[data-testid=join] ol')?.getBoundingClientRect();
+        return name && pick && prom ? { name: Math.round(name.top), pick: Math.round(pick.top), promises: Math.round(prom.top) } : null;
+      });
+      check('スマホ: 名前の欄とアイコンが、3 つの約束より先', !!order && order.name < order.promises && order.pick < order.promises, JSON.stringify(order));
       await page.getByRole('radio', { name: 'いか' }).tap();
       await page.getByTestId('join-name').fill('こはる');
       check('スマホでも入れる', await page.getByTestId('join-submit').isEnabled());
     }
     await page.screenshot({ path: `${OUT}phone${hash.replace('#', '-')}.png` });
+    await page.context().close();
+  }
+
+  // ───── 案内: いまやること・光の輪・最初のヒント ─────
+  {
+    const page = await open(base, '#room/member/funiki/try', { width: 1280, height: 720 });
+    const card = page.getByTestId('task-card');
+    check('いまやること が出ている', await card.isVisible());
+    check('「いま」の行は 1 つだけ', (await card.locator('[data-state="now"]').count()) === 1);
+    const fold = await card.evaluate((el) => {
+      const rows = [...el.querySelectorAll('li')];
+      const shown = rows.filter((li) => li.getBoundingClientRect().height > 0);
+      return {
+        done: rows.filter((li) => li.dataset.state === 'done').length,
+        doneFolded: rows.filter((li) => li.dataset.state === 'done' && li.dataset.collapsed === 'true').length,
+        nextShown: shown.filter((li) => li.dataset.next === 'true').length,
+        progress: el.querySelector('[data-testid=task-progress]')?.textContent ?? '',
+        h: Math.round(el.getBoundingClientRect().height),
+      };
+    });
+    check('できた行はたたまれる（DOM には data-state="done" で残る）', fold.done > 0 && fold.doneFolded === fold.done, JSON.stringify(fold));
+    check('次の必須の行は 1 つだけ出る', fold.nextShown === 1, JSON.stringify(fold));
+    check("見出しの右に進みぐあい（できた数/必須の数 完了）", /^\d+\/\d+完了$/.test(fold.progress), fold.progress);
+    await card.getByTestId('task-progress').click();
+    await page.waitForTimeout(300);
+    const opened = await card.evaluate((el) => [...el.querySelectorAll('li')].every((li) => li.getBoundingClientRect().height > 0));
+    check('進みぐあいを押すと、できた行もふくめて全部出る', opened && (await card.getByTestId('task-progress').getAttribute('aria-expanded')) === 'true');
+    await card.getByTestId('task-progress').click();
+    await page.waitForTimeout(300);
+    const now = await page.evaluate(() => document.querySelector('[data-guide-now]')?.getAttribute('data-guide-now'));
+    check('根に data-guide-now（いまの行の押す場所）', now === 'like', String(now));
+    const glow = await page.evaluate(() => {
+      const el = document.querySelector('.ui-root[data-guide-now="like"] [data-guide="like"]');
+      return el ? getComputedStyle(el).animationName : 'none';
+    });
+    check('押す場所に光の輪の動きが付く', glow !== 'none' && glow !== '', glow);
+    check('最初のヒントが「全員に反映」のそばに出る', await page.getByTestId('coach-tip').isVisible());
+    const tipGeo = await page.evaluate(() => {
+      const t = document.querySelector('[data-testid=coach-tip]').getBoundingClientRect();
+      const b = document.querySelector('[data-guide="apply-all"]').getBoundingClientRect();
+      const overlap = !(t.right <= b.left || t.left >= b.right || t.bottom <= b.top || t.top >= b.bottom);
+      return { overlap, near: Math.abs(t.bottom - b.top) < 40 || Math.abs(t.top - b.bottom) < 40 };
+    });
+    check('ヒントは相手を隠さない', !tipGeo.overlap && tipGeo.near, JSON.stringify(tipGeo));
+    await page.getByTestId('coach-tip').getByRole('button', { name: 'ヒントを閉じる' }).click();
+    await page.waitForTimeout(400);
+    check('「×」でヒントが消える', (await page.getByTestId('coach-tip').count()) === 0);
+    check('みんなの♡ の段が出ている', await page.getByTestId('likes-row').isVisible());
+    await page.context().close();
+  }
+  {
+    const page = await open(base, '#room/member/funiki/try', { width: 1093, height: 520 });
+    const rows = await page.getByTestId('task-card').locator('li:visible').count();
+    check('低い画面では、いまの 1 行だけにたたむ', rows === 1, String(rows));
+    check('1093×520 でも 文字が切れない', (await clippedText(page, '[data-testid="room-frame"]')).length === 0);
+    await page.context().close();
+  }
+  // 待つ行（自分では何もしない行）は「押す」印ではなく「待っている」印（3 つの点）。光の相手も無い
+  {
+    const page = await open(base, '', { width: 1280, height: 900 });
+    const w = await page.evaluate(() => {
+      const row = document.querySelector('[data-testid=demo-wait] [data-state="now"]');
+      return { wait: row?.getAttribute('data-wait') ?? null, mark: row?.querySelector('[data-mark=wait]') ? 'wait' : 'other', dots: row?.querySelectorAll('[data-mark=wait] i').length ?? 0 };
+    });
+    check('待つ行は「待っている」印（3 つの点）', w.wait === 'true' && w.mark === 'wait' && w.dots === 3, JSON.stringify(w));
+    await page.locator('#guide-wait').screenshot({ path: `${OUT}guide-wait.png` });
+    await page.context().close();
+  }
+  {
+    const page = await open(base, '', { width: 1280, height: 900 });
+    await page.evaluate(() => window.__uiDemo.stepCard(true));
+    await page.waitForTimeout(400);
+    check('ステップのカードが出る', await page.getByTestId('step-card').isVisible());
+    await page.waitForTimeout(3300);
+    check('ステップのカードは 2.5 秒で消える', (await page.getByTestId('step-card').count()) === 0);
     await page.context().close();
   }
 

@@ -13,10 +13,15 @@
   -webkit-touch-callout: none;
   outline: none;
   contain: strict;
-  --ed-ink: var(--ui-ai-700, #2c3d63);
-  --ed-ink-soft: rgba(44, 61, 99, 0.5);
-  --ed-halo: rgba(255, 255, 255, 0.92);
-  --ed-focus: var(--ui-focus, #2f6fe0);
+  /* 選んだもの・つまみ・並べ替えの印はミント（いちご色は「いま」と♡だけ）。白い文字を載せる所は濃いミント */
+  --ed-ink: var(--ui-primary, #0c866c);
+  --ed-ink-soft: rgba(25, 179, 148, 0.55);
+  --ed-mint: var(--ui-mint, #19b394);
+  --ed-mint-fill: rgba(25, 179, 148, 0.08);
+  --ed-halo: rgba(255, 255, 255, 0.94);
+  --ed-focus: var(--ui-sky, #8ec9ff);
+  font-family: var(--ui-font);
+  letter-spacing: var(--ui-tracking, 0);
 }
 .stage:focus-visible:not([data-pf])::after {
   content: '';
@@ -34,7 +39,7 @@
   top: var(--ed-sy, 0);
   width: var(--ed-sw, 0);
   height: var(--ed-sh, 0);
-  box-shadow: var(--ui-shadow-sheet, 0 10px 30px rgba(0, 0, 0, 0.2));
+  box-shadow: var(--ui-lift-poster, 0 10px 30px rgba(0, 0, 0, 0.2));
   pointer-events: none;
 }
 
@@ -67,7 +72,7 @@
   top: var(--ed-sy, 0);
   width: var(--ed-sw, 0);
   height: var(--ed-sh, 0);
-  box-shadow: 0 0 0 1px rgba(40, 32, 24, 0.14);
+  box-shadow: 0 0 0 1px rgba(30, 32, 40, 0.1);
   pointer-events: none;
 }
 
@@ -75,7 +80,7 @@
 .spillLine {
   position: absolute;
   height: 0;
-  border-top: 2px dashed var(--ui-maguro, #b4303f);
+  border-top: 2px dashed var(--ui-danger, #c0354f);
   pointer-events: none;
 }
 .spillTag {
@@ -89,12 +94,12 @@
   height: 28px;
   padding: 0 12px;
   border-radius: var(--ui-r-pill, 999px);
-  background: var(--ui-maguro, #b4303f);
+  background: var(--ui-danger, #c0354f);
   color: #fff;
   font-size: var(--ui-fs-13, 13.5px);
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: var(--ui-shadow-2);
+  box-shadow: var(--ui-lift-2);
 }
 
 /* ───── ならべかえ ───── */
@@ -125,7 +130,7 @@
   font-size: var(--ui-fs-12, 12.5px);
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: 0 0 0 2px var(--ed-halo), var(--ui-shadow-2);
+  box-shadow: 0 0 0 2px var(--ed-halo), var(--ui-lift-2);
   animation: pop var(--ui-d, 220ms) var(--ui-spring, ease-out) both;
 }
 @keyframes pop {
@@ -153,7 +158,7 @@
   width: 8px;
 }
 .dividerLimit {
-  background: var(--ui-tamago, #f2c14e);
+  background: var(--ui-warn-fill, #ffd95a);
   opacity: 1;
 }
 .dividerLine {
@@ -164,7 +169,7 @@
   opacity: 0.55;
 }
 .dividerLineLimit {
-  border-left-color: var(--ui-tamago, #f2c14e);
+  border-left-color: var(--ui-warn-fill, #ffd95a);
   opacity: 1;
 }
 
@@ -172,8 +177,8 @@
   position: absolute;
   box-sizing: border-box;
   border-radius: 6px;
-  border: 1.5px dashed rgba(44, 61, 99, 0.6);
-  background: rgba(231, 235, 244, 0.2);
+  border: 1.5px dashed rgba(12, 134, 108, 0.6);
+  background: rgba(232, 247, 242, 0.25);
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.6);
   transition:
     left 160ms var(--ui-ease),
@@ -183,13 +188,13 @@
 }
 .previewMe {
   border: 2px solid var(--ed-ink);
-  background: rgba(197, 205, 224, 0.62);
+  background: rgba(232, 247, 242, 0.72);
 }
 .bar {
   position: absolute;
   border-radius: 3px;
   background: var(--ed-ink);
-  box-shadow: 0 0 0 2px var(--ed-halo), 0 4px 14px rgba(44, 61, 99, 0.35);
+  box-shadow: 0 0 0 2px var(--ed-halo), 0 4px 14px rgba(12, 134, 108, 0.3);
   transition:
     left 110ms var(--ui-ease),
     top 110ms var(--ui-ease),
@@ -245,7 +250,7 @@
   box-shadow: 0 0 0 2px var(--ed-ink);
 }
 .ghostNo {
-  box-shadow: 0 0 0 2px var(--ui-ink-3, #776d64);
+  box-shadow: 0 0 0 2px var(--ui-ink-4, #b9bdc8);
 }
 .tag {
   position: absolute;
@@ -255,15 +260,15 @@
   height: 28px;
   padding: 0 11px;
   border-radius: var(--ui-r-pill, 999px);
-  background: var(--ui-shari, #fffdf9);
-  color: var(--ui-ink, #2a2420);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-ink, #2a2f45);
   font-size: var(--ui-fs-13, 13.5px);
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: var(--ui-shadow-2);
+  box-shadow: var(--ui-lift-2);
 }
 .tagDim {
-  color: var(--ui-ink-2, #5e554d);
+  color: var(--ui-ink-2, #5b6075);
 }
 .lockPill {
   position: absolute;
@@ -274,12 +279,12 @@
   height: 36px;
   padding: 0 14px 0 4px;
   border-radius: var(--ui-r-pill, 999px);
-  background: var(--ui-shari, #fffdf9);
-  color: var(--ui-ink, #2a2420);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-ink, #2a2f45);
   font-size: var(--ui-fs-13, 13.5px);
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: var(--ui-shadow-2);
+  box-shadow: var(--ui-lift-2);
   animation: drop var(--ui-d-slow, 420ms) var(--ui-spring) both;
 }
 @keyframes drop {
@@ -299,7 +304,7 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  filter: drop-shadow(0 10px 14px rgba(40, 30, 20, 0.28));
+  filter: drop-shadow(0 10px 14px rgba(30, 32, 40, 0.26));
   -webkit-user-drag: none;
 }
 .frame {
@@ -320,12 +325,12 @@
   background: #fff;
   border: 2.5px solid var(--ed-ink);
   transform: translate(-50%, -50%);
-  box-shadow: 0 1px 3px rgba(30, 20, 10, 0.3);
+  box-shadow: 0 1px 3px rgba(30, 32, 40, 0.25);
   transition: transform var(--ui-d-fast) var(--ui-ease);
 }
 .handleOn {
   transform: translate(-50%, -50%) scale(1.25);
-  background: var(--ui-ai-100, #e7ebf4);
+  background: var(--ui-mint-pale, #e8f7f2);
 }
 .handleNw {
   left: 0;
@@ -365,10 +370,10 @@
   background: var(--ed-ink);
   color: #fff;
   transform: translate(-50%, -50%);
-  box-shadow: 0 0 0 2px var(--ed-halo), 0 2px 5px rgba(30, 20, 10, 0.3);
+  box-shadow: 0 0 0 2px var(--ed-halo), 0 2px 5px rgba(30, 32, 40, 0.25);
 }
 .rotateOn {
-  background: var(--ui-ai-600, #3a5082);
+  background: var(--ed-mint);
 }
 .angle {
   position: absolute;
@@ -376,8 +381,9 @@
   height: 24px;
   padding: 0 8px;
   border-radius: 6px;
-  background: var(--ui-ai-900, #1e2a44);
+  background: var(--ui-ink, #2a2f45);
   color: #fff;
+  font-family: var(--ui-font-num);
   font-size: var(--ui-fs-12);
   font-weight: 700;
   line-height: 24px;
@@ -391,8 +397,8 @@
   gap: 2px;
   padding: 3px;
   border-radius: var(--ui-r-pill, 999px);
-  background: var(--ui-shari, #fffdf9);
-  box-shadow: var(--ui-shadow-2), 0 0 0 1px var(--ui-line);
+  background: var(--ui-surface, #fff);
+  box-shadow: var(--ui-lift-2), 0 0 0 1px var(--ui-hair);
   pointer-events: auto;
   animation: pop2 var(--ui-d) var(--ui-spring) both;
 }
@@ -412,7 +418,7 @@
   min-width: 40px;
   padding: 0 11px;
   border-radius: var(--ui-r-pill, 999px);
-  color: var(--ui-ink, #2a2420);
+  color: var(--ui-ink, #2a2f45);
   font-size: var(--ui-fs-12, 12.5px);
   font-weight: 700;
   cursor: pointer;
@@ -420,19 +426,19 @@
   transition: background-color var(--ui-d-fast) var(--ui-ease);
 }
 .toolBtn:hover {
-  background: var(--ui-shari-2, #f7f3ec);
+  background: var(--ui-mist, #f5f7f9);
 }
 .toolBtn:focus-visible {
   box-shadow: var(--ui-focus-ring);
 }
 .toolDanger {
-  color: var(--ui-maguro, #b4303f);
+  color: var(--ui-danger, #c0354f);
 }
 .lockAvatar {
   position: absolute;
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  box-shadow: var(--ui-shadow-2);
+  box-shadow: var(--ui-lift-2);
 }
 /* 同じ人の別の窓が持っている絵: すしではなく、小さな札で（絵の上のふちのまんなか） */
 .lockWindow {
@@ -444,12 +450,12 @@
   height: 26px;
   padding: 0 10px;
   border-radius: var(--ui-r-pill, 999px);
-  background: var(--ui-shari, #fffdf9);
-  color: var(--ui-ink-2, #5e554d);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-ink-2, #5b6075);
   font-size: var(--ui-fs-12, 12.5px);
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: var(--ui-shadow-2);
+  box-shadow: var(--ui-lift-2);
   pointer-events: none;
 }
 
@@ -474,8 +480,8 @@
 .part {
   position: absolute;
   border-radius: 4px;
-  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 3px var(--ed-focus);
-  background: rgba(47, 111, 224, 0.06);
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 3px var(--ed-mint);
+  background: var(--ed-mint-fill);
   transition:
     left 90ms var(--ui-ease),
     top 90ms var(--ui-ease),
@@ -485,13 +491,13 @@
 .partSame {
   position: absolute;
   border-radius: 4px;
-  outline: 1.5px dashed rgba(47, 111, 224, 0.75);
+  outline: 1.5px dashed rgba(12, 134, 108, 0.7);
   outline-offset: 1px;
-  background: rgba(47, 111, 224, 0.07);
+  background: var(--ed-mint-fill);
 }
 .partKey {
-  outline: 2.5px solid var(--ed-focus);
-  background: rgba(47, 111, 224, 0.1);
+  outline: 2.5px solid var(--ed-mint);
+  background: rgba(25, 179, 148, 0.12);
 }
 .partTag {
   position: absolute;
@@ -499,7 +505,7 @@
   height: 24px;
   padding: 0 9px;
   border-radius: 6px 6px 6px 2px;
-  background: var(--ed-focus);
+  background: var(--ed-ink);
   color: #fff;
   font-size: var(--ui-fs-12, 12.5px);
   font-weight: 700;
@@ -519,12 +525,12 @@
   padding: 3px 6px 3px 14px;
   box-sizing: border-box;
   border-radius: var(--ui-r-pill, 999px);
-  background: var(--ui-ai-900, #1e2a44);
-  color: #fff;
+  background: var(--ui-surface, #fff);
+  color: var(--ui-ink, #2a2f45);
   font-size: var(--ui-fs-13, 13.5px);
   font-weight: 700;
   white-space: nowrap;
-  box-shadow: var(--ui-shadow-3);
+  box-shadow: var(--ui-lift-2), 0 0 0 1px var(--ui-hair);
   animation: drop var(--ui-d) var(--ui-spring) both;
   z-index: 20;
 }
@@ -540,17 +546,17 @@
   height: 30px;
   padding: 0 12px;
   border-radius: var(--ui-r-pill, 999px);
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
+  background: var(--ui-mint-pale, #e8f7f2);
+  color: var(--ui-primary-ink, #0b7a64);
   font-weight: 700;
   cursor: pointer;
   pointer-events: auto;
 }
 .noticeBtn:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: color-mix(in srgb, var(--ui-mint) 22%, #fff);
 }
 .noticeBtn:focus-visible {
-  box-shadow: 0 0 0 2px #fff;
+  box-shadow: var(--ui-focus-ring);
 }
 .caption {
   position: absolute;
@@ -559,12 +565,12 @@
   max-width: calc(100% - 32px);
   padding: 4px 10px;
   border-radius: var(--ui-r-sm, 10px);
-  background: rgba(255, 253, 249, 0.82);
-  color: var(--ui-ink-2, #5e554d);
+  background: rgba(255, 255, 255, 0.9);
+  color: var(--ui-ink-2, #5b6075);
   font-size: var(--ui-fs-12, 12.5px);
   font-weight: 500;
   line-height: 1.5;
-  box-shadow: 0 0 0 1px var(--ui-line);
+  box-shadow: 0 0 0 1px var(--ui-hair);
 }
 
 /* ───── みんなのカーソル ───── */
@@ -592,4 +598,13 @@
   .part {
     transition: none;
   }
+}
+
+/* 帯の中の区切り（足しのボタンと、もとからのボタンのあいだ） */
+.toolSep {
+  align-self: center;
+  width: 1px;
+  height: 20px;
+  margin: 0 3px;
+  background: var(--ui-hair);
 }

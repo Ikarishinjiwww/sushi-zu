@@ -45,8 +45,12 @@ async function scenario(label, p1, p2, reloadable) {
     await until(p1, () => window.__state().members.length === 2) && (await until(p2, () => window.__state().members.length === 2)),
   );
 
-  await click(p1, 'theme'); // しろくろ → のれん
-  check(`${label}: ふんいきがもう一方に届く`, await until(p2, () => window.__state().design.theme === 'noren'));
+  // 見本のページの「スタイル次」は、THEMES の 2 つ目を当てる（スタイルの id は作り直しで変わるので、当てた側から読む）
+  const before = (await state(p1)).design.theme;
+  await click(p1, 'theme');
+  await until(p1, (b) => window.__state().design.theme !== b, before);
+  const THEME = (await state(p1)).design.theme;
+  check(`${label}: スタイルがもう一方に届く`, THEME !== before && (await until(p2, (t) => window.__state().design.theme === t, THEME)));
 
   await click(p1, 'preset'); // よこ → たて
   check(`${label}: ならべ方がもう一方に届く`, await until(p2, () => window.__state().design.orientation === 'portrait'));
@@ -78,7 +82,7 @@ async function scenario(label, p1, p2, reloadable) {
 
   await click(p1, 'undo'); // ならべ方をもどす
   check(`${label}: もどすがもう一方に届く`, await until(p2, () => window.__state().design.orientation === 'landscape'));
-  check(`${label}: もどしたあとも、ふんいきはそのまま`, (await state(p2)).design.theme === 'noren');
+  check(`${label}: 元に戻したあとも、スタイルはそのまま`, (await state(p2)).design.theme === THEME);
 
   await click(p2, 'cursor');
   check(`${label}: カーソルがもう一方に見える`, await until(p1, (uid) => window.__state().cursors.includes(uid), s2.uid));
@@ -90,7 +94,7 @@ async function scenario(label, p1, p2, reloadable) {
     check(
       `${label}: 読みこみ直しても残っている`,
       // もどすは「ならべ方」だけをもどす（あとから置いた絵は残る）
-      after.design.theme === 'noren' && after.design.stickers.length === 1 && after.assets.length === 1 && after.design.orientation === 'landscape',
+      after.design.theme === THEME && after.design.stickers.length === 1 && after.assets.length === 1 && after.design.orientation === 'landscape',
       JSON.stringify(after.design),
     );
     await click(p2, 'join');
@@ -100,6 +104,7 @@ async function scenario(label, p1, p2, reloadable) {
     const e = (await state(p)).lastError;
     check(`${label}: 書きこみの失敗がない`, e === null, e ?? '');
   }
+  return THEME;
 }
 
 await withServer(PORT, async (base) => {
@@ -116,7 +121,7 @@ await withServer(PORT, async (base) => {
     p2.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
     p2.on('console', (m) => m.type() === 'error' && errors.push(`console: ${m.text()}`));
     await p2.goto(`${base}/demo/sync.html?as=${UID_B}${hash}`);
-    await scenario('単機', p1, p2, true);
+    const soloTheme = await scenario('単機', p1, p2, true);
 
     // タブを閉じると在室が消える（pagehide）
     await p2.close({ runBeforeUnload: true });
@@ -133,7 +138,7 @@ await withServer(PORT, async (base) => {
     await p3.goto(`${base}/demo/sync.html?as=${UID_A}${hash}`);
     check(
       '単機: 全部のタブを閉じたあと開き直しても残っている',
-      await until(p3, () => window.__state && window.__state().phase === 'ready' && window.__state().design.theme === 'noren', null, 10000),
+      await until(p3, (t) => window.__state && window.__state().phase === 'ready' && window.__state().design.theme === t, soloTheme, 10000),
     );
     const s3 = await state(p3);
     check('単機: 開き直した部屋に古い在室が残っていない', s3.members.length === 0, JSON.stringify(s3.members));

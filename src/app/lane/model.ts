@@ -33,15 +33,15 @@ export function slotLabels(pack: ContentPack | null | undefined): Record<SlotId,
     const p = parts?.[k];
     const letter = typeof p?.letter === 'string' && p.letter.trim() ? p.letter.trim() : k;
     const sushi = typeof p?.sushi === 'string' && p.sushi.trim() ? p.sushi.trim() : '';
-    out[`participant:${k}`] = { label: sushi || `${letter}さん`, sub: sushi ? `${letter}さん の印` : '協力者の印', group: 'people' };
+    out[`participant:${k}`] = { label: sushi || `${letter}さん`, sub: sushi ? `${letter}さんのアイコン` : '協力者のアイコン', group: 'people' };
   });
   const places = Array.isArray(pack?.blocks?.kekka?.places) ? pack!.blocks.kekka!.places : [];
   (['place:self', 'place:screen', 'place:beyond'] as SlotId[]).forEach((id, i) => {
     const pl = places.find((x) => x && x.id === PLACE_OF[id]);
     const name = cleanLine(pl?.name);
-    out[id] = { label: name || `図の行 ${i + 1}`, sub: name ? `図の行 ${i + 1}` : '図の行の札', group: 'rows' };
+    out[id] = { label: name || `図の行${i + 1}`, sub: name ? `図の行${i + 1}` : '図の行のアイコン', group: 'rows' };
   });
-  out.group = { label: 'グループの印', sub: '題目の横', group: 'group' };
+  out.group = { label: 'グループのアイコン', sub: 'タイトルの横', group: 'group' };
   return out;
 }
 
@@ -68,11 +68,15 @@ export function inUse(design: DesignState, assetId: string): boolean {
 /** けす前の確かめの文（使っているところを名ざす）。使っていなければ null */
 export function describeUses(uses: Uses, labels: Record<SlotId, SlotLabel>): string | null {
   const parts: string[] = [];
-  if (uses.stickers.length === 1) parts.push('ポスターの上の 1 枚');
-  else if (uses.stickers.length > 1) parts.push(`ポスターの上の ${uses.stickers.length} 枚`);
-  for (const s of uses.slots) parts.push(`「${labels[s]?.label ?? s}」の${labels[s]?.group === 'rows' ? '札' : '印'}`);
+  if (uses.stickers.length === 1) parts.push('ポスター上の1か所');
+  else if (uses.stickers.length > 1) parts.push(`ポスター上の${uses.stickers.length}か所`);
+  for (const s of uses.slots) {
+    // 「グループのアイコン」のように名前がすでに「アイコン」で終わるものは、「〜のアイコン」を重ねない
+    const l = labels[s]?.label ?? s;
+    parts.push(l.endsWith('アイコン') ? l : `「${l}」のアイコン`);
+  }
   if (parts.length === 0) return null;
-  return `${parts.join('と、')}に使っている。けすと、そこからも消える`;
+  return `${parts.join('、')}で使用中です。削除すると、そこからも消えます`;
 }
 
 // ───── 置いた絵の操作 ─────

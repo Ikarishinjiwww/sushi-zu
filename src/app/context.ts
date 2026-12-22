@@ -13,6 +13,7 @@ import type { MissionId, SealedPack, SushiAvatar } from '../contracts/room.ts';
 import type { PackSource, PackStore, RoomLink, RoomStore } from '../contracts/store.ts';
 import { inviteUrl as makeInviteUrl, openPack, sealPack } from '../store/index.ts';
 import { loadHelperFactory, loadProbe } from './seams.ts';
+import type { StickerTool } from './seams.ts';
 
 /** お知らせの席。ふつうの知らせ（info / good）と、気をつける知らせ（warn）で 1 つずつ */
 export type ToastSeat = 'info' | 'warn';
@@ -30,8 +31,10 @@ export interface ToastX extends Toast {
    * 〔もどす〕を押したときも、いちばん新しいのがこれのときだけ動く。
    */
   undoOf?: string;
-  /** スマホの画面にも出す（ミッション・鍵・自分の絵の届きぐあいだけ） */
+  /** スマホの画面にも出す（ステップ・ロック・自分の絵の届きぐあいだけ） */
   phone?: boolean;
+  /** スマホの画面にだけ出す（パソコンでは別の形で伝えるもの。ステップが変わったときのカードなど） */
+  phoneOnly?: boolean;
 }
 
 export interface AppContextX extends AppContext {
@@ -47,6 +50,21 @@ export interface AppContextX extends AppContext {
   readonly shared: ReadonlySignal<{ state: 'none' | 'using' | 'cannot'; at: number }>;
   /** 最後に「みんなに当てる」を押した時刻（ms、Date.now()）。自分の大きな変更だけを知らせるため */
   readonly appliedAt: { readonly current: number };
+  /**
+   * 色覚シミュレーション（仕上げのパネルが切りかえる）。'p' = P 型、'd' = D 型、null = ふつう。
+   * 舞台のポスターにだけフィルターをかける（印刷・PDF には効かない）。自分の画面だけ。
+   */
+  readonly cvd: Signal<'p' | 'd' | null>;
+  /**
+   * 「反映前と比べる」を押しているあいだ true。そのあいだ preview は null になり、舞台はいまの（全員の）ポスターを見せる。
+   * プレビューが終われば、自動で false にもどる。
+   */
+  readonly comparing: Signal<boolean>;
+  /**
+   * 選んだイラストのそばの帯に足すボタン（イラストのパネルが入れる。「清書する」「言葉で修正」など）。
+   * 舞台が、そのまま編集の舞台の stickerTools に渡す。null なら足さない。
+   */
+  readonly stickerTools: Signal<((stickerId: string) => readonly StickerTool[]) | null>;
   /** 舞台の測りものを受けとる（編集の舞台の onMetrics） */
   setMetrics(m: PosterMetrics | null): void;
   dispose(): void;
@@ -108,7 +126,16 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
 
   // ───── ためす ─────
   const trying = signal<TryState | null>(null);
-  const preview = computed<PreviewPatch | null>(() => trying.value?.patch ?? null);
+  const comparing = signal(false);
+  const cvd = signal<'p' | 'd' | null>(null);
+  const stickerTools = signal<((stickerId: string) => readonly StickerTool[]) | null>(null);
+  const preview = computed<PreviewPatch | null>(() => (comparing.value ? null : (trying.value?.patch ?? null)));
+  // プレビューが終わったら、比べるのもやめる（押したまま反映・やめたとき、次のプレビューが反映前の形で始まらないように）
+  disposers.push(
+    effect(() => {
+      if (!trying.value && comparing.peek()) comparing.value = false;
+    }),
+  );
 
   const appliedAt = { current: 0 };
 
@@ -247,7 +274,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
           console.warn('[app] 受けつけを止められなかった', e);
         }
         hostDrawer.value = false;
-        toast({ text: '進行役がほかの端末にうつった', tone: 'info', ttl: 8000, phone: true });
+        toast({ text: 'ホストが別の端末に切り替わりました', tone: 'info', ttl: 8000, phone: true });
       }
       wasHost = h;
     }),
@@ -410,7 +437,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
         t.apply();
       } catch (e) {
         console.warn('[app] 当てられなかった', e);
-        toast({ text: 'うまく当てられなかった。もう一度ためして', tone: 'warn' });
+        toast({ text: '反映できませんでした。もう一度お試しください', tone: 'warn' });
       }
     },
     askAbout,
@@ -423,6 +450,9 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     dismissToast,
     shared,
     appliedAt,
+    cvd,
+    comparing,
+    stickerTools,
     setMetrics(m) {
       metricsSig.value = m;
     },

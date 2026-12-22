@@ -10,7 +10,7 @@ import { NAME_MAX, cleanName, detectDevice, goLanding, prefillProfile } from '..
 import s from '../app.module.css';
 
 /** 読みこみ中。白い画面にしない。長くかかったら、そう言う */
-export function Waiting({ text = '部屋をひらいている', slowText }: { text?: string; slowText?: string }) {
+export function Waiting({ text = 'ルームを開いています', slowText }: { text?: string; slowText?: string }) {
   const [slow, setSlow] = useState(false);
   useEffect(() => {
     const t = setTimeout(() => setSlow(true), 6000);
@@ -26,7 +26,7 @@ export function Waiting({ text = '部屋をひらいている', slowText }: { te
           <Spinner size={18} />
           <span>{text}</span>
         </p>
-        {slow && <p class={s.waitSlow}>{slowText ?? '時間がかかっている。つながるまで、このまま待っていてね'}</p>}
+        {slow && <p class={s.waitSlow}>{slowText ?? '接続に時間がかかっています。このままお待ちください'}</p>}
       </div>
     </div>
   );
@@ -37,11 +37,11 @@ export function Missing() {
     <div class={s.centerScreen} data-testid="missing">
       <div class={s.missingCard}>
         <EmptyState
-          title="その部屋は見つからない"
-          text="リンクが少し欠けているのかもしれない。もらったリンクを、もう一度開いてみて"
+          title="ルームが見つかりません"
+          text="リンクが途中で切れている可能性があります。受け取ったリンクをもう一度開いてください"
           action={
             <Button variant="primary" icon="arrowBack" onClick={goLanding} data-testid="to-landing">
-              入口へ
+              トップへ
             </Button>
           }
         />
@@ -94,7 +94,7 @@ export function Join({ store, onJoined }: { store: RoomStore; onJoined: (p: Prof
         taken={taken}
         onJoin={() => void join()}
         busy={busy}
-        roomNote={count > 0 ? `いま ${count} 人が部屋にいる。本名でなくてよい` : undefined}
+        roomNote={count > 0 ? `いま${count}人が参加中です` : undefined}
       />
     </div>
   );

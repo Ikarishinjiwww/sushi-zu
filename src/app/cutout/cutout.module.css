@@ -1,8 +1,9 @@
-/* 撮った絵をとりこむ画面 */
+/* 紙に描いた絵を取りこむ画面。1 画面に 1 つのこと（撮る → 角 → 仕上がり → 名前 → 届いた）。
+   白い面・1px の線。写真のまわりだけは暗い灰（紙の白さと角を見分けやすくするため） */
 
 /* ── パソコン: 右から出る引き出しを広く ── */
 .wide.wideStep {
-  width: min(940px, calc(100vw - 40px));
+  width: min(880px, calc(100vw - 40px));
 }
 .pcBody {
   box-sizing: border-box;
@@ -10,7 +11,8 @@
   display: flex;
   flex-direction: column;
 }
-.pcBody[data-step='adjust'] {
+.pcBody[data-step='corners'],
+.pcBody[data-step='result'] {
   height: 100%;
   min-height: 360px;
 }
@@ -22,7 +24,7 @@
   z-index: 30;
   display: flex;
   flex-direction: column;
-  background: var(--ui-shari);
+  background: var(--ui-surface);
   overscroll-behavior: contain;
 }
 .phoneHead {
@@ -31,16 +33,29 @@
   gap: 8px;
   min-height: 56px;
   padding: max(6px, env(safe-area-inset-top)) 14px 6px 6px;
-  background: var(--ui-ai-900);
-  color: #fff;
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-hair);
+  color: var(--ui-ink);
 }
 .phoneTitle {
   flex: 1;
   min-width: 0;
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-weight: 700;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  letter-spacing: var(--ui-tracking-display);
   font-size: var(--ui-fs-18);
+}
+.phoneTitleBox {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.3;
+}
+.phoneOwner {
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-primary-ink);
 }
 .phoneBody {
   flex: 1;
@@ -50,14 +65,19 @@
   display: flex;
   flex-direction: column;
 }
-.phoneBody[data-step='adjust'] {
+.phoneBody[data-step='corners'],
+.phoneBody[data-step='result'] {
   padding: 12px 12px 14px;
 }
 .phoneFoot {
   padding: 10px 14px max(12px, env(safe-area-inset-bottom));
-  border-top: 1px solid var(--ui-line);
-  background: var(--ui-shari);
+  border-top: 1px solid var(--ui-hair);
+  background: var(--ui-surface);
 }
+.dotsOnDark {
+  display: inline-flex;
+}
+
 .foot {
   display: flex;
   gap: 10px;
@@ -67,7 +87,7 @@
   flex: 1;
 }
 
-/* ── 1. 絵をもらう ── */
+/* ── 1. 撮る・選ぶ ── */
 .get {
   flex: 1;
   display: flex;
@@ -82,47 +102,42 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 14px;
   width: 100%;
-  min-height: min(300px, 46vh);
+  min-height: min(280px, 44vh);
   padding: 24px 16px;
   border: 0;
-  border-radius: 28px;
-  background: var(--ui-ai-700);
-  background-image: radial-gradient(ellipse 80% 70% at 50% 30%, rgba(255, 255, 255, 0.13), transparent 70%);
-  color: #fff;
+  border-radius: var(--ui-r-xl);
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
   font: inherit;
   cursor: pointer;
-  box-shadow: 0 3px 0 var(--ui-ai-950), var(--ui-shadow-2);
-  transition: transform var(--ui-d-fast) var(--ui-ease);
+  box-shadow: var(--ui-press-primary);
+  transition: transform var(--ui-d-fast) var(--ui-squish);
   touch-action: manipulation;
 }
 .shoot:active {
-  transform: translateY(2px) scale(0.985);
+  transform: translateY(1px);
+  box-shadow: var(--ui-press-primary-down);
 }
 .shoot:focus-visible {
   outline: none;
-  box-shadow: 0 3px 0 var(--ui-ai-950), var(--ui-focus-ring);
+  box-shadow: var(--ui-press-primary), var(--ui-focus-ring);
 }
 .shootDisc {
   display: grid;
   place-items: center;
-  width: 104px;
-  height: 104px;
+  width: 96px;
+  height: 96px;
   border-radius: 50%;
-  background: #fff;
-  color: var(--ui-ai-700);
-  box-shadow: 0 0 0 8px rgba(255, 255, 255, 0.16);
+  background: var(--ui-surface);
+  color: var(--ui-primary-ink);
 }
 .shootText {
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-size: var(--ui-fs-28);
-  font-weight: 700;
-}
-.shootHint {
-  font-size: var(--ui-fs-13);
-  color: var(--ui-on-dark-2);
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  letter-spacing: var(--ui-tracking-display);
+  font-size: var(--ui-fs-22);
 }
 .dropZone {
   box-sizing: border-box;
@@ -130,49 +145,63 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  min-height: 260px;
+  min-height: 240px;
   padding: 24px 16px;
-  border: 2px dashed var(--ui-hinoki-400);
-  border-radius: 24px;
-  background: var(--ui-hinoki-100);
+  border: 1.5px dashed var(--ui-line-2);
+  border-radius: var(--ui-r-xl);
+  background: var(--ui-mist);
   color: var(--ui-ink);
   font: inherit;
   cursor: pointer;
   transition: background var(--ui-d) var(--ui-ease), border-color var(--ui-d) var(--ui-ease), transform var(--ui-d) var(--ui-spring);
 }
 .dropZone:hover {
-  background: #f8f0e2;
-  border-color: var(--ui-hinoki-600);
+  background: var(--ui-mint-pale);
+  border-color: var(--ui-mint-soft);
 }
 .dropZone:focus-visible {
   outline: none;
   box-shadow: var(--ui-focus-ring);
 }
 .get[data-over] .dropZone {
-  border-color: var(--ui-ai-700);
-  background: var(--ui-ai-50);
+  border-color: var(--ui-mint);
+  background: var(--ui-mint-pale);
   transform: scale(1.01);
 }
 .dropIcon {
   display: grid;
   place-items: center;
-  width: 72px;
-  height: 72px;
+  width: 64px;
+  height: 64px;
   border-radius: 50%;
-  background: #fff;
-  color: var(--ui-ai-700);
-  box-shadow: var(--ui-shadow-1);
+  background: var(--ui-surface);
+  color: var(--ui-primary-ink);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
 }
 .dropText {
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-size: var(--ui-fs-22);
-  font-weight: 700;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  letter-spacing: var(--ui-tracking-display);
+  font-size: var(--ui-fs-21);
 }
 .dropHint {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+}
+.howTo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 2px 4px;
   font-size: var(--ui-fs-13);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.howPic {
+  flex: none;
   color: var(--ui-ink-2);
 }
 .tip {
@@ -181,15 +210,15 @@
   align-items: center;
   margin: 0;
   padding: 10px 14px;
-  border-radius: 14px;
-  background: var(--ui-shari-2);
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
   font-size: var(--ui-fs-13);
   line-height: 1.5;
   color: var(--ui-ink-2);
 }
 .tip > svg {
   flex: none;
-  color: var(--ui-hinoki-600);
+  color: var(--ui-primary-ink);
 }
 .loading {
   display: flex;
@@ -197,8 +226,8 @@
   align-items: center;
   justify-content: center;
   gap: 12px;
-  min-height: 260px;
-  color: var(--ui-ai-700);
+  min-height: 240px;
+  color: var(--ui-primary-ink);
   font-weight: 700;
 }
 .err {
@@ -208,95 +237,59 @@
   margin: 0;
   padding: 10px 12px;
   border-radius: var(--ui-r-md);
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
   font-size: var(--ui-fs-13);
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.5;
 }
 .err > svg {
   flex: none;
   margin-top: 2px;
 }
-
-/* ── 2. 整える ── */
-.adjustPc {
-  flex: 1;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
-  gap: 20px;
+.errTip {
+  margin: -4px 2px 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
 }
-.colPhoto,
-.colResult {
+
+/* ── 2. 角を合わせる ── */
+.cornersStep {
+  flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 10px;
 }
-.colHead {
+.stepLead {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  min-height: 36px;
+  margin: 0;
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  color: var(--ui-ink);
 }
-.colHead > b {
-  font-size: var(--ui-fs-15);
+.stepLead > svg {
+  flex: none;
+  color: var(--ui-primary-ink);
 }
-.colHead > span {
-  font-size: var(--ui-fs-12);
-  color: var(--ui-ink-3);
-}
-.colTools {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+.stepTools {
+  display: flex;
+  justify-content: flex-end;
 }
 .photoWrap {
   position: relative;
   flex: 1;
-  min-height: 0;
+  min-height: 260px;
 }
-.colResult .preview {
-  flex: 1 1 190px;
-  min-height: 140px;
-}
-.adjustPhone {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.stagePhone {
-  position: relative;
-  flex: 1;
-  min-height: 250px;
-  display: flex;
-  flex-direction: column;
-}
-.stagePhone > .preview {
-  flex: 1;
-}
-.stageTools {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.stageTools .bgSeg {
-  box-shadow: var(--ui-shadow-2);
-}
-
 .corners {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 18px;
-  background: #34302c radial-gradient(ellipse at 50% 40%, #46403a, #2b2724 75%);
+  border-radius: var(--ui-r-lg);
+  background: #3a3d44;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
@@ -313,7 +306,7 @@
   pointer-events: none;
 }
 .shade {
-  fill: rgba(18, 22, 34, 0.5);
+  fill: rgba(30, 32, 40, 0.5);
 }
 .quadLine {
   fill: none;
@@ -323,13 +316,13 @@
 }
 .quadDash {
   fill: none;
-  stroke: var(--ui-ai-700);
+  stroke: var(--ui-mint);
   stroke-width: 2.5;
   stroke-dasharray: 8 8;
   stroke-linejoin: round;
 }
 .corners[data-attention] .quadDash {
-  stroke: var(--ui-tamago);
+  stroke: var(--ui-tip);
 }
 .handle {
   position: absolute;
@@ -354,20 +347,20 @@
   outline: none;
 }
 .handle:focus-visible .handleDot {
-  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ui-focus);
+  box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ui-sky);
 }
 .handleDot {
   width: 22px;
   height: 22px;
   border-radius: 50%;
   background: #fff;
-  border: 4px solid var(--ui-ai-700);
+  border: 4px solid var(--ui-mint);
   box-sizing: border-box;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
   transition: transform var(--ui-d-fast) var(--ui-ease);
 }
 .corners[data-attention] .handleDot {
-  border-color: var(--ui-tamago-ink);
+  border-color: var(--ui-tip-edge);
   animation: pulse 1.6s var(--ui-ease) infinite;
 }
 .handle[data-active] .handleDot {
@@ -377,15 +370,10 @@
 @keyframes pulse {
   0%,
   100% {
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(242, 193, 78, 0.7);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 0 0 0 rgba(255, 217, 90, 0.7);
   }
   50% {
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 0 0 9px rgba(242, 193, 78, 0);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .corners[data-attention] .handleDot {
-    animation: none;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35), 0 0 0 9px rgba(255, 217, 90, 0);
   }
 }
 .loupe {
@@ -394,35 +382,75 @@
   box-shadow: 0 0 0 3px #fff, 0 10px 24px rgba(0, 0, 0, 0.45);
   pointer-events: none;
 }
-.needCorners {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  top: 10px;
+
+/* ── 3. 仕上がりを見る ── */
+.resultPc {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, 1fr);
+  gap: 20px;
+}
+.resultPhone {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.resultView {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.resultPc .resultView > :first-child {
+  flex: 1;
+  min-height: 260px;
+}
+.resultPhone .resultView > :first-child {
+  flex: 1 1 240px;
+  min-height: 220px;
+}
+.resultTools {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 6px 6px 12px;
-  border-radius: 14px;
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-  box-shadow: var(--ui-shadow-2);
+  flex-wrap: wrap;
 }
-.needCorners > span {
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.explain {
+  margin: -2px 2px 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.55;
+  color: var(--ui-ink-2);
+}
+.inkNote {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
-
+.inkDot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px var(--ui-line-2);
+}
+.bgSeg {
+  flex: none;
+}
 .preview {
   position: relative;
   display: grid;
   place-items: center;
   min-height: 140px;
-  border-radius: 16px;
+  border-radius: var(--ui-r-lg);
   overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--ui-line-2);
   transition: background-color var(--ui-d) var(--ui-ease);
@@ -454,9 +482,9 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.92);
-  color: var(--ui-ai-700);
-  box-shadow: var(--ui-shadow-1);
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--ui-primary-ink);
+  box-shadow: var(--ui-lift-1);
 }
 .previewEmpty {
   position: absolute;
@@ -468,46 +496,19 @@
   align-items: flex-start;
   margin: 0;
   padding: 9px 11px;
-  border-radius: 12px;
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
+  border-radius: var(--ui-r-sm);
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
   font-size: var(--ui-fs-13);
-  font-weight: 600;
+  font-weight: 700;
   line-height: 1.5;
 }
 .previewEmpty > svg {
   flex: none;
   margin-top: 2px;
 }
-.controls {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.explain {
-  margin: -2px 2px 0;
-  font-size: var(--ui-fs-13);
-  line-height: 1.55;
-  color: var(--ui-ink-2);
-}
-.inkNote {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ui-ink);
-  font-weight: 600;
-}
-.inkDot {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px var(--ui-line-2);
-}
-.bgSeg {
-  flex: none;
-}
 
-/* ── 3. 名前 ── */
+/* ── 4. 名前 ── */
 .nameStep {
   flex: 1;
   display: flex;
@@ -533,91 +534,59 @@
   margin: 0;
   font-size: var(--ui-fs-13);
   font-weight: 700;
-  color: var(--ui-ai-700);
+  color: var(--ui-primary-ink);
 }
 
-/* ── できた ── */
+/* ── 5. 届いた ── */
 .done {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  gap: 10px;
   text-align: center;
   padding: 8px 0;
 }
-.doneLane {
+.doneArtWrap {
   position: relative;
-  width: 100%;
-  max-width: 520px;
-  height: 170px;
-  margin-bottom: 10px;
-  overflow: hidden;
-  border-radius: 22px;
-  background: var(--ui-wood);
-  box-shadow: inset 0 0 0 1px rgba(169, 131, 82, 0.3);
-}
-.doneBelt {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 30px;
-  height: 12px;
-  background-color: #d2bc94;
-  background-image: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.4) 0 2px, transparent 2px 26px);
-  box-shadow: inset 0 1px 2px rgba(90, 60, 30, 0.25);
-  animation: belt 1.8s linear both;
-}
-@keyframes belt {
-  from {
-    background-position: 0 0;
-  }
-  to {
-    background-position: 104px 0;
-  }
-}
-.doneRide {
-  position: absolute;
-  left: 50%;
-  bottom: 22px;
-  width: 130px;
-  margin-left: -65px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  animation: rideIn 1.6s var(--ui-ease) 0.15s both;
+  display: grid;
+  place-items: center;
+  width: 220px;
+  height: 150px;
+  margin-bottom: 6px;
 }
 .doneArt {
   position: relative;
   z-index: 1;
   display: grid;
   place-items: center;
-  width: 96px;
-  height: 84px;
-  margin-bottom: -22px;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1px rgba(42, 36, 32, 0.14), 0 6px 10px -4px rgba(60, 40, 20, 0.35);
+  width: 128px;
+  height: 112px;
+  border-radius: var(--ui-r-md);
+  box-shadow: var(--ui-lift-2), 0 0 0 1px var(--ui-hair);
+  animation: arrive var(--ui-d-spring) var(--ui-spring) both;
 }
 .doneArt img {
-  max-width: 80px;
-  max-height: 70px;
+  max-width: 108px;
+  max-height: 94px;
   object-fit: contain;
 }
-@keyframes rideIn {
-  0% {
-    transform: translateY(-46px) scale(1.12);
+.doneLine {
+  display: block;
+  width: 108px;
+  height: 94px;
+  mask-size: contain;
+  -webkit-mask-size: contain;
+  mask-repeat: no-repeat;
+  -webkit-mask-repeat: no-repeat;
+  mask-position: center;
+  -webkit-mask-position: center;
+}
+@keyframes arrive {
+  from {
     opacity: 0;
-  }
-  30% {
-    transform: translateY(0) scale(1);
-    opacity: 1;
-  }
-  62% {
-    transform: translateX(0);
-  }
-  100% {
-    transform: translateX(min(34vw, 170px));
+    transform: translateY(10px) scale(0.92);
   }
 }
 .confetti {
@@ -627,43 +596,39 @@
 }
 .doneTitle {
   margin: 0;
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-size: var(--ui-fs-28);
-  font-weight: 700;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  letter-spacing: var(--ui-tracking-display);
+  font-size: var(--ui-fs-22);
+  color: var(--ui-ink);
+}
+.doneSending {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--ui-ink-2);
 }
 .doneText {
   margin: 0;
   max-width: 30em;
   color: var(--ui-ink-2);
-  font-size: var(--ui-fs-15);
+  font-size: var(--ui-fs-14);
   line-height: 1.6;
 }
+.doneMoves {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .doneRide,
-  .doneBelt {
+  .corners[data-attention] .handleDot,
+  .doneArt {
     animation: none;
   }
-}
-
-/* 藍の帯の上の、進み具合の点（色の名前だけを、帯の上用に置きかえる） */
-.dotsOnDark {
-  display: inline-flex;
-  --ui-ai-700: #ffffff;
-  --ui-ai-100: rgba(255, 255, 255, 0.35);
-  --ui-ai-300: rgba(255, 255, 255, 0.55);
-}
-
-.doneLine {
-  display: block;
-  width: 80px;
-  height: 70px;
-  mask-size: contain;
-  -webkit-mask-size: contain;
-  mask-repeat: no-repeat;
-  -webkit-mask-repeat: no-repeat;
-  mask-position: center;
-  -webkit-mask-position: center;
 }
 
 /* スマホを横にしたとき（背が低い）: 写真と操作を横にならべる */
@@ -674,34 +639,26 @@
     padding-bottom: 4px;
   }
   .phoneBody,
-  .phoneBody[data-step='adjust'] {
+  .phoneBody[data-step='corners'],
+  .phoneBody[data-step='result'] {
     padding: 8px max(12px, env(safe-area-inset-right)) 8px max(12px, env(safe-area-inset-left));
   }
   .phoneFoot {
     padding-top: 6px;
     padding-bottom: max(6px, env(safe-area-inset-bottom));
   }
-  .adjustPhone {
+  .resultPhone {
     display: grid;
     grid-template-columns: minmax(0, 1.25fr) minmax(220px, 1fr);
-    grid-template-rows: auto minmax(0, 1fr);
     gap: 8px 14px;
   }
-  .adjustPhone > :nth-child(1) {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .adjustPhone > :nth-child(2) {
-    grid-column: 1;
-    grid-row: 2;
-    min-height: 0;
-  }
-  .adjustPhone > :nth-child(3) {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+  .resultPhone > :nth-child(2) {
     align-self: start;
     max-height: 100%;
     overflow-y: auto;
+  }
+  .photoWrap {
+    min-height: 0;
   }
   .shoot {
     min-height: 0;
@@ -724,24 +681,7 @@
     min-height: 0;
     height: 220px;
   }
-  .doneLane {
-    height: 120px;
+  .doneArtWrap {
+    height: 110px;
   }
-}
-
-/* 「うまくいかなかった」の下の、ほかの入れ方のひとこと */
-.errTip {
-  margin: -4px 2px 0;
-  font-size: var(--ui-fs-12);
-  line-height: 1.5;
-  color: var(--ui-ink-2);
-}
-
-/* 送っているあいだの題（くるくる + 「おくっています…」） */
-.doneSending {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--ui-ink-2);
 }

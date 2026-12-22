@@ -61,6 +61,19 @@ export const BLOCK_MIN_W: Record<BlockId, number> = {
   shaji: 480,
 };
 
+/**
+ * ブロックの幅の下限（内容包を見て決める版）。図（kekka）は、内容包の図の幅 × 図の下限の倍率（FIGURE_SCALE.min）。
+ * 図は内容包ごと・向きごとに大きさがちがってよいので、決め打ちの BLOCK_MIN_W.kekka（= 2380 × 0.95）ではなく、これを使う。
+ * pack は、その向きで描く内容包（packFor を当てたもの）。図が無い・大きさが読めないときは BLOCK_MIN_W のまま。
+ */
+export function blockMinWidth(id: BlockId, pack?: { blocks?: { kekka?: { size?: { w?: number } } } } | null): number {
+  if (id === 'kekka') {
+    const w = pack?.blocks?.kekka?.size?.w;
+    if (typeof w === 'number' && Number.isFinite(w) && w > 0) return Math.round(w * FIGURE_SCALE.min);
+  }
+  return BLOCK_MIN_W[id];
+}
+
 /** すき間（px。density と type.scale は掛けない固定の基準値。描く側で density を掛ける） */
 export const GAP = {
   /** 根の col の子どうし */
@@ -101,29 +114,68 @@ export const FONT_IDS = [
   'dela',
   'kaisei-decol',
   'mochiy',
+  // ここから下は 12/22 に足した書体（どれも Google Fonts にあり、日本語の字がそろっているもの）
+  'line-seed',
+  'ibm-plex',
+  'noto-serif',
+  'kaisei-tokumin',
+  'zen-antique',
+  'shippori-antique',
+  'yuji-syuku',
+  'kiwi-maru',
+  'hachi-maru',
+  'potta',
+  'rocknroll',
+  'reggae',
+  'wdxl',
+  'dotgothic',
+  'rampart',
 ] as const;
 export type FontId = (typeof FONT_IDS)[number];
 
 /** 本文に使ってよい書体（細すぎる・くせが強いものは本文にしない） */
-export const BODY_FONT_IDS: FontId[] = ['noto-sans', 'zen-kaku', 'zen-maru', 'biz-udp', 'mplus-rounded', 'shippori', 'zen-old-mincho', 'klee'];
+export const BODY_FONT_IDS: FontId[] = [
+  'noto-sans',
+  'zen-kaku',
+  'zen-maru',
+  'biz-udp',
+  'mplus-rounded',
+  'shippori',
+  'zen-old-mincho',
+  'klee',
+  'line-seed',
+  'ibm-plex',
+  'noto-serif',
+];
+
+/** 書体を選ぶ画面での分け方（画面に出す呼び名は UI の側で持つ） */
+export const FONT_GROUPS: { id: 'gothic' | 'round' | 'mincho' | 'hand' | 'display'; fonts: FontId[] }[] = [
+  { id: 'gothic', fonts: ['noto-sans', 'zen-kaku', 'line-seed', 'ibm-plex', 'biz-udp'] },
+  { id: 'round', fonts: ['zen-maru', 'mplus-rounded', 'kiwi-maru'] },
+  { id: 'mincho', fonts: ['shippori', 'zen-old-mincho', 'noto-serif', 'kaisei-tokumin', 'zen-antique'] },
+  { id: 'hand', fonts: ['klee', 'yusei', 'yuji-syuku', 'hachi-maru', 'shippori-antique'] },
+  { id: 'display', fonts: ['dela', 'mochiy', 'kaisei-decol', 'potta', 'rocknroll', 'reggae', 'wdxl', 'dotgothic', 'rampart'] },
+];
 
 export const THEME_ENUMS = {
   titleWeight: [400, 500, 700, 800, 900],
   stroke: ['solid', 'rough'],
-  heading: ['plain', 'underline', 'band', 'tab', 'marker'],
+  heading: ['plain', 'underline', 'band', 'tab', 'marker', 'bar'],
   label: ['plain', 'pill', 'number'],
   panel: ['open', 'line', 'box', 'fill'],
+  panelShadow: ['none', 'hard', 'soft'],
   cardFill: ['paper', 'soft', 'none'],
   cardShadow: ['none', 'hard', 'soft'],
   voice: ['plain', 'bubble', 'marker', 'tape'],
-  background: ['plain', 'grid', 'dots', 'stripe', 'washi'],
+  background: ['plain', 'grid', 'dots', 'stripe', 'washi', 'gradient'],
   titleBand: ['plain', 'filled', 'boxed'],
+  titleStyle: ['plain', 'marker', 'shadow', 'outline'],
   titleAlign: ['left', 'center'],
 } as const;
 
 export interface ThemeTokens {
   v: 1;
-  /** 'shirokuro' など。組員が手を入れたら 'custom'、たのみごとから来たものは 'x-' で始める */
+  /** 'cobalt' など。メンバーが手を入れたら 'custom'、リクエストから来たものは 'x-' で始める */
   id: string;
   /** 日本語の短い名前（12字以内） */
   name: string;
@@ -140,6 +192,14 @@ export interface ThemeTokens {
     soft: string;
     /** 細い線 */
     line: string;
+    /**
+     * 台紙（紙のうしろの面）。paper と同じ色なら「台紙なし」＝これまでどおり、紙に直接組む。
+     * paper とちがう色なら「台紙あり」: 紙ぜんたいを ground でぬり、題目のほかのブロックは paper の色のカードにのせる。
+     * 台紙の上に直接のる文字（題目まわり）は、paper と ink のうち読みやすいほうで描く（描く側が選ぶ）。
+     */
+    ground: string;
+    /** 台紙のグラデーションの行き先（background.kind = 'gradient' のときだけ使う）。使わないときは ground と同じ */
+    ground2: string;
   };
   /** 協力者の色（札や語りの印に使う） */
   participants: Record<ParticipantKey, string>;
@@ -155,18 +215,29 @@ export interface ThemeTokens {
     /** rough = 手がき風のゆらぎ */
     stroke: 'solid' | 'rough';
   };
-  /** 見出しの飾り */
-  heading: 'plain' | 'underline' | 'band' | 'tab' | 'marker';
+  /** 見出しの飾り。bar = 見出しの上に、短く太い線 */
+  heading: 'plain' | 'underline' | 'band' | 'tab' | 'marker' | 'bar';
   /** 小さいラベル（1 問い など）の形 */
   label: 'plain' | 'pill' | 'number';
   /** 文字のブロックの囲み: open = なし、line = 上に線、box = 枠、fill = うすい面 */
   panel: 'open' | 'line' | 'box' | 'fill';
+  /** ブロックの面（box・fill と、台紙ありのときのカード）の影。hard = ずらした色の面、soft = うすい色の面 */
+  panelShadow: 'none' | 'hard' | 'soft';
   /** 図の中のカード */
   card: { fill: 'paper' | 'soft' | 'none'; shadow: 'none' | 'hard' | 'soft' };
   /** 語りの見せ方 */
   voice: 'plain' | 'bubble' | 'marker' | 'tape';
-  background: { kind: 'plain' | 'grid' | 'dots' | 'stripe' | 'washi'; strength: number };
+  /** gradient = ground から ground2 へ、ななめにうつる色（strength = どこまで ground2 に寄せるか） */
+  background: { kind: 'plain' | 'grid' | 'dots' | 'stripe' | 'washi' | 'gradient'; strength: number };
   titleBand: 'plain' | 'filled' | 'boxed';
+  /**
+   * 題目の文字そのものの飾り。
+   *   marker  … 行のうしろに、太いマーカーの線
+   *   shadow  … ずらした色の影（レトロなポップ）
+   *   outline … ふくろ文字（中を明るく、ふちを文字の色で。影つき）
+   * どれも、読めなくなる色の組み合わせでは、描く側が飾りを弱めるか、やめる。
+   */
+  titleStyle: 'plain' | 'marker' | 'shadow' | 'outline';
   titleAlign: 'left' | 'center';
   /** 余白の倍率 0.9..1.1 */
   density: number;
@@ -274,6 +345,22 @@ export function contrast(a: string, b: string): number {
   return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
 }
 
+export function sameHex(a: string, b: string): boolean {
+  return a.toLowerCase() === b.toLowerCase();
+}
+
+/** 台紙あり（紙ぜんたいが ground の色で、ブロックが paper のカードにのる）か */
+export function hasGround(theme: Pick<ThemeTokens, 'palette'>): boolean {
+  const g = theme.palette.ground;
+  return isHex(g) && !sameHex(g, theme.palette.paper);
+}
+
+/** 台紙の上に直接のる文字の色（台紙なしなら ink） */
+export function onGround(theme: Pick<ThemeTokens, 'palette'>): string {
+  const p = theme.palette;
+  return hasGround(theme) ? onColor(p.ground, p.paper, p.ink) : p.ink;
+}
+
 export function clampNum(v: unknown, lo: number, hi: number, fallback: number): number {
   const n = typeof v === 'number' && Number.isFinite(v) ? v : fallback;
   return Math.min(hi, Math.max(lo, n));
@@ -316,6 +403,18 @@ export function sanitizeTheme(input: unknown, base: ThemeTokens): ThemeTokens {
   let line = pick('line');
   if (contrast(paper, line) < 3) line = ink;
 
+  // 台紙: 書いてなければ紙と同じ（＝台紙なし）。base から借りない（古いデータに、よその台紙がつかないように）
+  let ground = isHex(p.ground) ? (p.ground as string) : paper;
+  if (!sameHex(ground, paper)) {
+    const on = onColor(ground, paper, ink);
+    // 台紙の上の文字が読めない・紙と見分けがつかない → 台紙なし
+    if (contrast(ground, on) < 4.5 || contrast(ground, paper) < 1.1) ground = paper;
+  }
+  const flat = sameHex(ground, paper);
+  let ground2 = isHex(p.ground2) ? (p.ground2 as string) : ground;
+  // グラデーションの先でも読めること。台紙なしなら本文がじかにのるので 7、台紙ありなら題目まわりだけなので 4.5
+  if (contrast(ground2, flat ? ink : onColor(ground, paper, ink)) < (flat ? 7 : 4.5)) ground2 = ground;
+
   const parts = rec(t.participants);
   const part = (k: ParticipantKey): string => {
     const c = isHex(parts[k]) ? (parts[k] as string) : base.participants[k];
@@ -335,7 +434,7 @@ export function sanitizeTheme(input: unknown, base: ThemeTokens): ThemeTokens {
     v: 1,
     id: typeof t.id === 'string' && t.id.length > 0 && t.id.length <= 40 ? t.id : base.id,
     name: typeof t.name === 'string' && t.name.length > 0 ? t.name.slice(0, 12) : base.name,
-    palette: { paper, ink, accent, mark, soft, line },
+    palette: { paper, ink, accent, mark, soft, line, ground, ground2 },
     participants: { A: part('A'), B: part('B'), C: part('C') },
     fonts: {
       title: oneOf(f.title, FONT_IDS, base.fonts.title),
@@ -353,6 +452,8 @@ export function sanitizeTheme(input: unknown, base: ThemeTokens): ThemeTokens {
     heading: oneOf(t.heading, THEME_ENUMS.heading, base.heading),
     label: oneOf(t.label, THEME_ENUMS.label, base.label),
     panel: oneOf(t.panel, THEME_ENUMS.panel, base.panel),
+    // 書いてなければ「なし」（古いデータの見た目を変えない）
+    panelShadow: oneOf(t.panelShadow, THEME_ENUMS.panelShadow, 'none'),
     card: {
       fill: oneOf(c.fill, THEME_ENUMS.cardFill, base.card.fill),
       shadow: oneOf(c.shadow, THEME_ENUMS.cardShadow, base.card.shadow),
@@ -363,6 +464,7 @@ export function sanitizeTheme(input: unknown, base: ThemeTokens): ThemeTokens {
       strength: clampNum(b.strength, 0, 1, base.background.strength),
     },
     titleBand,
+    titleStyle: oneOf(t.titleStyle, THEME_ENUMS.titleStyle, 'plain'),
     titleAlign: oneOf(t.titleAlign, THEME_ENUMS.titleAlign, base.titleAlign),
     density: clampNum(t.density, 0.9, 1.1, base.density),
   };
@@ -520,6 +622,38 @@ export function normalizeDesign(input: unknown, fallback: DesignState): DesignSt
     slots,
     stickers,
   };
+}
+
+/**
+ * 紙の向きが変わるとき、紙から測っている絵（anchor: 'page'）を、新しい紙の同じ割合の場所へ移す（純粋な処理）。
+ * そのままにすると、よこの紙の右のほうに置いた絵が、たての紙では外（右のふち）に固まる。
+ * 絵のまんなかの位置の割合を保ち、紙の中に収まるように止める。大きさ・向き・重なりは変えない。
+ * ブロックから測っている絵は変えない（ブロックといっしょに動くので）。
+ * 返すのは、新しい一式（all）と、場所が変わった絵の id（ids）。
+ */
+export function remapPageStickers(
+  stickers: Record<string, Sticker>,
+  from: Orientation,
+  to: Orientation,
+): { all: Record<string, Sticker>; ids: string[] } {
+  const all: Record<string, Sticker> = { ...stickers };
+  const ids: string[] = [];
+  if (from === to) return { all, ids };
+  const a = POSTER_SIZE[from];
+  const b = POSTER_SIZE[to];
+  for (const [id, s] of Object.entries(stickers)) {
+    if (!s || s.anchor !== 'page') continue;
+    // 高さは絵の縦横比で決まり、ここでは分からない。正方形として、まんなかを測る
+    const half = s.w / 2;
+    const cx = ((s.x + half) / a.w) * b.w;
+    const cy = ((s.y + half) / a.h) * b.h;
+    const x = Math.round(Math.min(Math.max(cx - half, 0), Math.max(0, b.w - s.w)));
+    const y = Math.round(Math.min(Math.max(cy - half, 0), Math.max(0, b.h - s.w)));
+    if (x === s.x && y === s.y) continue;
+    all[id] = { ...s, x, y };
+    ids.push(id);
+  }
+  return { all, ids };
 }
 
 /** ならべ方とテーマから、最初のデザインを作る */

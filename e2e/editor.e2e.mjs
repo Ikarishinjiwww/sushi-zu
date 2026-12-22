@@ -561,7 +561,7 @@ async function mousePass(base, vw, vh) {
   {
     await a.evaluate(async () => {
       const { THEMES } = await import('/src/presets/themes.ts');
-      window.__editor.preview.value = { theme: THEMES.find((t) => t.id === 'yatai') };
+      window.__editor.preview.value = { theme: THEMES.find((t) => t.id === 'yoru') };
     });
     await sleep(400);
     const before = await design(a);
@@ -598,7 +598,7 @@ async function mousePass(base, vw, vh) {
   {
     await a.evaluate(async () => {
       const { THEMES } = await import('/src/presets/themes.ts');
-      window.__editor.store.applyTheme(THEMES.find((t) => t.id === 'yatai'));
+      window.__editor.store.applyTheme(THEMES.find((t) => t.id === 'yoru'));
       window.__editor.handle().fit();
     });
     await sleep(700);

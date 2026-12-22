@@ -43,9 +43,9 @@ export function HostClaim({ ctx, claim }: { ctx: AppContextX; claim: string | nu
     }
     if (ok) {
       writeHostKey(store.roomId, claim);
-      ctx.toast({ text: '進行役を引きついだ', tone: 'good', ttl: 6000 });
+      ctx.toast({ text: 'ホストを引き継ぎました', tone: 'good', ttl: 6000 });
     } else {
-      ctx.toast({ text: 'このリンクでは、進行役になれなかった', tone: 'warn', ttl: 8000 });
+      ctx.toast({ text: 'このリンクではホストになれませんでした', tone: 'warn', ttl: 8000 });
     }
     setState('done');
   };
@@ -101,22 +101,22 @@ export function HostClaim({ ctx, claim }: { ctx: AppContextX; claim: string | nu
     <Dialog
       open={state === 'ask'}
       onClose={() => setState('done')}
-      title="進行役を引きつぐ？"
-      text="いま、ほかの端末が進行役をしている。この端末に引きつぐ？"
+      title="ホストを引き継ぎますか？"
+      text="いま別のパソコンがホストになっています。このパソコンに引き継ぎますか？"
       actions={
         <>
           <Button variant="quiet" onClick={() => setState('done')} data-testid="claim-skip">
-            このまま入る
+            メンバーとして参加
           </Button>
           <Button variant="primary" icon="flag" onClick={() => void run()} data-testid="claim-take">
-            引きつぐ
+            引き継ぐ
           </Button>
         </>
       }
       modal
     >
-      <p class={h.note} data-testid="claim-ask">
-        引きつぐと、前の端末は組員の画面になる
+      <p class={h.claimNote} data-testid="claim-ask">
+        引き継ぐと、前のパソコンはメンバーの画面になります
       </p>
     </Dialog>
   );

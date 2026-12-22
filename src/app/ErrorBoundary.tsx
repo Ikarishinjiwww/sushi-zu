@@ -66,9 +66,9 @@ export class ErrorBoundary extends Component<Props, State> {
             <Icon name="alert" size={22} />
           </span>
         )}
-        <span class={s.oopsText}>{compact ? 'ここがうまく出なかった' : 'ここがうまく出なかった。ほかのところは、そのまま使える'}</span>
+        <span class={s.oopsText}>{compact ? 'この部分を表示できませんでした' : 'この部分を表示できませんでした。ほかの部分はそのまま使えます'}</span>
         <Button size="sm" variant={dark ? 'onDark' : 'plain'} icon="retry" onClick={this.reset}>
-          もう一度
+          再読み込み
         </Button>
       </div>
     );

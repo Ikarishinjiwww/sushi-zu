@@ -46,6 +46,7 @@ export function Stickers({
             key={s.id}
             class="p-sticker"
             data-sticker={s.id}
+            data-lineart={meta?.lineArt ? '1' : undefined}
             style={{
               left: `${b.x}px`,
               top: `${b.y}px`,

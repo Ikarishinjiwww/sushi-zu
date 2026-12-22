@@ -29,7 +29,7 @@ export type { PipelineStats } from './pipeline.ts';
 
 const engine = new Engine();
 
-const EMPTY_MESSAGE = '線や色が残らなかった。「方法」を変えるか、濃さを上げてみて';
+const EMPTY_MESSAGE = '線や色が残りませんでした。「イラストの種類」を変えるか、「線の濃さ」を上げてください';
 
 /** LoadedImage が本当にその形か（外から来た値を信じない） */
 function rasterOf(img: LoadedImage): Raster {
@@ -40,7 +40,7 @@ function rasterOf(img: LoadedImage): Raster {
     !(d.width > 0 && d.height > 0) ||
     d.data.length !== d.width * d.height * 4
   ) {
-    throw new Error('写真がまだ読みこまれていない。もう一度えらんで');
+    throw new Error('写真がまだ読み込まれていません。もう一度選んでください');
   }
   return d;
 }
@@ -215,7 +215,7 @@ async function finish(rep: RunReply, t0: number): Promise<ProcessDetail> {
     try {
       enc = await encodeSizes(rep.sizes);
     } catch (e) {
-      throw new Error(isUserFacing(e) ? (e as Error).message : '絵を書き出せなかった。ほかのアプリを閉じてから、もう一度おして');
+      throw new Error(isUserFacing(e) ? (e as Error).message : 'イラストを書き出せませんでした。ほかのアプリを閉じてから、もう一度お試しください');
     }
     encodeMs = performance.now() - t1;
   } else throw new Error(EMPTY_MESSAGE);
@@ -243,7 +243,7 @@ async function fromImageDetailed(file: Blob): Promise<ProcessDetail> {
   const t0 = performance.now();
   const img = await load(file);
   const rep = await engine.run({ kind: 'sizes', img: img.data });
-  if (rep.empty) throw new Error('画像が全部すきとおっていて、何も見えなかった。べつの画像をえらんで');
+  if (rep.empty) throw new Error('画像がすべて透明で、何も見えませんでした。別の画像を選んでください');
   return finish(rep, t0);
 }
 

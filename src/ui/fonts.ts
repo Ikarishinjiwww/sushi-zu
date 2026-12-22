@@ -1,11 +1,13 @@
 /**
  * 部品の書体（Google Fonts）。Windows と Mac で同じに見えるように、ウェブの書体を読む。
  * import しただけでは何もしない。UiRoot が描かれたとき（または ensureUiFonts を呼んだとき）に 1 回だけ <link> を足す。
- *   本文: Zen Maru Gothic（まるい、やわらかい、小さくても読める）
- *   見出し: Kaisei Decol（すこしよそゆきの、品書きのような明朝）
+ *   見出し・アプリの名前: Kiwi Maru 500
+ *   画面の文字: Zen Maru Gothic 500 / 700
+ *   ひとりで立っている数字（タイマー・14%・3/12・♡の数）: LINE Seed JP 700
+ * 読めないとき（学内の回線）は tokens.css の控え（Yu Gothic UI・BIZ UDPゴシック・Meiryo）で出る。
  */
 export const UI_FONTS_HREF =
-  'https://fonts.googleapis.com/css2?family=Kaisei+Decol:wght@500;700&family=Zen+Maru+Gothic:wght@400;500;700;900&display=swap';
+  'https://fonts.googleapis.com/css2?family=Kiwi+Maru:wght@500&family=LINE+Seed+JP:wght@700&family=Zen+Maru+Gothic:wght@500;700&display=swap';
 
 const MARK = 'data-ui-fonts';
 

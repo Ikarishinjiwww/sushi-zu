@@ -1,3 +1,4 @@
+/* 言葉でリクエスト: へこんだカプセルの 1 行と、右にミントの「おまかせ」 */
 .ask {
   box-sizing: border-box;
   position: relative;
@@ -10,33 +11,33 @@
   position: relative;
   display: flex;
   align-items: center;
-  gap: 6px;
-  min-height: 52px;
-  padding: 5px 5px 5px 12px;
-  border-radius: 16px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1.5px var(--ui-line-2), 0 1px 0 rgba(70, 48, 24, 0.05);
-  transition: box-shadow var(--ui-d-fast) var(--ui-ease);
-}
-.field:focus-within {
-  box-shadow: inset 0 0 0 2px var(--ui-ai-700), 0 0 0 4px rgba(44, 61, 99, 0.12);
-}
-.fieldIcon {
-  color: var(--ui-ai-600);
-  flex: none;
+  gap: 8px;
+  min-height: 44px;
 }
 .input {
   box-sizing: border-box;
   flex: 1;
   min-width: 0;
-  height: 40px;
-  padding: 0 2px;
+  height: 42px;
+  padding: 0 14px 1px;
   border: 0;
-  background: transparent;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-mist);
+  box-shadow: var(--ui-groove);
   font: inherit;
-  font-size: 16px;
+  font-size: 12px;
   font-weight: 500;
+  letter-spacing: var(--ui-tracking);
   color: var(--ui-ink);
+  transition:
+    box-shadow var(--ui-d-fast) var(--ui-ease),
+    background-color var(--ui-d-fast) var(--ui-ease);
+}
+/* スマホでは 16px（勝手に拡大しないように） */
+@media (pointer: coarse) {
+  .input {
+    font-size: 16px;
+  }
 }
 .input::placeholder {
   color: var(--ui-ink-3);
@@ -44,6 +45,8 @@
 }
 .input:focus {
   outline: none;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint), 0 0 0 3px rgba(25, 179, 148, 0.14);
 }
 .input:disabled {
   color: var(--ui-ink-3);
@@ -53,31 +56,30 @@
   flex: none;
   display: grid;
   place-items: center;
-  width: 42px;
+  width: 48px;
   height: 42px;
+  padding: 0 0 1px;
   border: 0;
-  border-radius: 12px;
-  background: var(--ui-ai-700);
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-primary);
   color: #fff;
   cursor: pointer;
-  box-shadow: 0 2px 0 var(--ui-ai-950);
+  box-shadow: var(--ui-press-primary);
   transition:
-    background-color var(--ui-d-fast) var(--ui-ease),
-    transform var(--ui-d) var(--ui-spring);
-}
-.send:hover:not(:disabled) {
-  background: var(--ui-ai-600);
+    box-shadow var(--ui-d-fast) var(--ui-ease),
+    transform var(--ui-d-fast) var(--ui-squish);
 }
 .send:active:not(:disabled) {
-  transform: translateY(1px) scale(0.95);
+  transform: translateY(var(--ui-press-depth));
+  box-shadow: var(--ui-press-primary-down);
 }
 .send:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
 }
 .send:disabled {
-  background: var(--ui-ai-100);
-  color: var(--ui-ai-300);
+  background: var(--ui-mist);
+  color: var(--ui-ink-4);
   box-shadow: none;
   cursor: not-allowed;
 }
@@ -86,10 +88,11 @@
   align-items: center;
   gap: 4px;
   width: auto;
-  padding: 0 12px 0 10px;
+  padding: 0 14px 1px;
   font: inherit;
   font-size: var(--ui-fs-13);
   font-weight: 700;
+  letter-spacing: 0.02em;
   white-space: nowrap;
 }
 .attached {
@@ -97,11 +100,11 @@
   align-items: center;
   gap: 6px;
   max-width: 46%;
-  height: 36px;
+  height: 40px;
   padding: 0 2px 0 4px;
-  border-radius: 10px;
-  background: var(--ui-ai-50);
-  box-shadow: inset 0 0 0 1px var(--ui-ai-200);
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-mint-pale);
+  box-shadow: inset 0 0 0 1px var(--ui-mint);
   flex: none;
   animation: attachIn var(--ui-d-spring) var(--ui-bounce) both;
 }
@@ -112,16 +115,16 @@
   }
 }
 .attachedThumb {
-  width: 28px;
-  height: 28px;
-  border-radius: 6px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
   object-fit: contain;
   background: #fff;
 }
 .attachedText {
   font-size: var(--ui-fs-12);
   font-weight: 700;
-  color: var(--ui-ai-700);
+  color: var(--ui-primary-ink);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -131,21 +134,27 @@
   box-sizing: border-box;
   display: grid;
   place-items: center;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 50%;
   background: transparent;
-  color: var(--ui-ai-700);
+  color: var(--ui-primary-ink);
   cursor: pointer;
   flex: none;
+  position: relative;
+}
+.attachedX::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
 }
 .attachedX:hover {
-  background: var(--ui-ai-100);
+  background: rgba(255, 255, 255, 0.7);
 }
 .attachedX:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
 }
 .examples {
   display: flex;
@@ -158,10 +167,10 @@
   gap: 10px;
   min-height: 40px;
   padding: 6px 12px;
-  border-radius: 12px;
-  background: var(--ui-ai-50);
-  color: var(--ui-ai-700);
-  font-size: var(--ui-fs-13);
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+  font-size: var(--ui-fs-12);
   font-weight: 700;
   animation: statusIn var(--ui-d-slow) var(--ui-spring) both;
 }
@@ -177,17 +186,16 @@
   line-height: 1.45;
 }
 .statusDone {
-  background: var(--ui-wasabi-100);
-  color: var(--ui-wasabi);
+  background: var(--ui-mint-pale);
+  color: var(--ui-ok);
 }
 .statusError {
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
 }
 .statusOff {
-  background: var(--ui-shari-2);
+  background: var(--ui-mist);
   color: var(--ui-ink-2);
-  font-weight: 500;
 }
 /* 引きもどす先 */
 .drop {
@@ -197,11 +205,11 @@
   display: grid;
   place-items: center;
   padding: 8px 12px;
-  border-radius: 20px;
-  border: 2.5px dashed var(--ui-ai-600);
-  background: #eef1f8;
-  color: var(--ui-ai-700);
-  font-size: var(--ui-fs-13);
+  border-radius: var(--ui-r-lg);
+  border: 2.5px dashed var(--ui-mint);
+  background: rgba(226, 245, 238, 0.96);
+  color: var(--ui-primary-ink);
+  font-size: var(--ui-fs-12);
   font-weight: 700;
   text-align: center;
   pointer-events: none;
@@ -219,8 +227,7 @@
   }
 }
 .compact .field {
-  min-height: 48px;
-  border-radius: 14px;
+  min-height: 44px;
 }
 
 /* ── 出てきた案 ── */
@@ -238,11 +245,11 @@
 .say {
   flex: 1;
   margin: 0;
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-weight: 700;
-  font-size: var(--ui-fs-18);
-  line-height: 1.35;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: var(--ui-fs-15);
+  letter-spacing: var(--ui-tracking-display);
+  line-height: 1.4;
 }
 .optList {
   display: grid;
@@ -260,9 +267,9 @@
   width: 100%;
   padding: 6px;
   border: 0;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 0 0 1px var(--ui-line), var(--ui-shadow-1);
+  border-radius: var(--ui-r-md);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-press-soft);
   font: inherit;
   color: var(--ui-ink);
   text-align: left;
@@ -284,18 +291,16 @@
     transform: translateY(10px) scale(0.97);
   }
 }
-.opt:hover {
-  box-shadow: 0 0 0 1px var(--ui-line-2), var(--ui-shadow-2);
-}
 .opt:active {
-  transform: scale(0.98);
+  transform: translateY(var(--ui-press-depth));
+  box-shadow: var(--ui-press-soft-down);
 }
 .opt:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
 }
 .opt[aria-pressed='true'] {
-  box-shadow: 0 0 0 2.5px var(--ui-ai-700), var(--ui-shadow-2);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ui-mint);
 }
 .optRow {
   flex-direction: row;
@@ -305,7 +310,7 @@
 .optMedia {
   position: relative;
   flex: none;
-  border-radius: 9px;
+  border-radius: var(--ui-r-sm);
   overflow: hidden;
 }
 .optRow .optMedia {
@@ -315,7 +320,7 @@
   display: grid;
   place-items: center;
   aspect-ratio: 1;
-  background: var(--ui-shari-2);
+  background: var(--ui-mist);
   background-image: radial-gradient(circle at 50% 45%, #fff 0 45%, transparent 46%);
 }
 .optImg img {
@@ -337,6 +342,7 @@
 }
 .optReason {
   font-size: var(--ui-fs-12);
+  font-weight: 700;
   color: var(--ui-ink-2);
   line-height: 1.45;
 }
@@ -366,11 +372,12 @@
   gap: 8px;
 }
 .optFootNote {
-  font-size: var(--ui-fs-12);
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
   color: var(--ui-ink-3);
 }
 
-/* ── さわって変える の中身 ── */
+/* ── 部分ごとに調整 の中身 ── */
 .part {
   box-sizing: border-box;
   width: 344px;
@@ -387,24 +394,24 @@
 .partTitle {
   flex: 1;
   margin: 0;
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-weight: 700;
-  font-size: var(--ui-fs-18);
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: var(--ui-fs-15);
+  letter-spacing: var(--ui-tracking-display);
   line-height: 1.3;
 }
 .partNote {
-  font-size: var(--ui-fs-12);
+  font-size: var(--ui-fs-11);
   color: var(--ui-ink-3);
-  font-weight: 500;
+  font-weight: 700;
 }
 .group + .group {
   margin-top: 6px;
 }
 .groupLabel {
   display: block;
-  margin: 0 0 2px 6px;
-  font-size: var(--ui-fs-12);
+  margin: 0 0 4px 6px;
+  font-size: var(--ui-fs-11);
   font-weight: 700;
   color: var(--ui-ink-2);
 }
@@ -425,5 +432,5 @@
 .partAsk {
   margin-top: 12px;
   padding-top: 12px;
-  border-top: 1px dashed var(--ui-line-2);
+  border-top: 1px solid var(--ui-hair);
 }

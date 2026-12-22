@@ -1,40 +1,42 @@
 /**
- * ミッション 5「しあげ」。はなれて見る・チェック・のこす・（進行役は）鍵をかける・PDF にする。
+ * ステップ 6「仕上げ」。
+ *   見出し → いまやること → 離れて見る → 色覚シミュレーション → チェック（通らないものだけ大きく）
+ *   → 保存したデザイン →（完成したら）記念カード・最初のデザインと比べる
+ *   下に固定: ホストの「完成にする」（保存 + ロック）→ 完成したら「PDFを作成」
  */
 import { useComputed } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { PanelComponent } from '../../../contracts/app.ts';
+import { normalizeDesign } from '../../../contracts/design.ts';
+import type { DesignState } from '../../../contracts/design.ts';
 import type { ViewDistance } from '../../../contracts/poster.ts';
 import type { Snapshot } from '../../../contracts/room.ts';
-import { Avatar, Button, Dialog, Icon, IconButton, PanelSection, PanelShell, Segmented, Switch, TextField, countChars } from '../../../ui/index.ts';
+import { rasterize, thumbUrl } from '../../../poster/index.ts';
+import { Avatar, Button, Dialog, Icon, IconButton, PanelSection, PanelShell, Segmented, Spinner, TextField, countChars, sushiSrc } from '../../../ui/index.ts';
+import { useThumb } from '../../ask/preview.tsx';
 import type { AppContextX } from '../../context.ts';
-import { latestDecision } from '../../room/events.ts';
+import { GuideCard } from '../../guide/GuideCard.tsx';
+import { isTitleDecided } from '../../guide/facts.ts';
+import { stepInfo } from '../../guide/steps.ts';
+import { FINISH_NAME } from '../../room/events.ts';
+import { snapshotName } from '../../room/legacy.ts';
 import { ProjectControls } from '../../shared/ProjectControls.tsx';
 import { PdfButton } from '../../print/index.tsx';
-import { defaultSnapshotName, evaluateChecks, timeLabel, type CheckRow } from './checks.ts';
 import { planFor, planKey, plannedFor } from '../narabe/plan.ts';
-import { useLowScreen } from '../../parts/lowScreen.ts';
+import { checksFor, checksLeft, defaultSnapshotName, evaluateChecks, quoteName, timeLabel, type CheckRow } from './checks.ts';
+import { drawMemento, mementoFileName, saveBlob } from './memento.ts';
 import s from './shiage.module.css';
 
+const STEP = stepInfo('shiage');
+
 const DISTANCES: { value: ViewDistance; label: string; text: string }[] = [
-  { value: 'fit', label: 'ふつう', text: '紙ぜんたいを画面に収めて見る' },
-  { value: '3m', label: '3m', text: '会場を通りすぎる人の目。題目と図がぱっと分かるか' },
-  { value: '1.5m', label: '1.5m', text: '前に立った人の目。本文がらくに読めるか' },
-  { value: 'actual', label: '実寸', text: '紙と同じ大きさ。細かいところを近くで確かめる' },
+  { value: 'fit', label: '全体表示', text: '用紙全体を表示しています' },
+  { value: '3m', label: '3m', text: '3m離れて見たときの目安です。タイトルと図が分かりますか' },
+  { value: '1.5m', label: '1.5m', text: 'ポスターの前に立ったときの目安です。本文が読めますか' },
+  { value: 'actual', label: '実寸', text: '印刷したときと同じ大きさです' },
 ];
 
-function useTitleDecided(ctx: AppContextX): boolean {
-  const { store } = ctx;
-  return useComputed(() => {
-    const d = latestDecision(store.snapshots.value, store.meta.value?.hostUid);
-    if (!d) return false;
-    const v = ctx.packs.pack.value.blocks.title.variants.find((x) => x.label === d.label);
-    // 決めた題目がいまのポスターに出ている（ほかの題目にためし・当てし直していない）
-    return !v || v.id === store.design.value.titleVariant;
-  }).value;
-}
-
-/** はみ出しているとき、「ならべる」の〔紙におさめる〕で直せるか（ならべるのパネルと同じ答えを使う） */
+/** はみ出しているとき、レイアウトの「はみ出しを自動調整」で直せるか（レイアウトのパネルと同じ答えを使う） */
 function useFitPlanKind(ctx: AppContextX): 'fits' | 'options' | null {
   const d = ctx.store.design.value;
   const m = ctx.metrics.value;
@@ -64,32 +66,61 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
   const ctx = c as AppContextX;
   const { store } = ctx;
   const isHost = store.isHost.value;
+  const locked = !!store.meta.value?.locked;
 
   useEffect(() => {
     ctx.tool.value = 'view';
+    // 色覚シミュレーションは、このステップを離れたら外す（ほかのステップで色を選ぶときに、うその色を見せない）
+    return () => {
+      ctx.cvd.value = null;
+    };
   }, [ctx]);
 
-  const decided = useTitleDecided(ctx);
-  const low = useLowScreen();
+  const decided = isTitleDecided(ctx);
   const fitPlan = useFitPlanKind(ctx);
-  const rows = evaluateChecks({ metrics: ctx.metrics.value, source: ctx.packs.source.value, titleDecided: decided, fitPlan });
-  const problems = rows.filter((r) => r.state === 'warn' && r.id !== 'realText').map((r) => `${r.main}: ${r.sub}`);
+  // 「いまやること」（guide/facts.ts）と同じ測り方: 文字の読み込みが済むまでは「確認中」
+  const m = ctx.metrics.value;
+  const rows = evaluateChecks({ metrics: m && m.fontsReady ? m : null, source: ctx.packs.source.value, titleDecided: decided, fitPlan });
+  const problems = rows.filter((r) => r.state === 'warn' && r.id !== 'realText').map((r) => `${r.miss}：${r.sub}`);
+
+  const finish = async () => {
+    if (!store.isHost.peek() || store.meta.peek()?.locked) return;
+    store.saveSnapshot(FINISH_NAME);
+    store.setLocked(true);
+  };
+
+  const primary = isHost ? (
+    locked ? (
+      <div class={s.hostFoot}>
+        <Button size="sm" variant="quiet" icon="lock" onClick={() => store.setLocked(false)} data-testid="shiage-unlock">
+          ロックを解除
+        </Button>
+      </div>
+    ) : (
+      <Button variant="primary" size="lg" block icon="check" onClick={() => void finish()} data-guide="finish" data-testid="finish">
+        完成にする
+      </Button>
+    )
+  ) : undefined;
 
   return (
     <PanelShell
       mission="shiage"
-      title="はなれて見て、のこす"
-      goal="会場で見る人の目で確かめて、のこす"
-      primary={<PdfButton ctx={ctx} problems={problems} variant={isHost ? 'primary' : 'plain'} />}
-      primaryNote={isHost ? 'A0 の紙 1 枚の PDF になる' : 'このパソコンの文字で PDF になる'}
+      title={STEP.heading}
+      who={STEP.who ?? undefined}
+      // 完成したあとは、「いまやること」の代わりに、完成の 1 行と、すぐ押せる「記念カードを保存」「PDFを作成」
+      guide={locked ? <FinishedCard ctx={ctx} problems={problems} isHost={isHost} /> : <GuideCard ctx={ctx} />}
+      primary={primary}
+      primaryNote={isHost && !locked ? '保存して、編集をロックします' : undefined}
       data-testid="panel-shiage"
     >
-      {/* 低い画面では、確かめの表を先に（スクロールしなくても見えるように） */}
-      {low ? <ChecksSection ctx={ctx} rows={rows} /> : <DistanceSection ctx={ctx} />}
-      {low ? <DistanceSection ctx={ctx} /> : <ChecksSection ctx={ctx} rows={rows} />}
+      <DistanceSection ctx={ctx} />
+      <ChecksSection ctx={ctx} rows={rows} isHost={isHost} />
+      <CvdSection ctx={ctx} />
       <SaveSection ctx={ctx} />
-      {isHost && <HostSection ctx={ctx} />}
-      <FileSection ctx={ctx} />
+      <div class={s.files}>
+        <ProjectControls ctx={ctx} testid="shiage-project" linkClass={s.link} />
+      </div>
     </PanelShell>
   );
 };
@@ -98,58 +129,117 @@ function DistanceSection({ ctx }: { ctx: AppContextX }) {
   const d = ctx.distance.value;
   const cur = DISTANCES.find((x) => x.value === d) ?? DISTANCES[0]!;
   return (
-    <PanelSection title="はなれて見る">
-      <Segmented<ViewDistance>
-        block
-        label="見る距離"
-        value={d}
-        onChange={(v) => {
-          ctx.distance.value = v;
-          if (v === 'fit') ctx.editor.peek()?.fit();
-        }}
-        options={DISTANCES.map((x) => ({ value: x.value, label: x.label }))}
-      />
+    <PanelSection title="離れて見る">
+      <div data-guide="distance" data-testid="distance" class={s.seg}>
+        <Segmented<ViewDistance>
+          block
+          label="見る距離"
+          value={d}
+          onChange={(v) => {
+            ctx.distance.value = v;
+            if (v === 'fit') ctx.editor.peek()?.fit();
+          }}
+          options={DISTANCES.map((x) => ({ value: x.value, label: x.label }))}
+        />
+      </div>
       <p class={s.line} data-testid="distance-note">
         {cur.text}
-        {d !== 'fit' && <span class={s.quiet}>（画面の大きさで変わる。だいたいの見え方）</span>}
       </p>
     </PanelSection>
   );
 }
 
-function ChecksSection({ ctx, rows }: { ctx: AppContextX; rows: CheckRow[] }) {
-  const trying = ctx.trying.value;
-  const warn = rows.filter((r) => r.state === 'warn').length;
+function CvdSection({ ctx }: { ctx: AppContextX }) {
+  const v = ctx.cvd.value;
   return (
-    <PanelSection title="チェック" note={warn === 0 && rows.every((r) => r.state === 'ok') ? 'ぜんぶ よい' : undefined}>
-      {trying && (
-        <p class={s.tryNote} data-testid="checks-trying">
-          <Icon name="eye" size={15} />
-          いまは、ためし中の「{trying.label}」で見ている
-        </p>
-      )}
-      <ul class={s.checks} data-testid="checks">
-        {rows.map((r) => (
-          <li class={s.check} data-state={r.state} data-check={r.id}>
-            <span class={s.mark} aria-hidden="true">
-              {r.state === 'ok' ? <Icon name="check" size={14} stroke={3} /> : r.state === 'warn' ? '!' : '…'}
-            </span>
-            <span class={s.text}>
-              <span class={s.main}>
-                {r.main}
-                <span class="ui-visually-hidden">{r.state === 'ok' ? '（できている）' : r.state === 'warn' ? '（直すとよい）' : '（測っている）'}</span>
+    <PanelSection title="色覚シミュレーション">
+      <div data-testid="cvd" class={s.seg}>
+        <Segmented<'none' | 'p' | 'd'>
+          block
+          label="色覚シミュレーション"
+          value={v ?? 'none'}
+          onChange={(x) => (ctx.cvd.value = x === 'none' ? null : x)}
+          options={[
+            { value: 'none', label: 'ふつう' },
+            { value: 'p', label: 'P型' },
+            { value: 'd', label: 'D型' },
+          ]}
+        />
+      </div>
+      <p class={s.line}>P型・D型は、赤と緑の区別がつきにくい見え方です。色だけで区別している所がないか確認できます</p>
+    </PanelSection>
+  );
+}
+
+function ChecksSection({ ctx, rows: all, isHost }: { ctx: AppContextX; rows: CheckRow[]; isHost: boolean }) {
+  const trying = ctx.trying.value;
+  // 本番の文章を読み込めるのはホストだけ。メンバーには、直せない「!」を見せない。
+  // 件数は「いまやること」の「あとN件」と同じ関数で数える（checks.ts）
+  const rows = checksFor(all, isHost);
+  const bad = rows.filter((r) => r.state !== 'ok');
+  const good = rows.filter((r) => r.state === 'ok');
+  const [openGood, setOpenGood] = useState(false);
+  const left = checksLeft(all, isHost);
+  return (
+    <PanelSection title="チェック" note={left !== null && left > 0 ? `あと${left}件` : left === 0 ? 'すべてOK' : undefined}>
+      <div data-guide="checks" class={s.checksWrap}>
+        {trying && (
+          <p class={s.tryNote} data-testid="checks-trying">
+            <Icon name="eye" size={15} />
+            プレビュー中の{quoteName(trying.label)}で確認しています
+          </p>
+        )}
+        <ul class={s.checks} data-testid="checks">
+          {bad.map((r) => (
+            <li class={s.bad} data-state={r.state} data-check={r.id}>
+              <span class={s.mark} aria-hidden="true">
+                {r.state === 'warn' ? '!' : <Spinner size={14} />}
               </span>
-              <span class={s.sub}>{r.sub}</span>
-              {r.state === 'warn' && (
-                <button type="button" class={s.fix} onClick={() => (ctx.panel.value = r.panel)} data-testid={`fix-${r.id}`}>
-                  {r.go}
-                  <Icon name="chevronRight" size={14} />
-                </button>
-              )}
-            </span>
-          </li>
-        ))}
-      </ul>
+              <span class={s.text}>
+                <span class={s.main}>
+                  {r.state === 'warn' ? r.miss : r.main}
+                  <span class="ui-visually-hidden">{r.state === 'warn' ? '（要確認）' : '（確認中）'}</span>
+                </span>
+                <span class={s.sub}>{r.sub}</span>
+                {r.state === 'warn' && (
+                  <Button size="sm" variant="plain" iconEnd="chevronRight" onClick={() => (ctx.panel.value = r.panel)} class={s.fix} data-testid={`fix-${r.id}`}>
+                    {r.go}
+                  </Button>
+                )}
+              </span>
+            </li>
+          ))}
+          {good.length > 0 && (
+            <li class={s.goodRow}>
+              <button type="button" class={s.goodToggle} aria-expanded={openGood ? 'true' : 'false'} onClick={() => setOpenGood((o) => !o)} data-testid="checks-ok">
+                <span class={s.okMark} aria-hidden="true">
+                  <Icon name="check" size={13} stroke={3} />
+                </span>
+                <span class={s.goodText}>
+                  {good.map((r, i) => (
+                    <span class={s.goodItem}>
+                      {r.main}
+                      {i < good.length - 1 ? '・' : ''}
+                    </span>
+                  ))}
+                </span>
+                <Icon name="chevronDown" size={16} class={openGood ? s.turned : undefined} />
+              </button>
+              <ul class={s.goodList} hidden={!openGood}>
+                {good.map((r) => (
+                  <li class={s.good} data-state="ok" data-check={r.id}>
+                    <span class={s.main}>
+                      {r.main}
+                      <span class="ui-visually-hidden">（OK）</span>
+                    </span>
+                    <span class={s.sub}>{r.sub}</span>
+                  </li>
+                ))}
+              </ul>
+            </li>
+          )}
+        </ul>
+      </div>
     </PanelSection>
   );
 }
@@ -160,7 +250,12 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
   const [touched, setTouched] = useState(false);
   const [restore, setRestore] = useState<Snapshot | null>(null);
   const [remove, setRemove] = useState<Snapshot | null>(null);
+  const [openAuto, setOpenAuto] = useState(false);
   const snaps = store.snapshots.value;
+  // 自分たちで保存したものを上に。自動保存（ステップの終わり・タイトルの決定）は、たたんだ 1 行の中へ
+  // （並びすぎると、自分で保存したものが見つからない）
+  const named = snaps.filter((x) => !x.auto);
+  const autos = snaps.filter((x) => x.auto);
   const members = store.members.value;
   const isHost = store.isHost.value;
   const canEdit = store.canEdit.value;
@@ -182,10 +277,13 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
   };
   const now = store.now();
   return (
-    <PanelSection title="のこす" note={snaps.length > 0 ? `${snaps.length} こ` : undefined}>
-      <div class={s.saveRow} data-testid="snap-form">
+    <PanelSection title="保存したデザイン" note={snaps.length > 0 ? `${snaps.length}件` : undefined}>
+      {/* ロック中は、保存の欄を出さない（押せない欄を見せない。下に理由の 1 行） */}
+      <div class={s.saveRow} data-testid="snap-form" hidden={!canEdit}>
         <TextField
           label="名前"
+          hideLabel
+          disabled={!canEdit}
           value={name}
           onInput={(v) => {
             setTouched(true);
@@ -197,46 +295,49 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
           class={s.saveField}
           data-testid="snap-name"
         />
-        <Button variant="plain" icon="save" onClick={save} disabled={!ok} data-testid="snap-save">
-          のこす
+        <Button variant="plain" icon="save" onClick={save} disabled={!ok || !canEdit} data-testid="snap-save">
+          保存
         </Button>
       </div>
       {snaps.length === 0 ? (
-        <p class={s.line}>のこすと、あとで いつでもこの形にもどせる</p>
+        <p class={s.line}>{canEdit ? '保存しておくと、いつでもこの状態に復元できます' : '編集がロックされているため、保存できません'}</p>
       ) : (
-        <ul class={s.snaps} data-testid="snaps">
-          {snaps.map((sn) => {
-            const m = members.find((x) => x.uid === sn.by);
-            const mine = sn.by === store.uid;
-            return (
-              <li class={s.snap} data-auto={sn.auto ? 'true' : undefined} data-snap={sn.id}>
-                <span class={s.snapWho}>{m ? <Avatar kind={m.avatar} name={m.name} size={26} /> : <span class={s.snapDot} />}</span>
-                <span class={s.snapText}>
-                  <span class={s.snapName}>{sn.name}</span>
-                  <span class={s.snapMeta}>
-                    {timeLabel(sn.at, now)}
-                    {m ? `・${mine ? 'あなた' : m.name}` : ''}
-                    {sn.auto ? '・自動' : ''}
-                  </span>
-                </span>
-                <Button size="sm" variant="quiet" onClick={() => setRestore(sn)} disabled={!canEdit} data-testid="snap-restore">
-                  これにもどす
-                </Button>
-                {(mine || isHost) && <IconButton icon="close" label={`「${sn.name}」を消す`} onClick={() => setRemove(sn)} disabled={!canEdit} data-testid="snap-remove" />}
-              </li>
-            );
-          })}
-        </ul>
+        <>
+          {named.length > 0 && (
+            <ul class={s.snaps} data-testid="snaps">
+              {named.map((sn) => (
+                <SnapRow key={sn.id} sn={sn} who={members.find((x) => x.uid === sn.by) ?? null} mine={sn.by === store.uid} canRemove={sn.by === store.uid || isHost} canEdit={canEdit} now={now} onRestore={setRestore} onRemove={setRemove} />
+              ))}
+            </ul>
+          )}
+          {autos.length > 0 && (
+            <div class={s.autoBox}>
+              <button type="button" class={s.autoToggle} aria-expanded={openAuto ? 'true' : 'false'} onClick={() => setOpenAuto((o) => !o)} data-testid="snaps-auto">
+                <Icon name="clock" size={15} />
+                <span>自動保存（{autos.length}件）</span>
+                <Icon name="chevronDown" size={16} class={openAuto ? s.turned : undefined} />
+              </button>
+              {openAuto && (
+                <ul class={s.snaps} data-testid="snaps" data-auto-list="true">
+                  {autos.map((sn) => (
+                    <SnapRow key={sn.id} sn={sn} who={null} mine={false} canRemove={isHost} canEdit={canEdit} now={now} onRestore={setRestore} onRemove={setRemove} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+          {!canEdit && <p class={s.line}>編集がロックされているため、保存・復元はできません</p>}
+        </>
       )}
       <Dialog
         open={!!restore}
         onClose={() => setRestore(null)}
-        title={restore ? `「${restore.name}」にもどす？` : ''}
-        text="みんなのポスターが、のこしたときの形になる。もどしたあとでも、上の「もどす」で今の形にもどせる"
+        title={restore ? `${quoteName(snapshotName(restore.name))}を復元しますか？` : ''}
+        text="全員のポスターが、保存したときの状態になります。「元に戻す」で今の状態に戻せます"
         actions={
           <>
             <Button variant="quiet" onClick={() => setRestore(null)}>
-              やめる
+              キャンセル
             </Button>
             <Button
               variant="primary"
@@ -247,7 +348,7 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
               }}
               data-testid="snap-restore-go"
             >
-              もどす
+              復元する
             </Button>
           </>
         }
@@ -255,12 +356,12 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
       <Dialog
         open={!!remove}
         onClose={() => setRemove(null)}
-        title={remove ? `「${remove.name}」を消す？` : ''}
-        text="のこした形が消える。ポスターは変わらない"
+        title={remove ? `${quoteName(snapshotName(remove.name))}を削除しますか？` : ''}
+        text="保存したデザインが削除されます。ポスターは変わりません"
         actions={
           <>
             <Button variant="quiet" onClick={() => setRemove(null)}>
-              やめる
+              キャンセル
             </Button>
             <Button
               variant="danger"
@@ -270,7 +371,7 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
               }}
               data-testid="snap-remove-go"
             >
-              消す
+              削除
             </Button>
           </>
         }
@@ -279,21 +380,173 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
   );
 }
 
-function HostSection({ ctx }: { ctx: AppContextX }) {
-  const locked = !!ctx.store.meta.value?.locked;
+/**
+ * 保存したデザインの 1 行。自動保存は、だれの変更かを言わない
+ * （自動保存はホストの画面が書くので、記録の by はいつもホスト。メンバーが変えた案まで「ホスト」と出てしまうため）
+ */
+function SnapRow({
+  sn,
+  who,
+  mine,
+  canRemove,
+  canEdit,
+  now,
+  onRestore,
+  onRemove,
+}: {
+  sn: Snapshot;
+  who: { avatar: import('../../../contracts/room.ts').SushiAvatar; name: string } | null;
+  mine: boolean;
+  canRemove: boolean;
+  canEdit: boolean;
+  now: number;
+  onRestore: (sn: Snapshot) => void;
+  onRemove: (sn: Snapshot) => void;
+}) {
+  const label = snapshotName(sn.name);
   return (
-    <PanelSection title="進行役だけ">
-      <Switch label="鍵をかける" hint="進行役のほかは、見るだけになる。PDF にする前に" checked={locked} onChange={(v) => ctx.store.setLocked(v)} data-testid="shiage-lock" />
-    </PanelSection>
+    <li class={s.snap} data-auto={sn.auto ? 'true' : undefined} data-snap={sn.id}>
+      <span class={s.snapWho}>{who && !sn.auto ? <Avatar kind={who.avatar} name={who.name} size={26} /> : <span class={s.snapDot} />}</span>
+      <span class={s.snapText}>
+        <span class={s.snapName}>{label}</span>
+        <span class={s.snapMeta}>
+          {timeLabel(sn.at, now)}
+          {sn.auto ? '・自動保存' : who ? `・${mine ? 'あなた' : `${who.name}さん`}` : ''}
+        </span>
+      </span>
+      <Button size="sm" variant="quiet" onClick={() => onRestore(sn)} disabled={!canEdit} data-testid="snap-restore">
+        復元
+      </Button>
+      {canRemove && <IconButton icon="close" label={`${quoteName(label)}を削除`} onClick={() => onRemove(sn)} disabled={!canEdit} data-testid="snap-remove" />}
+    </li>
   );
 }
 
-function FileSection({ ctx }: { ctx: AppContextX }) {
-  // 作品をまるごと（絵ごと）ファイルにのこす・ひらく。処理は進行役の道具と共通（src/app/shared/project.ts）
+// ───── 完成の記念 ─────
+
+/** いちばん古い保存（ふつうは最初のステップの終わりの自動保存）のデザイン */
+function firstDesign(ctx: AppContextX): DesignState | null {
+  const snaps = ctx.store.snapshots.value;
+  if (snaps.length === 0) return null;
+  const oldest = snaps.reduce((a, b) => (b.at < a.at ? b : a));
+  try {
+    return normalizeDesign(JSON.parse(oldest.design), ctx.store.design.peek());
+  } catch {
+    return null;
+  }
+}
+
+function FinishedCard({ ctx, problems, isHost }: { ctx: AppContextX; problems: string[]; isHost: boolean }) {
+  const { store } = ctx;
+  const [busy, setBusy] = useState(false);
+  const [compare, setCompare] = useState(false);
+  const first = useComputed(() => firstDesign(ctx)).value;
+
+  const save = async () => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const d = store.design.peek();
+      const el = document.querySelector<HTMLElement>('[data-testid=stage] .poster');
+      let poster: Blob | string | null = el ? await rasterize(el, 1600) : null;
+      if (!poster) {
+        poster = await thumbUrl(d, ctx.packs.pack.peek(), 1200);
+      }
+      const members = store.members.peek().filter((m) => m.device !== 'phone');
+      const blob = await drawMemento({
+        poster,
+        members: members.map((m) => ({ name: m.name, avatar: m.avatar, src: sushiSrc(m.avatar) })),
+        date: new Date(),
+        paper: d.theme.palette.paper,
+        orientation: d.orientation,
+      });
+      if (!blob || !saveBlob(blob, mementoFileName(new Date()))) ctx.toast({ text: '記念の画像を作れませんでした。もう一度お試しください', tone: 'warn' });
+      else ctx.toast({ text: '記念の画像を保存しました', tone: 'good', ttl: 3000 });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
-    <div class={s.files}>
-      <ProjectControls ctx={ctx} testid="shiage-project" linkClass={s.link} />
+    <div class={s.memento} data-testid="memento">
+      <p class={s.mementoText}>
+        <span class={s.okMark} aria-hidden="true">
+          <Icon name="check" size={13} stroke={3} />
+        </span>
+        完成しました！ おつかれさまでした
+      </p>
+      {isHost && (
+        <div class={s.mementoRow}>
+          <PdfButton ctx={ctx} problems={problems} variant="primary" block={false} />
+        </div>
+      )}
+      {/* 何が保存されるかが分かるように、小さい見本（ポスター + メンバーのアイコン）を添える */}
+      <div class={s.mementoSave}>
+        <MementoMini ctx={ctx} />
+        <span class={s.mementoSaveText}>
+          <Button variant={isHost ? 'plain' : 'primary'} icon="download" busy={busy} onClick={() => void save()} data-testid="memento-save">
+            記念の画像を保存
+          </Button>
+          <span class={s.mementoNote}>ポスターとメンバーのアイコンが入った1枚</span>
+        </span>
+      </div>
+      {first && (
+        <div class={s.mementoRow}>
+          <Button variant="quiet" icon="compare" onClick={() => setCompare(true)} data-testid="compare-first">
+            最初のデザインと比べる
+          </Button>
+        </div>
+      )}
+      {compare && first && <CompareDialog ctx={ctx} first={first} onClose={() => setCompare(false)} />}
     </div>
+  );
+}
+
+/** 記念の画像の小さい見本（左にポスター、右にメンバーのアイコン。保存される 1 枚と同じ並び） */
+function MementoMini({ ctx }: { ctx: AppContextX }) {
+  const d = ctx.store.design.value;
+  const thumb = useThumb(ctx, d, true, 240);
+  const members = ctx.store.members.value.filter((m) => m.device !== 'phone').slice(0, 4);
+  return (
+    <span class={s.mementoMini} aria-hidden="true" data-testid="memento-mini">
+      <span class={s.mementoMiniPoster} data-orientation={d.orientation} style={{ background: d.theme.palette.paper }}>
+        {thumb.url && <img src={thumb.url} alt="" onError={thumb.broken} />}
+      </span>
+      <span class={s.mementoMiniFaces}>
+        {members.map((m) => (
+          <img key={m.uid} src={sushiSrc(m.avatar)} alt="" />
+        ))}
+      </span>
+    </span>
+  );
+}
+
+function CompareDialog({ ctx, first, onClose }: { ctx: AppContextX; first: DesignState; onClose: () => void }) {
+  const before = useThumb(ctx, first, true, 720);
+  const now = useThumb(ctx, ctx.store.design.value, true, 720);
+  const pic = (t: { url: string | null; broken: () => void }, label: string) => (
+    <figure class={s.cmpFig}>
+      <span class={s.cmpImg}>{t.url ? <img src={t.url} alt={label} onError={t.broken} /> : <Spinner size={22} />}</span>
+      <figcaption>{label}</figcaption>
+    </figure>
+  );
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="最初のデザインと比べる"
+      class={s.cmpDialog}
+      actions={
+        <Button variant="primary" onClick={onClose}>
+          閉じる
+        </Button>
+      }
+    >
+      <div class={s.cmp} data-testid="compare">
+        {pic(before, '最初')}
+        {pic(now, '完成')}
+      </div>
+    </Dialog>
   );
 }
 

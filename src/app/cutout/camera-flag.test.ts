@@ -48,9 +48,9 @@ describe('送った絵が届いたか（「レーンにのった」は、ぜん�
 import { doneTitle } from './logic.ts';
 describe('できあがりの画面の題', () => {
   it('届くまでは「できた」と言わない', () => {
-    expect(doneTitle('sending')).toBe('おくっている');
-    expect(doneTitle('slow')).toBe('おくっている');
-    expect(doneTitle(null)).toBe('おくっている');
-    expect(doneTitle('arrived')).toBe('できた');
+    expect(doneTitle('sending')).toBe('送信中');
+    expect(doneTitle('slow')).toBe('送信中');
+    expect(doneTitle(null)).toBe('送信中');
+    expect(doneTitle('arrived')).toBe('完了');
   });
 });

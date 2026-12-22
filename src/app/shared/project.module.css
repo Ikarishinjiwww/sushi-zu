@@ -17,11 +17,11 @@
   color: var(--ui-ink-3);
 }
 .line[data-ok='true'] {
-  color: var(--ui-wasabi);
+  color: var(--ui-ok);
   font-weight: 700;
 }
 .line[data-ok='false'] {
-  color: var(--ui-maguro);
+  color: var(--ui-danger);
   font-weight: 700;
 }
 /* この端末の控え: 時刻と絵の数を 1 行で */
@@ -32,7 +32,7 @@
   margin-top: 12px;
   padding: 12px;
   border-radius: 14px;
-  background: var(--ui-shari-2);
+  background: var(--ui-surface-3);
 }
 .backupHead {
   display: flex;
@@ -58,8 +58,8 @@
   margin: 0 0 12px;
   padding: 12px 12px 12px 14px;
   border-radius: 14px;
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
 }
 .browserBody {
   display: flex;

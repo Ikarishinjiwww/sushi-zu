@@ -60,12 +60,12 @@ export const SUSHI_LABEL: Record<SushiAvatar, string> = {
 export type MissionId = 'lobby' | 'daimoku' | 'narabe' | 'funiki' | 'sushi' | 'shiage';
 
 export const MISSIONS: { id: MissionId; name: string; minutes: number; goal: string }[] = [
-  { id: 'lobby', name: 'あつまる', minutes: 2, goal: 'みんながそろうのを待つ' },
-  { id: 'daimoku', name: '題目', minutes: 4, goal: '題目を3つから1つ選ぶ' },
-  { id: 'narabe', name: 'ならべる', minutes: 8, goal: 'たて・よこと、ならべ方を決める' },
-  { id: 'funiki', name: 'ふんいき', minutes: 10, goal: '色・文字・線のふんいきを決める' },
-  { id: 'sushi', name: 'すしと絵', minutes: 10, goal: 'すしの絵をのせて、呼び名を決める' },
-  { id: 'shiage', name: 'しあげ', minutes: 5, goal: '遠くから見て確かめ、保存する' },
+  { id: 'lobby', name: '集合', minutes: 2, goal: 'メンバーがそろうのを待ちます' },
+  { id: 'daimoku', name: 'タイトル', minutes: 4, goal: 'ポスターのタイトルを、3つの案から選びます' },
+  { id: 'narabe', name: 'レイアウト', minutes: 8, goal: '用紙の向きと、ブロックの並びを決めます' },
+  { id: 'funiki', name: 'スタイル', minutes: 10, goal: '色やフォントなど、全体のスタイルを決めます' },
+  { id: 'sushi', name: 'イラスト', minutes: 10, goal: 'イラストを用意して、ポスターに置きます' },
+  { id: 'shiage', name: '仕上げ', minutes: 5, goal: '離れて見て確認し、保存します' },
 ];
 
 export interface RoomMeta {
@@ -80,6 +80,17 @@ export interface RoomMeta {
   helperAliveAt: number;
   /** しあげで鍵をかけたら true（ホスト以外は変えられない） */
   locked: boolean;
+  /**
+   * いまのステップが始まった時刻（サーバーの時刻、ms）。setMission が、mission と同じ書きこみで書く。
+   * 12/22 より前に作った部屋には無い（無ければ 0 として扱い、「このステップになってから」は履歴などから推し量る）。
+   */
+  missionAt?: number;
+  /**
+   * ホストが「決定」を押して決めたもの。無い欄は、まだ決めていない。
+   * 「決まった」と見なすのは、ここの値が、いまのデザインの値と同じあいだだけ（あとから元に戻したら、決まっていないに戻る）。
+   * 保存の名前（「題目「…」」）から読むやり方は、名前が 12 字で切れると読めなくなるので、やめる（古い部屋のためにだけ残す）。
+   */
+  decided?: { title?: TitleVariantId; orientation?: 'landscape' | 'portrait' };
 }
 
 export interface Member {
@@ -90,6 +101,12 @@ export interface Member {
   /** 'pc' か 'phone'（画面の幅で決める） */
   device: 'pc' | 'phone';
   joinedAt: number;
+  /**
+   * つないだスマホ（その人のカメラ）のときだけ: 持ち主（パソコンのほう）の uid。
+   * 自分のパソコンに出た QR で開いたスマホは、別のメンバーにならず、持ち主のカメラになる。
+   * こういう人は store.members に入れない（人数・投票・♡ に数えない）。store.companions に入る。
+   */
+  owner?: string;
 }
 
 export interface Cursor {
@@ -156,6 +173,11 @@ export interface ArtStyle {
   promptEn: string;
   /** このふんいきを決めた絵（あとの絵を、これにそろえて描く）。消されていたら無いものとして扱う */
   anchorAssetId?: string;
+  /**
+   * タッチの棚から選んだときの、見本の id（src/ai/prompts.ts の ART_REPERTOIRE の id。英小文字と数字、24 字以内）。
+   * anchorAssetId が無い（または消された）あいだは、この見本（public/art-styles/ref/<id>.webp）にそろえて描く。
+   */
+  sampleId?: string;
   at: number;
 }
 

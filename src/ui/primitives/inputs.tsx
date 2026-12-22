@@ -285,7 +285,7 @@ export function TextField({ label, value, onInput, max, placeholder, hint, error
         </label>
         {max !== undefined && (
           <span id={`${id}-c`} class={cx(s.counter, over && s.counterOver)} aria-live="polite">
-            {n} / {max}
+            {n}/{max}
           </span>
         )}
       </div>
@@ -316,7 +316,7 @@ export function TextField({ label, value, onInput, max, placeholder, hint, error
         />
         {type === 'password' && reveal && (
           <button type="button" class={s.revealBtn} onClick={() => setShown(!shown)} aria-pressed={shown ? 'true' : 'false'} disabled={disabled}>
-            {shown ? 'かくす' : '見る'}
+            {shown ? '非表示' : '表示'}
           </button>
         )}
         {children}
@@ -371,7 +371,7 @@ export function TextArea({ label, value, onInput, max, placeholder, hint, error,
         </label>
         {max !== undefined && (
           <span id={`${id}-c`} class={cx(s.counter, over && s.counterOver)} aria-live="polite">
-            {n} / {max}
+            {n}/{max}
           </span>
         )}
       </div>

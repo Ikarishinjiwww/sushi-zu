@@ -21,21 +21,21 @@ export interface AvatarProps {
 
 /** お皿に乗ったすし（その人の印） */
 export function Avatar({ kind, name, size = 36, host, away, appear, ring = true, class: cls }: AvatarProps) {
-  const label = name ? `${name}（${SUSHI_LABEL[kind]}${host ? '・進行役' : ''}）` : SUSHI_LABEL[kind];
+  const label = name ? `${name}（${SUSHI_LABEL[kind]}${host ? '・ホスト' : ''}）` : SUSHI_LABEL[kind];
   return (
     <span
-      class={cx(s.avatar, away && s.away, appear && s.appear, cls)}
-      style={{ width: `${size}px`, height: `${size}px`, '--av-ring': ring ? SUSHI_COLORS[kind].bg : 'var(--ui-line)' }}
+      class={cx(s.avatar, away && s.away, appear && s.appear, !ring && s.noRing, cls)}
+      style={{ width: `${size}px`, height: `${size}px` }}
       role="img"
       aria-label={label}
       title={label}
     >
-      <Sushi kind={kind} size={Math.round(size * 0.8)} />
+      <Sushi kind={kind} size={Math.round(size * 0.84)} class={s.avatarSushi} />
       {host && (
         <span class={s.hostMark} aria-hidden="true">
           <svg width="62%" height="62%" viewBox="0 0 12 12">
-            <path d="M3 11V1.6" stroke="#fff" stroke-width="1.6" stroke-linecap="round" />
-            <path d="M3.4 1.8 10 4.4 3.4 7z" fill="#f2c14e" />
+            <path d="M3.2 10.6V1.8" stroke="#fff" stroke-width="1.7" stroke-linecap="round" />
+            <path d="M3.6 2 9.8 4.5 3.6 7z" fill="#fff" />
           </svg>
         </span>
       )}
@@ -64,7 +64,7 @@ export function AvatarStack({ people, size = 28, max = 5, bg, class: cls }: Avat
         </span>
       ))}
       {rest > 0 && (
-        <span class={s.more} style={{ width: `${size}px`, height: `${size}px` }} aria-label={`ほか ${rest} 人`}>
+        <span class={s.more} style={{ width: `${size}px`, height: `${size}px` }} aria-label={`ほか${rest}人`}>
           +{rest}
         </span>
       )}
@@ -83,16 +83,30 @@ export interface SushiCursorProps {
   class?: string;
 }
 
-/** みんなのカーソル。矢印の上にすしが乗り、名札が付く。先っぽが (x, y) */
+/** カーソルの矢印の色（名札の色より一段濃く。白いポスターの上でも見える） */
+const ARROW: Record<SushiAvatar, string> = {
+  maguro: '#f0607e',
+  ebi: '#f78a55',
+  tamago: '#ebc03a',
+  ikura: '#f27744',
+  kappa: '#3fbf86',
+  salmon: '#f59a72',
+  ika: '#5fafF6',
+  anago: '#b98a5c',
+};
+
+/** みんなのカーソル。矢印の先に、すしの乗った丸い台と名札。先っぽが (x, y) */
 export function SushiCursor({ kind, name, note, x = 0, y = 0, class: cls }: SushiCursorProps) {
-  const c = SUSHI_COLORS[kind];
+  const c = SUSHI_COLORS[kind] ?? SUSHI_COLORS.maguro;
   return (
-    <div class={cx(s.cursor, cls)} style={{ transform: `translate3d(${x}px, ${y}px, 0)` }} aria-hidden="true">
-      <svg class={s.cursorArrow} width="22" height="24" viewBox="0 0 22 24">
-        <path d="M2.5 2.2 19 11.6l-7 1.7-3.6 7.2z" fill={c.bg} stroke="#fff" stroke-width="2.2" stroke-linejoin="round" />
+    <div class={cx(s.cursor, cls)} style={{ transform: `translate3d(${x}px, ${y}px, 0)`, '--cur': c.bg }} aria-hidden="true">
+      <svg class={s.cursorArrow} width="18" height="20" viewBox="0 0 20 22">
+        <path d="M3 2.6c0-.9 1-1.4 1.7-.8l12.6 10.1c.8.6.3 1.8-.7 1.8h-5.4l-3 5.6c-.4.8-1.6.7-1.9-.1L3 2.6z" fill={ARROW[kind] ?? c.bg} stroke="#fff" stroke-width="2" stroke-linejoin="round" />
       </svg>
       <div class={s.cursorRider}>
-        <Sushi kind={kind} size={26} class={s.cursorSushi} />
+        <span class={s.puck}>
+          <Sushi kind={kind} size={26} class={s.cursorSushi} />
+        </span>
         <span class={s.tag} style={{ background: c.bg, color: c.fg }}>
           {name}
           {note && <span class={s.tagNote}>{note}</span>}

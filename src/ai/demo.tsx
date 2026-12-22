@@ -1,11 +1,13 @@
 /**
  * 「ことばでたのむ」の確認ページ（demo/ai.html）。見た目は最低限。
  *   #r=… が無ければ単機モードの部屋を作る（このページが進行役）。
- *   ?as=<uid>   この uid で入る（同じブラウザで組員のふりをする。e2e 用）
+ *   ?as=<uid>   この uid で入る（同じブラウザでメンバーのふりをする。e2e 用）
  *   ?spy=1      外へは出さず、練習用の役を「外の役」として差しこみ、送った中身を覚える（e2e 用。鍵の欄には何か入れる）
  *   &kinari=1   （spy といっしょに）読みとり役の返事の案の名前を「生成りと藍」「AIの青」に書きかえる（画面の文字の安全弁の確かめ用）
+ *   &gate=film|dirty|empty|clipped（spy といっしょに）描き役の返す絵を、門番の確かめ用の絵（testing.ts の gatePicture）に替える
  * ポスターを描いて測る道具（probe）は本物を使う。描いた絵と測った値を覚える（e2e 用）。
- * e2e のために window.__aiDemo（store / helper / probe / state() / sent / renders / loadOtherPack()）を置く。
+ * e2e のために window.__aiDemo（store / helper / probe / state() / sent / renders / gates / loadOtherPack()）を置く。
+ * gates = 門番が測った値（描いた 1 枚ごと。ふちの透明度の平均・不透明な点の割合・判定）。
  */
 import { h, render } from 'preact';
 import { useEffect, useState } from 'preact/hooks';
@@ -27,6 +29,8 @@ import { createAdapter, defaultDesign, openRoom } from '../store/room.ts';
 import type { RoomStoreX } from '../store/room.ts';
 import { createHelperHost } from './index.ts';
 import { createMockFetch } from './mock.ts';
+import { gatePicture, painterOk } from './testing.ts';
+import type { GateInfo } from './work.ts';
 
 const q = new URLSearchParams(location.search);
 let link: RoomLink | null = parseLink(location.hash);
@@ -82,6 +86,12 @@ const spyFetch: typeof fetch | undefined =
         return (input: RequestInfo | URL, init?: RequestInit) => {
           const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
           sent.push({ url, body: typeof init?.body === 'string' ? init.body : '' });
+          // 門番の確かめ: 描き役（画像の呼び出し）の返事だけ、決まった形の絵に替える（つながりの確かめ・読みとり役はそのまま）
+          const gate = q.get('gate');
+          if (gate && url.includes('openai') && init?.method === 'POST' && /image_generation/.test(typeof init.body === 'string' ? init.body : '')) {
+            const kind = (['film', 'dirty', 'empty', 'clipped', 'clean'] as const).find((k) => k === gate) ?? 'clean';
+            return mock(input, init).then(async () => painterOk(await gatePicture(kind)));
+          }
           if (q.get('kinari') !== '1' || !url.includes('anthropic')) return mock(input, init);
           // 案の名前に、画面に出してはいけない字が入った返事を作る（読みとり役が台本を守らなかったとき）
           return mock(input, init).then(async (res) => {
@@ -102,7 +112,8 @@ const spyFetch: typeof fetch | undefined =
         };
       })()
     : undefined;
-const helper: HelperHost = createHelperHost({ store, cutout, probe, fetch: spyFetch });
+const gates: GateInfo[] = [];
+const helper: HelperHost = createHelperHost({ store, cutout, probe, fetch: spyFetch, onGate: (g) => void gates.push(g) });
 
 /** ほかの画面が内容包を読みこんで使っている状態を作る（確かめ用）: 見えるところに描き、測る */
 async function loadOtherPack(pack: ContentPack): Promise<{ shown: boolean; measured: boolean }> {
@@ -124,7 +135,7 @@ async function loadOtherPack(pack: ContentPack): Promise<{ shown: boolean; measu
   return { shown: (el.textContent ?? '').length > 0, measured: !!m.metrics };
 }
 
-void store.join({ name: asUid ? '組員' : '進行役', avatar: asUid ? 'ebi' : 'maguro', device: 'pc' });
+void store.join({ name: asUid ? 'メンバー' : '進行役', avatar: asUid ? 'ebi' : 'maguro', device: 'pc' });
 helper.start();
 
 function state() {
@@ -151,11 +162,12 @@ declare global {
       state: typeof state;
       sent: Sent[];
       renders: Rendered[];
+      gates: GateInfo[];
       loadOtherPack: typeof loadOtherPack;
     };
   }
 }
-window.__aiDemo = { store, helper, probe: realProbe, state, sent, renders, loadOtherPack };
+window.__aiDemo = { store, helper, probe: realProbe, state, sent, renders, gates, loadOtherPack };
 
 const TARGETS: { id: AiTarget; name: string }[] = [
   { id: 'theme', name: 'ふんいき' },
@@ -405,7 +417,7 @@ function App() {
     <div>
       <h1>ことばでたのむ</h1>
       <p class="muted">
-        部屋 {link!.roomId}（単機）・{store.isHost.value ? '進行役' : '組員'}・受けつけ {store.helperAlive.value ? 'あり' : 'なし'}
+        部屋 {link!.roomId}（単機）・{store.isHost.value ? '進行役' : 'メンバー'}・受けつけ {store.helperAlive.value ? 'あり' : 'なし'}
       </p>
       {store.isHost.value && <Settings />}
       <Ask />

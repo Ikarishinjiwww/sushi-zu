@@ -1,15 +1,20 @@
 /**
- * 上のバー。ミッションのお皿（だれでも押せる。押すと自分の画面だけ、その道具が開く）、のこり時間、
- * 部屋にいる人とつながり、もどす。進行役には「つぎへ」と進行役の道具。
- * 進行役がお皿を押したときは、みんなを進めるか・自分だけ見るかを 1 回たずねる（まちがえて全員を動かさない）。
+ * 上のバー。ステップの並び（だれでも押せる。メンバーは自分の画面だけ、そのステップのパネルが開く）、残り時間、
+ * メンバーとつながり、「元に戻す」、「？」（使い方）。ホストには「次のステップへ」とホストメニュー。
+ * ホストがステップの並びを押したときは、全員を動かすか・自分だけ開くかを 1 回たずねる（まちがえて全員を動かさない）。
+ * 「次のステップへ」は、必須の行が全部できたら主ボタンの色になる（押せばすぐ進む。並びを押せば戻れる）。
  */
 import { useComputed } from '@preact/signals';
 import { useState } from 'preact/hooks';
 import { MISSIONS, type MissionId } from '../../contracts/room.ts';
-import { Button, Dialog, MemberList, RoomBar } from '../../ui/index.ts';
+import { Button, Dialog, HelpSheet, MemberList, RoomBar } from '../../ui/index.ts';
+import { STEPS, useGuide } from '../guide/index.ts';
+import { goNextStep } from '../guide/GuideCard.tsx';
 import type { AppContextX } from '../context.ts';
 import { useConnection, useMemberViews, useRecentError, connectionText, usePendingSlow, WRITE_FAILED } from './hooks.ts';
 import { undoText } from './events.ts';
+import { undoMine } from './undoMark.ts';
+import { historyLabel } from './legacy.ts';
 import s from '../app.module.css';
 
 export function Bar({ ctx }: { ctx: AppContextX }) {
@@ -22,6 +27,8 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
   const sendingSlow = usePendingSlow(ctx);
   const [membersOpen, setMembersOpen] = useState(false);
   const [askMove, setAskMove] = useState<MissionId | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const g = useGuide(ctx);
   const history = store.history.value;
   // 押せるかは store が決める（つながっていて、変えてよくて、履歴がある）。つながっていないあいだは、古い見え方で上書きしないよう押せない
   const canUndo = store.canUndo.value;
@@ -36,13 +43,18 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
       return 0;
     }
   }).value;
-  const endsAt = meta && meta.missionEndsAt > 0 ? meta.missionEndsAt - skew : 0;
+  // 完成したあと（仕上げでロック）は、もう計るものが無いので、タイマーを出さない（ロックを解除すれば、また出る）
+  const finished = mission === 'shiage' && !!meta?.locked;
+  const endsAt = !finished && meta && meta.missionEndsAt > 0 ? meta.missionEndsAt - skew : 0;
 
-  const next = () => {
-    const i = MISSIONS.findIndex((m) => m.id === mission);
-    const n = MISSIONS[i + 1];
-    if (n) void store.setMission(n.id);
+  const next = () => void goNextStep(ctx);
+  const [askUndo, setAskUndo] = useState(false);
+  const undoNow = () => {
+    const ok = undoMine(store);
+    ctx.toast(ok ? { text: '1つ前の状態に戻しました', tone: 'info', ttl: 3000 } : { text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
   };
+  const undoTop = history[0];
+  const undoWho = undoTop ? store.members.value.find((m) => m.uid === undoTop.by)?.name : undefined;
 
   const onStep = (id: MissionId) => {
     if (isHost && id !== mission) setAskMove(id);
@@ -58,33 +70,40 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
         viewing={ctx.panel.value}
         isHost={isHost}
         onStep={onStep}
-        onNext={next}
+        // 集合のあいだは、パネルの「始める」で進める（同じ操作を 2 か所に置かない）。ステップ 2 からはバーの「次のステップへ」
+        onNext={mission === 'lobby' ? undefined : next}
+        nextReady={isHost && g.done}
+        onHelp={() => setHelpOpen(true)}
+        onUndoBlocked={() => ctx.toast({ text: offline ? '接続が切れているため、元に戻せません' : '元に戻せる操作がありません', tone: 'info', ttl: 3000 })}
         endsAt={endsAt}
         members={members}
         onMembers={() => setMembersOpen(true)}
         connection={conn}
         canUndo={canUndo}
         undoHint={undoText(history[0], store.members.value, store.uid)}
-        undoBlocked={offline ? 'つながっていないあいだは、もどせない' : undefined}
+        undoBlocked={offline ? '接続が切れているため、元に戻せません' : undefined}
         onUndo={() => {
-          ctx.toast(store.undo() ? { text: 'ひとつ前にもどした', tone: 'info', ttl: 3000 } : { text: 'いまは、もどせない', tone: 'info', ttl: 3000 });
+          // いちばん新しい変更がほかの人のものなら、1 回たずねる（ホストの決定などを、だまって戻さない）
+          const top = store.history.peek()[0];
+          if (top && top.by !== store.uid) setAskUndo(true);
+          else undoNow();
         }}
         onHost={() => (ctx.hostDrawer.value = true)}
         status={
           writeFailed && (conn !== 'offline' || writeFailed !== WRITE_FAILED) ? (
             <span data-testid="write-note">{writeFailed}</span>
           ) : sendingSlow && conn !== 'offline' ? (
-            <span data-testid="sending-note">送っているところ…</span>
+            <span data-testid="sending-note">送信中…</span>
           ) : undefined
         }
       />
       <Dialog
         open={membersOpen}
         onClose={() => setMembersOpen(false)}
-        title={`部屋にいる人（${members.length} 人）`}
+        title={`ルームのメンバー（${members.length}人）`}
         actions={
           <Button variant="primary" onClick={() => setMembersOpen(false)}>
-            とじる
+            閉じる
           </Button>
         }
       >
@@ -93,11 +112,42 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
           {connectionText(ctx)}
         </p>
       </Dialog>
+      <HelpSheet
+        open={helpOpen}
+        onClose={() => setHelpOpen(false)}
+        steps={STEPS.map((st, i) => ({ no: i + 1, name: st.name, line: st.line }))}
+        current={Math.max(0, MISSIONS.findIndex((m) => m.id === mission)) + 1}
+        isHost={isHost}
+      />
+      <Dialog
+        open={askUndo}
+        onClose={() => setAskUndo(false)}
+        title="元に戻しますか？"
+        text={undoTop ? `${undoWho ? `${undoWho}さん` : 'ほかのメンバー'}の変更（${historyLabel(undoTop.label)}）を元に戻します。全員のポスターが変わります` : ''}
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => setAskUndo(false)}>
+              やめる
+            </Button>
+            <Button
+              variant="primary"
+              icon="undo"
+              onClick={() => {
+                setAskUndo(false);
+                undoNow();
+              }}
+              data-testid="undo-confirm"
+            >
+              元に戻す
+            </Button>
+          </>
+        }
+      />
       <Dialog
         open={askMove !== null}
         onClose={() => setAskMove(null)}
-        title={`「${askName}」へ`}
-        text="みんなの画面も、このミッションに進める？ 自分だけ見ることもできる"
+        title={`ステップ「${askName}」`}
+        text="全員の画面をこのステップに切り替えるか、自分の画面だけで開くかを選んでください"
         actions={
           <>
             <Button
@@ -107,7 +157,7 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
                 setAskMove(null);
               }}
             >
-              自分だけ見る
+              自分だけ開く
             </Button>
             <Button
               variant="primary"
@@ -118,7 +168,7 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
               }}
               data-testid="move-everyone"
             >
-              みんなを進める
+              全員をこのステップへ
             </Button>
           </>
         }

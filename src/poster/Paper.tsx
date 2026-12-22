@@ -107,7 +107,8 @@ function Washi({ w, h, strength, uid }: { w: number; h: number; strength: number
 export const Paper = memo(function Paper({ theme, w, h, uid }: { theme: ThemeTokens; w: number; h: number; uid: string }) {
   const k = theme.background.kind;
   const s = theme.background.strength;
-  if (k === 'plain' || !(s > 0)) return null;
+  // グラデーションは .poster の背景（CSS の linear-gradient）で描く。PDF でもベクターのまま
+  if (k === 'plain' || k === 'gradient' || !(s > 0)) return null;
   return (
     <svg class="p-paper" width={w} height={h} viewBox={`0 0 ${w} ${h}`} aria-hidden="true">
       {k === 'grid' ? <Grid w={w} h={h} strength={s} /> : null}

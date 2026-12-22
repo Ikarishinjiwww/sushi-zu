@@ -1,184 +1,295 @@
 /**
- * ミッション 4「すしと絵」。紙に描いた絵を撮って、レーンからポスターへ置く。協力者の呼び名を決める。
+ * ステップ 5「イラスト」。イラストを用意して（撮る・言葉でリクエスト・画像を追加）、一覧からポスターへ置く。
  *
- * - 舞台の道具は「絵を置く・動かす」（stickers）
- * - 選んだ絵: 大きく・小さく・回す・手前へ・文字のうしろへ／前へ・しあげる・ことばで直す・けす
- * - レーン: 引っぱって置く（舞台・場所・ことばの欄へ）。押すとメニュー
- * - 場所: 協力者 3 人の印・図の行 3 つの札・グループの印
- * - 呼び名: A・B・C か、すしの名前か
- * - いちばん下に「ことばでたのむ」（絵をたのむ・しあげる・直す）
+ *   見出し → いまやること（GuideCard）→ 3 つの入口 → イラスト一覧 → アイコン（協力者・図の行・グループ）
+ *   → 協力者の呼び方 → リクエストしたイラスト → タッチを選ぶ（見本の棚）
+ *   （まだイラストが無いあいだは、タッチの棚を一覧のすぐ下に出す）
+ *
+ * - 舞台の道具は「イラストを置く・動かす」（stickers）
+ * - 選んだイラストの操作は、パネルではなく、舞台の上の、そのイラストのそばの帯に出す（押す場所と、変わる物を近くに置くため）。
+ *   帯は編集の舞台（src/editor）が描く（「文字の後ろへ」「外す」と、大きさ・回転のつまみ）。ここからは ctx.stickerTools で
+ *   「前面へ」「清書する」「言葉で修正」を足す
+ * - いちばん下に「言葉でリクエスト」（イラストを描く・清書・修正）
  */
 import { useComputed } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import type { PanelComponent } from '../../../contracts/app.ts';
 import type { AssetMeta } from '../../../contracts/assets.ts';
 import type { SlotId } from '../../../contracts/design.ts';
-import { inviteUrl } from '../../../store/index.ts';
-import { Button, Chip, Dialog, Icon, Popover, PanelSection, PanelShell, QRCard, Segmented, type Box, type IconName } from '../../../ui/index.ts';
+import { ART_GROUPS, ART_STYLES, styleFromSample } from '../../../ai/styles.ts';
+import { camLinkFor } from '../../phone/camLink.ts';
+import { Button, Dialog, Icon, Popover, PanelSection, PanelShell, QRCard, Segmented, StyleShelf, type Box, type IconName } from '../../../ui/index.ts';
+import { requestsFor } from '../../ask/logic.ts';
+import type { AppContextX } from '../../context.ts';
+import { GuideCard } from '../../guide/GuideCard.tsx';
+import { stepInfo } from '../../guide/steps.ts';
 import { useCutoutSheet } from '../../shared/cutoutSheet.ts';
-import {
-  LaneStrip,
-  aspectOf,
-  askAboutAsset,
-  assetDrag,
-  assignSlot,
-  finishAsset,
-  focusAsk,
-  placeOnSheet,
-  removeStickerUndoable,
-  rotateBy,
-  scaleAboutCentre,
-  slotLabels,
-} from '../../lane/index.ts';
+import { LaneStrip, askAboutAsset, assetDrag, assignSlot, finishAsset, focusAsk, placeOnSheet, slotLabels } from '../../lane/index.ts';
 import { AskResultsSeam, AskSeam } from './AskSeam.tsx';
+import { askOffReason } from '../../ask/offReason.ts';
+import { recommendedTouch } from './touch.ts';
 import s from './sushi.module.css';
 
-const EXAMPLES = ['まぐろのにぎり', 'えびとたまごも', 'のれん', '湯のみ', 'はしとしょうゆ'];
+const STEP = stepInfo('sushi');
+const EXAMPLES = ['まぐろのにぎり', 'えびとたまご', 'のれん', '湯のみ'];
+const EMPTY_LANE = 'まだイラストがありません。スマホで撮るか、言葉でリクエストしてみましょう';
+export const ART_ASK_PLACEHOLDER = '言葉でリクエスト（例：まぐろとえび）';
 
-const Sushi: PanelComponent = ({ ctx }) => {
+type Ctx = AppContextX;
+
+const Sushi: PanelComponent = ({ ctx: c }) => {
+  const ctx = c as Ctx;
   const { store } = ctx;
-  const [adding, setAdding] = useState(false);
+  const [phoneQr, setPhoneQr] = useState(false);
   const [cutout, setCutout] = useState(false);
   // 写真の画面は、はじめて開くときに読む（読めるまでの一瞬は何も出さない）
-  const CutoutSheet = useCutoutSheet(adding || cutout);
+  const CutoutSheet = useCutoutSheet(cutout);
 
-  // この道具のあいだは、舞台で絵を置く・動かす
+  // このステップのあいだは、舞台でイラストを置く・動かす。選んだイラストのそばの帯に、このステップの操作を足す
   useEffect(() => {
     ctx.tool.value = 'stickers';
+    const tools = (stickerId: string) => {
+      const st = ctx.store.design.peek().stickers[stickerId];
+      const assetId = st?.assetId;
+      if (!assetId) return [];
+      return [
+        { id: 'raise', label: '前面へ', onClick: () => ctx.store.raiseSticker(stickerId) },
+        { id: 'finish', label: '清書する', icon: 'pencil' as const, onClick: () => void finishAsset(ctx, assetId) },
+        { id: 'ask', label: '言葉で修正', icon: 'ask' as const, onClick: () => askAboutAsset(ctx, assetId) },
+      ];
+    };
+    ctx.stickerTools.value = tools;
     return () => {
       if (ctx.tool.peek() === 'stickers') ctx.tool.value = 'view';
+      if (ctx.stickerTools.peek() === tools) ctx.stickerTools.value = null;
     };
   }, [ctx]);
 
-  const selId = ctx.selectedSticker.value;
-  const sticker = selId ? store.design.value.stickers[selId] ?? null : null;
   const count = store.assets.value.length;
+  const asked = useComputed(() => requestsFor(store.requests.value ?? [], 'sticker').length > 0).value;
+
+  // 言葉でリクエストが使えないとき（ホストが設定していない・ホストがいない）は、入口も「使えない」見た目と、同じ理由の 1 行
+  const askOff = askOffReason(ctx);
+  const askArt = () => {
+    if (askOff) return;
+    // 欄はパネルの下に固定してある。カーソルを置く。欄が本当に無いときだけ、読みこみ直しを勧める
+    if (!focusAsk()) ctx.toast({ text: 'リクエストの欄が見つかりません。ページを再読み込みしてください', tone: 'warn' });
+  };
 
   return (
     <PanelShell
       mission="sushi"
-      title="絵をのせる"
-      goal="撮った絵がレーンに来る。引っぱってポスターへ置く"
-      primary={
-        <div class={s.foot}>
-          <AskSeam ctx={ctx} target="sticker" examples={EXAMPLES} placeholder="たとえば「のれん」" />
-        </div>
-      }
+      title={STEP.heading}
+      who={STEP.who ?? undefined}
+      guide={<GuideCard ctx={ctx} />}
+      ask={<AskSeam ctx={ctx} target="sticker" examples={EXAMPLES} placeholder={ART_ASK_PLACEHOLDER} />}
       data-testid="panel-sushi"
     >
-      <PanelSection title="レーン" note={count > 0 ? '引っぱって置く・押すとメニュー' : undefined}>
-        <LaneStrip ctx={ctx} onAdd={() => setAdding(true)} addLabel="絵をいれる" />
-        {count > 0 && !sticker && <p class={s.hint}>ポスターの上へ引っぱると置ける。指なら、少し押さえてから</p>}
+      {/* 3 つの入口は、イラストが 0 個でも何個でも、いつもここに出す（「いまやること」の行は文だけで、ここが光る。
+          行はできるとたたまれるので、2 枚目を足したい人・あとから来た人が入口を見失わないように） */}
+      <Ways compact={count > 0} askOff={askOff?.text ?? null} onPhone={() => setPhoneQr(true)} onAsk={askArt} onFile={() => setCutout(true)} />
+      <PanelSection title="イラスト一覧" note={count > 0 ? `${count}個` : undefined}>
+        <div data-guide="lane" class={s.lane}>
+          {count > 0 ? <LaneStrip ctx={ctx} /> : <p class={s.empty} data-testid="lane-empty">{EMPTY_LANE}</p>}
+        </div>
       </PanelSection>
-      {sticker && <SelectedSection ctx={ctx} stickerId={sticker.id} />}
-      <SlotsSection ctx={ctx} />
+      {/* まだ 1 つも無いあいだは、タッチを先に（描く前に選ぶもの）。
+          イラストがそろってきたら、一覧からドラッグして落とす先（アイコン）を一覧のすぐ下に置き、棚は下の「言葉でリクエスト」の欄のそばへ */}
+      {count === 0 && <TouchSection ctx={ctx} />}
+      {count > 0 && <SlotsSection ctx={ctx} />}
       <NamesSection ctx={ctx} />
-      <StyleSection ctx={ctx} />
-      <PanelSection title="たのんだ絵">
-        <AskResultsSeam ctx={ctx} target="sticker" onUse={(assetId) => placeOnSheet(ctx, assetId)} />
-        <p class={s.hint}>下の欄にことばで書くと、絵の案が出る。出た絵は、レーンの絵と同じように置ける</p>
-      </PanelSection>
-      {adding && (
-        <AddPicture
-          ctx={ctx}
-          onClose={() => setAdding(false)}
-          onFile={() => {
-            setAdding(false);
-            setCutout(true);
-          }}
-        />
+      {asked && (
+        <PanelSection title="リクエストしたイラスト">
+          <AskResultsSeam ctx={ctx} target="sticker" onUse={(assetId) => placeOnSheet(ctx, assetId)} />
+        </PanelSection>
       )}
+      {count === 0 && <SlotsSection ctx={ctx} />}
+      {count > 0 && <TouchSection ctx={ctx} />}
+      {phoneQr && <PhoneDialog ctx={ctx} onClose={() => setPhoneQr(false)} />}
       {cutout && CutoutSheet && <CutoutSheet ctx={ctx} source="file" onClose={() => setCutout(false)} />}
     </PanelShell>
   );
 };
 
-// ───── 選んだ絵 ─────
+// ───── 3 つの入口 ─────
 
-function SelectedSection({ ctx, stickerId }: { ctx: Parameters<PanelComponent>[0]['ctx']; stickerId: string }) {
-  const { store } = ctx;
-  const box = useRef<HTMLDivElement>(null);
-  // 絵を選んだら、操作の 1 段目が見えるところまで、パネルを少しだけ動かす（レーンはなるべく見えたまま）
-  useEffect(() => {
-    const t = setTimeout(() => {
-      const el = box.current;
-      if (!el) return;
-      let sc: HTMLElement | null = el.parentElement;
-      while (sc && !(getComputedStyle(sc).overflowY === 'auto' || getComputedStyle(sc).overflowY === 'scroll')) sc = sc.parentElement;
-      if (!sc) return;
-      const r = el.getBoundingClientRect();
-      const c = sc.getBoundingClientRect();
-      const want = c.bottom - 96;
-      if (r.top > want) sc.scrollBy({ top: r.top - want, behavior: 'smooth' });
-      else if (r.top < c.top) sc.scrollBy({ top: r.top - c.top - 8, behavior: 'smooth' });
-    }, 60);
-    return () => clearTimeout(t);
-  }, [stickerId]);
-  const st = store.design.value.stickers[stickerId];
-  const meta = st ? store.assets.value.find((a) => a.id === st.assetId) ?? null : null;
-  const canEdit = store.canEdit.value;
-  const owner = (() => {
-    void store.locks.value;
-    return store.lockOwner(stickerId);
-  })();
-  // 自分の uid なら、同じ人の別の窓（タブ）が持っている
-  const ownerName = owner && owner !== store.uid ? store.members.value.find((m) => m.uid === owner)?.name ?? 'だれか' : null;
-  if (!st) return null;
-  const aspect = aspectOf(meta);
-  const disabled = !canEdit || !!owner;
-  const size = (f: number) => {
-    const cur = store.design.peek().stickers[stickerId];
-    if (!cur) return;
-    const next = scaleAboutCentre(cur, aspect, f);
-    if (next) store.updateSticker(stickerId, next);
-  };
-  const turn = (d: number) => {
-    const cur = store.design.peek().stickers[stickerId];
-    if (cur) store.updateSticker(stickerId, { rot: rotateBy(cur.rot, d) });
-  };
-  const back = st.layer === 'back';
-  const btn = (icon: IconName, label: string, run: () => void, testid: string, opts: { off?: boolean; flip?: boolean } = {}) => (
-    <button type="button" class={s.tool} onClick={run} disabled={opts.off ?? disabled} data-testid={testid}>
-      <Icon name={icon} size={18} class={opts.flip ? s.flip : undefined} />
-      <span>{label}</span>
-    </button>
-  );
+/** compact: イラストが 1 個でも入ったあと。同じ場所のまま低い形（アイコンと文字を横に並べる）にして、一覧とアイコンの欄を上げる */
+function Ways({ compact, askOff, onPhone, onAsk, onFile }: { compact?: boolean; askOff?: string | null; onPhone: () => void; onAsk: () => void; onFile: () => void }) {
+  // label は折ってよい所で区切る（せまいパネルでは「言葉で／リクエスト」の 2 行に。文の途中では折らない）
+  const ways: { icon: IconName; label: string[]; run: () => void; testid: string }[] = [
+    { icon: 'phone', label: ['スマホで', '撮る'], run: onPhone, testid: 'add-phone' },
+    { icon: 'ask', label: ['言葉で', 'リクエスト'], run: onAsk, testid: 'add-ask' },
+    { icon: 'upload', label: ['画像を', '追加'], run: onFile, testid: 'add-file' },
+  ];
   return (
-    <PanelSection title="選んだ絵" note={meta?.label}>
-      <div ref={box} class={s.selected} data-testid="selected-sticker" data-sticker-id={stickerId}>
-        {owner && (
-          <p class={s.lockNote}>
-            <Icon name="lock" size={14} />
-            {ownerName ? `${ownerName}が動かしている` : 'ほかの窓で使っている'}
-          </p>
-        )}
-        <div class={s.tools}>
-          {btn('plus', '大きく', () => size(1.1), 'sel-bigger', { off: disabled || st.w >= 2400 })}
-          {btn('minus', '小さく', () => size(1 / 1.1), 'sel-smaller', { off: disabled || st.w <= 60 })}
-          {btn('rotate', '左へ回す', () => turn(-15), 'sel-rot-left')}
-          {btn('rotate', '右へ回す', () => turn(15), 'sel-rot-right', { flip: true })}
-          {btn('layout', '手前へ', () => store.raiseSticker(stickerId), 'sel-raise')}
-          {btn(back ? 'eye' : 'sheet', back ? '文字の前へ' : '文字のうしろへ', () => store.updateSticker(stickerId, { layer: back ? 'front' : 'back' }), 'sel-layer')}
-        </div>
-        <div class={s.toolRow}>
-          <Button size="sm" variant="plain" icon="fan" onClick={() => meta && finishAsset(ctx, meta.id)} disabled={!meta} data-testid="sel-finish">
-            しあげる
-          </Button>
-          <Button size="sm" variant="plain" icon="ask" onClick={() => meta && askAboutAsset(ctx, meta.id, meta.label)} disabled={!meta} data-testid="sel-ask">
-            ことばで直す
-          </Button>
-          <Button size="sm" variant="quiet" icon="close" onClick={() => removeStickerUndoable(ctx, stickerId)} disabled={disabled} data-testid="sel-remove">
-            はずす
-          </Button>
-        </div>
+    <div class={s.waysWrap}>
+    <div class={s.ways} data-compact={compact ? 'true' : undefined} data-guide="add-art" data-testid="add-picture" role="group" aria-label="イラストを用意する">
+      {ways.map((w) => (
+        <button
+          type="button"
+          class={s.way}
+          onClick={w.run}
+          data-testid={w.testid}
+          disabled={w.testid === 'add-ask' && !!askOff}
+          aria-describedby={w.testid === 'add-ask' && askOff ? 'add-ask-off' : undefined}
+        >
+          <span class={s.wayIcon} aria-hidden="true">
+            <Icon name={w.icon} size={compact ? 18 : 22} />
+          </span>
+          <span class={s.wayLabel}>
+            {w.label.map((part) => (
+              <span class={s.wayPart}>{part}</span>
+            ))}
+          </span>
+        </button>
+      ))}
+    </div>
+    {askOff && (
+      <p class={s.waysOff} id="add-ask-off" data-testid="add-ask-off">
+        言葉でリクエスト：{askOff}
+      </p>
+    )}
+    </div>
+  );
+}
+
+/** 「スマホで撮る」: QR コードだけを大きく。読み取ると、スマホが撮影の画面で開く */
+function PhoneDialog({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
+  // 自分のパソコンに出す QR には、自分を入れる（読んだスマホは、別のメンバーではなく自分のカメラになる。役 P2）
+  const me = ctx.store.me.value;
+  const camUrl = camLinkFor({ link: ctx.link, uid: ctx.store.uid, me: me ? { name: me.name, avatar: me.avatar } : null, fallback: ctx.inviteUrl });
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title="スマホで撮る"
+      actions={
+        <Button variant="primary" onClick={onClose} data-testid="cam-close">
+          閉じる
+        </Button>
+      }
+    >
+      <div class={s.camQr} data-testid="cam-qr">
+        <QRCard url={camUrl} size={168} caption="スマホのカメラで読み取ると、撮影の画面が開きます" />
+        <p class={s.camTip}>
+          <PaperIcon />
+          <span>紙に描いたイラストを撮ると、全員のイラスト一覧に届きます</span>
+        </p>
       </div>
+    </Dialog>
+  );
+}
+
+/** 紙とペンの小さな絵（説明の文の代わりに、何を撮るのかを見せる） */
+function PaperIcon() {
+  return (
+    <svg class={s.paperIcon} width="40" height="32" viewBox="0 0 40 32" aria-hidden="true">
+      <rect x="3" y="4" width="26" height="24" rx="2" fill="#fff" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.5" transform="rotate(-6 16 16)" />
+      <path d="M9 19c3-5 8-6 12-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+      <path d="M27 6l8 8-12 12-4 1 1-4z" fill="var(--ui-mint-soft)" stroke="var(--ui-primary-ink)" stroke-width="1.4" stroke-linejoin="round" />
+    </svg>
+  );
+}
+
+// ───── タッチを選ぶ ─────
+
+const SHELF_ITEMS = ART_STYLES.map((x) => ({ id: x.id, label: x.label, group: x.group, url: x.thumb }));
+
+function TouchSection({ ctx }: { ctx: Ctx }) {
+  const { store } = ctx;
+  const style = store.artStyle.value;
+  const sampleId = style?.sampleId ?? null;
+  const sample = sampleId ? ART_STYLES.find((x) => x.id === sampleId) ?? null : null;
+  const rec = useComputed(() => recommendedTouch(store.design.value.theme)).value;
+  const canEdit = store.canEdit.value;
+  // 選んだあとは、1 行にたたむ（棚は大きいので、ほかのものを下に押しやらない）
+  const [open, setOpen] = useState(!style);
+  // 外れたら棚を開く。ほかの人が選んだ・リクエストの案から決まったときは、たたんで名前を見せる
+  useEffect(() => {
+    setOpen(!style);
+  }, [!!style]);
+
+  if (style && !open) {
+    return (
+      <PanelSection title="イラストのタッチ">
+        <div class={s.touchNow} data-testid="art-style">
+          <span class={s.touchThumb}>{sample ? <img src={sample.thumb} alt="" draggable={false} /> : <Icon name="sparkle" size={22} />}</span>
+          <span class={s.touchText}>
+            <b>{style.label}</b>
+            <span>これから描くイラストは、このタッチでそろいます</span>
+          </span>
+          <Button size="sm" variant="plain" onClick={() => setOpen(true)} disabled={!canEdit} data-testid="art-style-change">
+            変更
+          </Button>
+        </div>
+      </PanelSection>
+    );
+  }
+  return (
+    <div class={s.shelfWrap}>
+      <StyleShelf
+        columns={3}
+        items={SHELF_ITEMS}
+        groups={ART_GROUPS}
+        value={sampleId}
+        recommended={rec ? [rec] : []}
+        disabled={!canEdit}
+        onPick={(id) => {
+          if (id === sampleId) {
+            store.setArtStyle(null);
+            return;
+          }
+          store.setArtStyle(styleFromSample(id));
+          setOpen(false);
+        }}
+      />
+      {style && (
+        <div class={s.shelfFoot}>
+          <Button size="sm" variant="quiet" onClick={() => store.setArtStyle(null)} disabled={!canEdit} data-testid="art-style-reset">
+            タッチを外す
+          </Button>
+          <Button size="sm" variant="plain" onClick={() => setOpen(false)} data-testid="art-style-close">
+            閉じる
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ───── 協力者の呼び方 ─────
+
+function NamesSection({ ctx }: { ctx: Ctx }) {
+  const { store } = ctx;
+  const mode = store.design.value.flags.participantNames;
+  const parts = ctx.packs.pack.value.participants;
+  const keys = ['A', 'B', 'C'] as const;
+  const letters = keys.map((k) => parts?.[k]?.letter || k).join('・');
+  const sushi = keys.map((k) => parts?.[k]?.sushi || parts?.[k]?.letter || k).join('・');
+  return (
+    <PanelSection title="協力者の呼び方">
+      <div data-guide="names">
+      <Segmented<'letter' | 'sushi'>
+        block
+        label="協力者の呼び方"
+        value={mode}
+        onChange={(v) => store.setFlag('participantNames', v)}
+        options={[
+          { value: 'letter', label: letters, disabled: !store.canEdit.value },
+          { value: 'sushi', label: 'すしの名前', disabled: !store.canEdit.value },
+        ]}
+      />
+      </div>
+      <p class={s.hint} data-testid="names-preview">
+        ポスターでは「{mode === 'letter' ? letters : sushi}」と表示されます
+      </p>
     </PanelSection>
   );
 }
 
-// ───── 場所 ─────
+// ───── アイコン ─────
 
-function ArtThumb({ ctx, asset, size = 56 }: { ctx: Parameters<PanelComponent>[0]['ctx']; asset: AssetMeta; size?: number }) {
+function ArtThumb({ ctx, asset, size = 56 }: { ctx: Ctx; asset: AssetMeta; size?: number }) {
   const src = ctx.store.assetSrc(asset.id).value ?? asset.thumb;
   const ink = ctx.store.design.value.theme.palette.ink;
   if (asset.lineArt && src) {
@@ -188,7 +299,7 @@ function ArtThumb({ ctx, asset, size = 56 }: { ctx: Parameters<PanelComponent>[0
   return <img class={s.thumbImg} src={src} alt={asset.label} style={{ maxWidth: `${size}px`, maxHeight: `${size}px` }} draggable={false} />;
 }
 
-function SlotsSection({ ctx }: { ctx: Parameters<PanelComponent>[0]['ctx'] }) {
+function SlotsSection({ ctx }: { ctx: Ctx }) {
   const { store } = ctx;
   const labels = useComputed(() => slotLabels(ctx.packs.pack.value)).value;
   const slots = store.design.value.slots;
@@ -197,12 +308,12 @@ function SlotsSection({ ctx }: { ctx: Parameters<PanelComponent>[0]['ctx'] }) {
   const [open, setOpen] = useState<{ id: SlotId; anchor: Box } | null>(null);
   const dragging = !!assetDrag.value;
   const groups: { key: string; title: string; ids: SlotId[] }[] = [
-    { key: 'people', title: '協力者の印', ids: ['participant:A', 'participant:B', 'participant:C'] },
-    { key: 'rows', title: '図の行の札', ids: ['place:self', 'place:screen', 'place:beyond'] },
-    { key: 'group', title: 'グループの印', ids: ['group'] },
+    { key: 'people', title: '協力者', ids: ['participant:A', 'participant:B', 'participant:C'] },
+    { key: 'rows', title: '図の行', ids: ['place:self', 'place:screen', 'place:beyond'] },
+    { key: 'group', title: 'グループ', ids: ['group'] },
   ];
   return (
-    <PanelSection title="場所" note={dragging ? 'ここに落とすと、その場所の絵になる' : '押すか、絵を引っぱってくる'}>
+    <PanelSection title="アイコン" note={dragging ? 'ここにドロップできます' : undefined}>
       <div class={s.slotGroups} data-dragging={dragging ? 'true' : undefined}>
         {groups.map((g) => (
           <div class={s.slotGroup} data-group={g.key}>
@@ -217,16 +328,17 @@ function SlotsSection({ ctx }: { ctx: Parameters<PanelComponent>[0]['ctx'] }) {
                     data-drop-slot={id}
                     data-filled={a ? 'true' : undefined}
                     data-testid={`slot-${id}`}
-                    aria-label={`${labels[id].label}（${labels[id].sub}）${a ? `: ${a.label}` : ': まだない'}`}
+                    aria-label={`${labels[id].label}（${labels[id].sub}）${a ? `：${a.label}` : '：未設定'}`}
                     onClick={(e) => {
                       const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
                       setOpen({ id, anchor: { x: r.left, y: r.top, w: r.width, h: r.height } });
                     }}
                   >
                     <span class={s.tileArt} style={a ? { background: paper } : undefined}>
-                      {a ? <ArtThumb ctx={ctx} asset={a} size={52} /> : <span class={s.tileEmpty}><Icon name="plus" size={18} /></span>}
+                      {a ? <ArtThumb ctx={ctx} asset={a} size={40} /> : <span class={s.tileEmpty}><Icon name="plus" size={16} /></span>}
                     </span>
-                    <span class={s.tileLabel}>{labels[id].label}</span>
+                    {/* 「グループのアイコン」は、組の見出し（グループ）と重なるので、タイルでは「のアイコン」を落とす */}
+                    <span class={s.tileLabel}>{labels[id].label.replace(/のアイコン$/, '')}</span>
                   </button>
                 );
               })}
@@ -239,19 +351,19 @@ function SlotsSection({ ctx }: { ctx: Parameters<PanelComponent>[0]['ctx'] }) {
   );
 }
 
-function SlotPopover({ ctx, slot, anchor, label, onClose }: { ctx: Parameters<PanelComponent>[0]['ctx']; slot: SlotId; anchor: Box; label: string; onClose: () => void }) {
+function SlotPopover({ ctx, slot, anchor, label, onClose }: { ctx: Ctx; slot: SlotId; anchor: Box; label: string; onClose: () => void }) {
   const { store } = ctx;
   const assets = store.assets.value;
   const cur = store.design.value.slots[slot] ?? null;
   const paper = store.design.value.theme.palette.paper;
   const canEdit = store.canEdit.value;
   return (
-    <Popover open anchor={anchor} onClose={onClose} label={`「${label}」の絵をえらぶ`} prefer={['left', 'bottom', 'top']} width={268} autoFocus data-testid="slot-popover">
-      <p class={s.popTitle}>「{label}」に使う絵</p>
+    <Popover open anchor={anchor} onClose={onClose} label={`「${label}」のイラストを選ぶ`} prefer={['left', 'bottom', 'top']} width={268} autoFocus data-testid="slot-popover">
+      <p class={s.popTitle}>「{label}」に使うイラスト</p>
       {assets.length === 0 ? (
-        <p class={s.hint}>レーンに絵がまだない。紙に描いて撮ると、ここからえらべる</p>
+        <p class={s.hint}>まだイラストがありません。スマホで撮るか、言葉でリクエストしてみましょう</p>
       ) : (
-        <div class={s.pickGrid} role="listbox" aria-label="レーンの絵">
+        <div class={s.pickGrid} role="listbox" aria-label="イラスト一覧">
           {assets.map((a, i) => (
             <button
               type="button"
@@ -285,130 +397,11 @@ function SlotPopover({ ctx, slot, anchor, label, onClose }: { ctx: Parameters<Pa
             }}
             data-testid="slot-clear"
           >
-            はずす
+            外す
           </Button>
         </div>
       )}
     </Popover>
-  );
-}
-
-// ───── 呼び名 ─────
-
-function NamesSection({ ctx }: { ctx: Parameters<PanelComponent>[0]['ctx'] }) {
-  const { store } = ctx;
-  const mode = store.design.value.flags.participantNames;
-  const parts = ctx.packs.pack.value.participants;
-  const keys = ['A', 'B', 'C'] as const;
-  const letters = keys.map((k) => parts?.[k]?.letter || k).join('・');
-  const sushi = keys.map((k) => parts?.[k]?.sushi || parts?.[k]?.letter || k).join('・');
-  return (
-    <PanelSection title="協力者の呼び名">
-      <Segmented<'letter' | 'sushi'>
-        block
-        label="協力者の呼び名"
-        value={mode}
-        onChange={(v) => store.setFlag('participantNames', v)}
-        options={[
-          { value: 'letter', label: letters, disabled: !store.canEdit.value },
-          { value: 'sushi', label: 'すしの名前', disabled: !store.canEdit.value },
-        ]}
-      />
-      <p class={s.hint} data-testid="names-preview">
-        {mode === 'letter' ? `ポスターの中では「${letters}」と書く。印は丸に文字` : `ポスターの中では「${sushi}」と書く。印はすしの形`}
-      </p>
-    </PanelSection>
-  );
-}
-
-// ───── 絵のふんいき ─────
-
-function StyleSection({ ctx }: { ctx: Parameters<PanelComponent>[0]['ctx'] }) {
-  const style = ctx.store.artStyle.value;
-  if (!style) return null;
-  return (
-    <PanelSection title="絵のふんいき">
-      <div class={s.styleRow} data-testid="art-style">
-        <Chip label={style.label} selected lead={<Icon name="fan" size={16} />} />
-        <Button size="sm" variant="quiet" onClick={() => ctx.store.setArtStyle(null)} data-testid="art-style-reset">
-          えらび直す
-        </Button>
-      </div>
-      <p class={s.hint}>あとの絵は、これにそろう</p>
-    </PanelSection>
-  );
-}
-
-// ───── 絵をいれる ─────
-
-function AddPicture({ ctx, onClose, onFile }: { ctx: Parameters<PanelComponent>[0]['ctx']; onClose: () => void; onFile: () => void }) {
-  const [view, setView] = useState<'menu' | 'phone'>('menu');
-  const camUrl = (() => {
-    try {
-      const base = `${location.origin}${location.pathname}`;
-      return inviteUrl({ ...ctx.link, mode: 'cam' }, base);
-    } catch {
-      return ctx.inviteUrl.includes('#') ? `${ctx.inviteUrl}&m=cam` : ctx.inviteUrl;
-    }
-  })();
-  const ways: { icon: IconName; title: string; text: string; run: () => void; testid: string }[] = [
-    { icon: 'phone', title: 'スマホで撮る', text: 'QR をスマホでうつすと、すぐ撮れる', run: () => setView('phone'), testid: 'add-phone' },
-    { icon: 'image', title: 'このパソコンの画像', text: '写真や画像のファイルからとりこむ', run: onFile, testid: 'add-file' },
-    {
-      icon: 'ask',
-      title: 'ことばでたのむ',
-      text: '「のれん」のように書くと、絵の案が出る',
-      run: () => {
-        onClose();
-        setTimeout(() => focusAsk(), 60);
-      },
-      testid: 'add-ask',
-    },
-  ];
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      title={view === 'menu' ? '絵をいれる' : 'スマホで撮る'}
-      actions={
-        view === 'phone' ? (
-          <>
-            <Button variant="quiet" icon="chevronLeft" onClick={() => setView('menu')}>
-              もどる
-            </Button>
-            <Button variant="primary" onClick={onClose}>
-              とじる
-            </Button>
-          </>
-        ) : (
-          <Button variant="quiet" onClick={onClose}>
-            やめる
-          </Button>
-        )
-      }
-    >
-      {view === 'menu' ? (
-        <div class={s.ways} data-testid="add-picture">
-          {ways.map((w) => (
-            <button type="button" class={s.way} onClick={w.run} data-testid={w.testid}>
-              <span class={s.wayIcon}>
-                <Icon name={w.icon} size={24} />
-              </span>
-              <span class={s.wayText}>
-                <b>{w.title}</b>
-                <span>{w.text}</span>
-              </span>
-              <Icon name="chevronRight" size={18} />
-            </button>
-          ))}
-        </div>
-      ) : (
-        <div class={s.camQr} data-testid="cam-qr">
-          <QRCard url={camUrl} size={128} caption="スマホのカメラでうつすと、絵を撮る画面がひらく" />
-          <p class={s.hint}>撮った絵は、みんなのレーンに流れてくる。紙は白、ペンはこいめがきれいに抜ける</p>
-        </div>
-      )}
-    </Dialog>
   );
 }
 

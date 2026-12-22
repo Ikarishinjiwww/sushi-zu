@@ -27,9 +27,10 @@ import type { CallTuning } from './http.ts';
 import { createMockFetch } from './mock.ts';
 import { PAINTER, READER } from './prompts.ts';
 import { listModels } from './services.ts';
+import { loadSampleRef } from './styles.ts';
 import { MOCK_KEY, cleanKey, makeLedger, makeVault, normalizeSettings } from './vault.ts';
 import { NOTE, processRequest, sayPartial } from './work.ts';
-import type { WorkContext } from './work.ts';
+import type { GateInfo, WorkContext } from './work.ts';
 
 export { repairColors } from './repair.ts';
 export { checkPlan } from './plan.ts';
@@ -85,6 +86,10 @@ export interface HelperDeps {
   now?: () => number;
   storage?: Storage;
   tuning?: Partial<HelperTuning>;
+  /** タッチの見本の参照（public/art-styles/ref/<id>.webp）を読む。テストで差しかえる */
+  loadSample?: (id: string, signal: AbortSignal) => Promise<string | null>;
+  /** 門番が測った値（確かめ用のページ・テストだけが使う） */
+  onGate?: (info: GateInfo) => void;
 }
 
 type HelperState = 'off' | 'needs-keys' | 'ready' | 'busy' | 'error';
@@ -152,6 +157,8 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
   const painterTuning = (): CallTuning => ({ timeoutMs: tune.painterTimeoutMs, backoffMs: tune.backoffMs, retryAfterCapMs: tune.retryAfterCapMs });
   const fetchFor = (key: string) => (key === MOCK_KEY ? mockFetch : realFetch);
   const painterSlot = slots(tune.maxPainters);
+  // 見本はこのサイトの中の静的なファイル（外のサービスではない）。ふつうの fetch で読む
+  const loadSample = deps.loadSample ?? ((id: string, signal: AbortSignal) => loadSampleRef(id, undefined, signal));
 
   // ───── 受けつけ ─────
 
@@ -196,6 +203,8 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
         signal: ctl.signal,
         probeTimeoutMs: tune.probeTimeoutMs,
         pointedWaitMs: tune.pointedWaitMs,
+        loadSample,
+        onGate: deps.onGate,
         onSaved: (card) => {
           // 終わったあと（止めた・こけた）に届いた絵は、カードにならないので片づける
           if (ended) store.removeAsset(card.assetId);
@@ -349,7 +358,7 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
 
   // ───── 同じブラウザのタブどうしで、処理役は 1 つだけ（Web Locks があれば） ─────
 
-  // 組員のタブは処理役にならないので、ホストのタブだけが札を取りにいく（組員が札を持ったままにしない）
+  // メンバーのタブは処理役にならないので、ホストのタブだけが札を取りにいく（メンバーが札を持ったままにしない）
   let releaseLock: (() => void) | null = null;
   let lockAbort: AbortController | null = null;
   let lockToken = 0;

@@ -25,6 +25,22 @@ export const FONTS: Record<FontId, FontFace> = {
   dela: { family: 'Dela Gothic One', weights: [400], kind: 'gothic' },
   'kaisei-decol': { family: 'Kaisei Decol', weights: [400, 500, 700], kind: 'mincho' },
   mochiy: { family: 'Mochiy Pop One', weights: [400], kind: 'gothic' },
+  // 12/22 に足した書体。太さは css2 に 1 つずつ問い合わせて、返ってきたものだけを書いた（無い太さを書くと、書体ごと読めなくなる）
+  'line-seed': { family: 'LINE Seed JP', weights: [100, 400, 700, 800], kind: 'gothic' },
+  'ibm-plex': { family: 'IBM Plex Sans JP', weights: [100, 200, 300, 400, 500, 600, 700], kind: 'gothic' },
+  'noto-serif': { family: 'Noto Serif JP', weights: [200, 300, 400, 500, 600, 700, 800, 900], kind: 'mincho' },
+  'kaisei-tokumin': { family: 'Kaisei Tokumin', weights: [400, 500, 700, 800], kind: 'mincho' },
+  'zen-antique': { family: 'Zen Antique', weights: [400], kind: 'mincho' },
+  'shippori-antique': { family: 'Shippori Antique B1', weights: [400], kind: 'gothic' },
+  'yuji-syuku': { family: 'Yuji Syuku', weights: [400], kind: 'mincho' },
+  'kiwi-maru': { family: 'Kiwi Maru', weights: [300, 400, 500], kind: 'gothic' },
+  'hachi-maru': { family: 'Hachi Maru Pop', weights: [400], kind: 'hand' },
+  potta: { family: 'Potta One', weights: [400], kind: 'gothic' },
+  rocknroll: { family: 'RocknRoll One', weights: [400], kind: 'gothic' },
+  reggae: { family: 'Reggae One', weights: [400], kind: 'gothic' },
+  wdxl: { family: 'WDXL Lubrifont JP N', weights: [400], kind: 'gothic' },
+  dotgothic: { family: 'DotGothic16', weights: [400], kind: 'gothic' },
+  rampart: { family: 'Rampart One', weights: [400], kind: 'gothic' },
 };
 
 const GOTHIC_FALLBACK = [

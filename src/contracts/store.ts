@@ -47,6 +47,8 @@ export interface Profile {
   name: string;
   avatar: SushiAvatar;
   device: 'pc' | 'phone';
+  /** つないだスマホとして入るとき、持ち主の uid（自分の uid・形のおかしい値は無視して、ふつうのメンバーとして入る） */
+  owner?: string;
 }
 
 export type StickerInput = Pick<Sticker, 'assetId' | 'anchor' | 'x' | 'y' | 'w'> & Partial<Pick<Sticker, 'rot' | 'layer'>>;
@@ -66,6 +68,8 @@ export interface RoomStore {
   /** 入室するまでは null */
   readonly me: ReadonlySignal<Member | null>;
   /** 入った順 */
+  /** つないだスマホ（owner のある人）の一覧。members には入らない */
+  readonly companions: ReadonlySignal<Member[]>;
   readonly members: ReadonlySignal<Member[]>;
   /** 自分以外のカーソル（10 秒より古いものは入れない） */
   readonly cursors: ReadonlySignal<Record<string, Cursor>>;
@@ -124,6 +128,12 @@ export interface RoomStore {
   /** 残り時間をのばす・ちぢめる */
   addMinutes(n: number): void;
   setLocked(locked: boolean): void;
+  /**
+   * 「決定」を記録する（meta.decided）。デザインは変えない（先に setTitleVariant / applyPreset で当ててから呼ぶ）。
+   * value が null なら、その欄の決定を取り消す。ホストでなければ何もしない。
+   */
+  decide(topic: 'title', value: TitleVariantId | null): void;
+  decide(topic: 'orientation', value: 'landscape' | 'portrait' | null): void;
 
   // ───── 投票・いいね ─────
   /** null で取り消す */
@@ -134,16 +144,25 @@ export interface RoomStore {
 
   // ───── デザイン ─────
   setTitleVariant(id: TitleVariantId): void;
-  /** たて・よこ、ならべ方、（あれば）文字と図の大きさをまとめて変える */
-  applyPreset(preset: LayoutPreset): void;
+  /**
+   * たて・よこ、ならべ方、（あれば）文字と図の大きさをまとめて変える（履歴 1 件。元に戻す 1 回で、ぜんぶと用紙に置いた絵の場所が戻る）。
+   * opts.density（0.9〜1.1）を渡すと、同じ書きこみで余白も変える（向きの決定を、自動調整の答えごと 1 回で当てるため）。
+   * 範囲の外・数でない値は無視する。渡さなければ今までと同じ書きこみ。
+   */
+  applyPreset(preset: LayoutPreset, opts?: { density?: number }): void;
   setLayout(layout: LayoutNode, opts?: { transient?: boolean }): void;
   setTypeScale(scale: number): void;
   setFigureMaxScale(scale: number): void;
   setFlag<K extends keyof DesignState['flags']>(key: K, value: DesignState['flags'][K]): void;
   /** テーマを丸ごと変える。label は履歴に出す名前（省くと theme.name） */
   applyTheme(theme: ThemeTokens, label?: string): void;
-  /** 見た目の案を当てる: テーマと、（あれば）文字・図の大きさを、ひとまとめに変える。履歴は 1 件 */
-  applyLook(look: { theme: ThemeTokens; typeScale?: number; figureMaxScale?: number }, label?: string): void;
+  /**
+   * 見た目の案を当てる: テーマと、（あれば）文字・図の大きさを、ひとまとめに変える。履歴は 1 件。
+   * what は、履歴とお知らせの言い方を決める（省くと 'style'）:
+   * 'style' = 「スタイルを「◯◯」に変更」、'color' = 「色を「◯◯」に変更」、'font' = 「フォントを「◯◯」に変更」。
+   * 色だけ・フォントだけを替えたとき（src/presets/colorways.ts・typesets.ts）に、スタイルを替えたと言わないため。
+   */
+  applyLook(look: { theme: ThemeTokens; typeScale?: number; figureMaxScale?: number }, label?: string, what?: 'style' | 'color' | 'font'): void;
   /**
    * 紙におさめる: 文字の大きさ・すき間（theme.density）・図の大きさを、ひとまとめに変える。履歴は 1 件で、説明は「紙におさめた」（kind は 'size'）。
    * 省いた欄は変えない。値は normalizeDesign / sanitizeTheme の範囲に収める。すき間を変えても、ふんいきの id は変えない（'custom' にしない。見た目の案ではなく、おさめるための目もりだから）。
@@ -187,7 +206,7 @@ export interface RoomStore {
   /** たのみごとを出す。id を返す。text が空なら「おまかせ」 */
   request(text: string, target: AiTarget, opts?: Pick<AiRequest, 'follow' | 'about'>): string;
   /** 絵のふんいきを決める・外す（だれでも。最初に絵を使った人の画面が呼ぶ） */
-  setArtStyle(style: { label: string; promptEn: string; anchorAssetId?: string } | null): void;
+  setArtStyle(style: { label: string; promptEn: string; anchorAssetId?: string; sampleId?: string } | null): void;
   // ここから下はホストの処理役（src/ai）だけが使う
   updateRequest(id: string, patch: Partial<Pick<AiRequest, 'status' | 'note' | 'error'>>): void;
   publishOptions(options: AiOptions): void;
@@ -264,7 +283,7 @@ export type OpenRoom = (opts: OpenRoomOptions) => RoomStore;
  *   f=<base64url>         Firebase の設定（JSON の [apiKey, databaseURL, projectId] を base64url にしたもの）。無ければ単機モード
  *   k=<base64url 32byte>  内容包を配るときの鍵（配らなければ無い）
  *   m=cam                 スマホで絵を撮る画面から始める（任意）
- *   h=<英数字 32 文字>     進行役の合いことば（進行役用のリンクにだけ入る。組員に配るリンクには入れない）
+ *   h=<英数字 32 文字>     進行役の合いことば（進行役用のリンクにだけ入る。メンバーに配るリンクには入れない）
  */
 export interface RoomLink {
   roomId: string;
@@ -273,6 +292,11 @@ export interface RoomLink {
   mode: 'cam' | null;
   /** 進行役の合いことば。無ければ省く */
   host?: string | null;
+  /**
+   * mode が 'cam' のときだけ: つなぐ相手（QR を出したパソコンの人）。o=<uid>&on=<名前>&oa=<アイコン>。
+   * 3 つがそろって形が正しいときだけ入る（どれかおかしければ null = ふつうの招待として読む）
+   */
+  owner?: { uid: string; name: string; avatar: SushiAvatar } | null;
 }
 
 // ───── 内容包の置き場（その端末の中だけ） ─────

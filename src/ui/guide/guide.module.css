@@ -1,0 +1,1173 @@
+/* 案内の部品。見本 B「ぷにぷに」の言葉: 盆はミントの霧、いまは白い吹き出しにいちごの輪、ヒントはレモン */
+
+/* ───────── 印（行の左の丸） ───────── */
+.mark {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+}
+.markDone {
+  background: var(--ui-mint);
+  color: #fff;
+}
+.markNow {
+  width: 30px;
+  height: 30px;
+  background: var(--ui-now);
+  color: #fff;
+  box-shadow: var(--ui-press-now);
+}
+.markNow.markWait {
+  /* 待つ行: 押せるものに見せない（ふくらみの影を付けない）。白い丸に、いちご色の 3 つの点がゆっくり動く */
+  display: flex;
+  gap: 3px;
+  align-items: center;
+  justify-content: center;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1.5px var(--ui-now-line);
+}
+.markWait i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ui-now);
+  animation: waitDot 1.6s ease-in-out infinite;
+}
+.markWait i:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.markWait i:nth-child(3) {
+  animation-delay: 0.4s;
+}
+@keyframes waitDot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: translateY(0);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+:global(.ui-root[data-motion='reduce']) .markWait i {
+  animation: none;
+  opacity: 0.8;
+}
+@media (prefers-reduced-motion: reduce) {
+  :global(.ui-root:not([data-motion='full'])) .markWait i {
+    animation: none;
+    opacity: 0.8;
+  }
+}
+.markTodo {
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink-4);
+}
+.markOpt {
+  color: var(--ui-ink-4);
+}
+/* できること（任意）の行: 薄い字 */
+.task.taskOpt .tMain {
+  color: var(--ui-ink-3);
+}
+/* 開いたときの小見出し「ほかにできること」 */
+.optHead {
+  margin: 6px 0 4px 2px;
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ui-ink-3);
+  list-style: none;
+}
+.progressWord {
+  margin-left: 3px;
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+}
+.checkPath {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+}
+.fresh .checkPath {
+  animation: ui-draw-check 300ms var(--ui-ease) both;
+}
+.fresh .markDone {
+  animation: ui-pop-mark 300ms var(--ui-ease) both;
+}
+@keyframes ui-draw-check {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes ui-pop-mark {
+  from {
+    transform: scale(0.7);
+  }
+}
+
+/* ───────── TaskCard（いまやること）: 色がつくのは「いま」の行だけ ───────── */
+.todo {
+  position: relative;
+  z-index: 0;
+  background: var(--ui-tray);
+}
+.sticky {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  background: var(--ui-surface);
+}
+/* 「いま」の行のうしろからのぞくすし */
+.peek {
+  position: absolute;
+  right: 104px; /* 見出しの右の「2/3 完了」をよける */
+  top: -40px;
+  z-index: -1;
+  pointer-events: none;
+}
+.todoHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 6px;
+  min-height: 20px;
+}
+.todoTitle {
+  margin: 0;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  line-height: 1.3;
+  color: var(--ui-ink-2);
+}
+/* 進みぐあい「2/3」。押すと、できた行もふくめて全部の行を出す／戻す */
+.progress {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 40px;
+  margin: -10px -6px -10px 0;
+  padding: 0 6px 0 10px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: transparent;
+  color: var(--ui-ink-3);
+  font: inherit;
+  cursor: pointer;
+}
+.progress:hover {
+  background: var(--ui-mist);
+}
+.progress:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 0;
+}
+.progressNum {
+  font-family: var(--ui-font-num);
+  font-weight: 700;
+  font-size: var(--ui-fs-12);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+.progressChev {
+  transition: transform var(--ui-d-fast) var(--ui-ease);
+}
+.progress[aria-expanded='true'] .progressChev {
+  transform: rotate(180deg);
+}
+/* たたんだ行（DOM には残す） */
+.task[data-collapsed='true'] {
+  display: none;
+}
+/* できた行を、高さ 0 へ */
+.shrink {
+  overflow: hidden;
+  animation: ui-task-shrink 200ms var(--ui-ease) forwards;
+}
+@keyframes ui-task-shrink {
+  from {
+    max-height: var(--ui-task-h, 40px);
+  }
+  to {
+    max-height: 0;
+    opacity: 0;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+}
+.tasks {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.task {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  transition: background-color 300ms var(--ui-ease), opacity 300ms var(--ui-ease);
+}
+.tBody {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+  flex: 1;
+}
+.tMain {
+  font-size: var(--ui-fs-13);
+  line-height: 1.6;
+}
+.tSub {
+  display: flex;
+  align-items: center;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ui-ink-3);
+}
+.tSubRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  margin-top: 2px;
+}
+.tSubRow .tSub {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tSideBtn {
+  flex: none;
+  margin-left: auto;
+}
+.tActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.optTag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-mist);
+  color: var(--ui-ink-3);
+  font-size: var(--ui-fs-10);
+  font-weight: 700;
+  line-height: 1.7;
+  vertical-align: 1px;
+  white-space: nowrap;
+}
+.inlineLink {
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  min-height: 40px;
+  margin: -9px 0;
+  color: var(--ui-primary-ink);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+  cursor: pointer;
+  position: relative;
+}
+.inlineLink::after {
+  content: '';
+  position: absolute;
+  inset: -8px -6px;
+}
+.inlineLink:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+/* 文の中の♡（カードの♡と同じカプセル） */
+.miniHeart {
+  display: inline-grid;
+  place-items: center;
+  vertical-align: -5px;
+  width: 30px;
+  height: 22px;
+  margin: 0 3px;
+  border-radius: var(--ui-r-pill);
+  background: #fff;
+  color: var(--ui-now);
+  box-shadow: inset 0 0 0 1px var(--ui-now-line), inset 0 -2px 0 var(--ui-now-line);
+}
+.inlineHeart {
+  display: inline-block;
+  margin: 0 0.1em;
+  color: var(--ui-now);
+  vertical-align: -1px;
+}
+.inlineHeart svg {
+  display: inline-block;
+}
+/* 人数の点（●●●○○） */
+.dots {
+  display: inline-flex;
+  gap: 3px;
+  margin-right: 8px;
+}
+.dots i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ui-now-line);
+}
+.dots i.dotOn {
+  background: var(--ui-now);
+}
+
+/* できた: 灰色の 1 行 */
+.t_done {
+  align-items: center;
+  padding: 2px 0 12px;
+}
+.t_done .mark {
+  margin-left: 2px;
+}
+.t_done .tBody {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+}
+.t_done .tMain {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ui-ink-3);
+}
+.t_done .tSub {
+  font-size: var(--ui-fs-11);
+}
+
+/* いま: ただ 1 つ色のつく行（淡いいちご・細い線・16px） */
+.t_now {
+  padding: 10px 12px 9px 11px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-now-pale);
+  box-shadow: inset 0 0 0 1px var(--ui-now-line);
+  animation: ui-breathe 3.6s ease-in-out infinite;
+}
+.t_now .tMain {
+  padding-top: 1px;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.55;
+  letter-spacing: 0.02em;
+}
+.t_now .tSub {
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ui-now-ink);
+}
+/* 待つ行: ピンクは自分がやる行だけ。待つ行は白い面 + 3 つの点 + ふつうの字（何かまちがえた、と思わせない） */
+.t_now[data-wait='true'] {
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  animation: none;
+}
+.t_now[data-wait='true'] .tMain {
+  font-weight: 500;
+  color: var(--ui-ink-2);
+}
+.t_now[data-wait='true'] .tSub {
+  color: var(--ui-ink-3);
+  font-weight: 500;
+}
+.t_now + .task {
+  padding-top: 8px;
+}
+@keyframes ui-breathe {
+  0%,
+  100% {
+    box-shadow: inset 0 0 0 1px var(--ui-now-line), 0 0 0 0 rgba(255, 111, 145, 0);
+  }
+  50% {
+    box-shadow: inset 0 0 0 1px var(--ui-now-line), 0 0 0 4px var(--ui-now-glow);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .t_now {
+    animation: none;
+  }
+}
+:global(.ui-root[data-motion='reduce']) .t_now {
+  animation: none;
+}
+
+/* まだ: 静かな 1 行と添え書き */
+.t_todo {
+  padding-bottom: 4px;
+}
+.t_todo .mark {
+  margin: 2px 0 0 2px;
+}
+.t_todo .tMain {
+  line-height: 1.45;
+}
+.t_todo .tSub {
+  line-height: 1.4;
+}
+/* たたんでいるあいだ、まだの行の添え書きは出さない（その行が「いま」になったら出る。全部の行を開けば出る）。
+   「いまやること」をパネルの上で低く保ち、パネルの道具を見えるようにしておくため */
+.todo:not(.open) .t_todo .tSub {
+  display: none;
+}
+/* まだの行のボタンは、静かな文字のリンクに（大きなボタンは「いま」の行だけ） */
+.tLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.t_todo .tMain {
+  color: var(--ui-ink-2);
+}
+.taskOpt .tMain {
+  font-size: var(--ui-fs-12);
+}
+
+.reveal {
+  box-sizing: border-box;
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 4px solid transparent;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #fff;
+  background-clip: padding-box;
+  color: var(--ui-now-ink);
+  cursor: pointer;
+  box-shadow: inset 0 0 0 1px var(--ui-now-line), inset 0 -2px 0 var(--ui-now-line);
+  transition: transform var(--ui-d-fast) var(--ui-squish);
+}
+.reveal:active {
+  transform: translateY(var(--ui-press-depth));
+}
+.reveal:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
+}
+
+/* 必須が全部できた: 1 行 */
+.doneLine {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 12px 12px 14px;
+  border-radius: var(--ui-r-lg);
+  /* 色がつくのは「いま」の行だけ。完了の 1 行は白い面 + ミントの ✓ + 灰色の文字 */
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+}
+.doneText {
+  flex: 1 1 160px;
+  min-width: 0;
+  color: var(--ui-ink-2);
+  font-size: var(--ui-fs-13);
+  font-weight: 500;
+  line-height: 1.5;
+}
+.doneBtn {
+  flex: none;
+}
+
+/* たたむ: いまの 1 行だけ（低い画面・compact） */
+.compact:not(.open) .task:not(.t_now) {
+  display: none;
+}
+.compact:not(.open) .tasks:not(:has(.t_now)) .task:first-child {
+  display: flex;
+}
+@media (max-height: 600px) {
+  .todo:not(.open) .task:not(.t_now) {
+    display: none;
+  }
+  .todo:not(.open) .tasks:not(:has(.t_now)) .task:first-child {
+    display: flex;
+  }
+  .todoHead {
+    margin-bottom: 6px;
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  /* 低い画面: いまの行を 1 行に収めて、パネルの道具（一覧のカード）に場所をゆずる */
+  .t_now {
+    gap: 8px;
+    padding: 8px 10px 7px 9px;
+  }
+  .t_now .markNow {
+    width: 26px;
+    height: 26px;
+  }
+  .t_now .tMain {
+    font-size: 14px;
+    line-height: 1.55;
+    letter-spacing: 0;
+  }
+  .peek {
+    width: 46px !important;
+    height: 46px !important;
+    top: -34px;
+  }
+}
+
+/* ───────── CoachTip（レモンの吹き出し） ───────── */
+.tip {
+  position: fixed;
+  z-index: 40;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 10px 6px 11px 14px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-tip);
+  color: var(--ui-ink);
+  box-shadow: 0 10px 18px -10px var(--ui-tip-glow);
+  font-family: var(--ui-font);
+  animation: ui-tip-in var(--ui-d) var(--ui-squish) both;
+  pointer-events: auto;
+}
+.tipMeasuring {
+  visibility: hidden;
+  animation: none;
+}
+.tipExit {
+  opacity: 0;
+  transform: scale(0.96);
+  transition: opacity 160ms var(--ui-ease), transform 160ms var(--ui-ease);
+}
+@keyframes ui-tip-in {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+}
+.tipText {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  line-height: 1.6;
+}
+.tipClose {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  margin: -9px -4px -9px 0;
+  border: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--ui-ink);
+  cursor: pointer;
+  position: relative;
+}
+.tipClose::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+.tipClose:hover {
+  background: rgba(255, 255, 255, 0.4);
+}
+.tipClose:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ui-tip), 0 0 0 5px var(--ui-ink);
+}
+.tipArrow {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  margin: -6.5px;
+  border-radius: 2px;
+  background: var(--ui-tip);
+  transform: rotate(45deg);
+}
+.tip[data-side='top'] .tipArrow {
+  bottom: 0;
+}
+.tip[data-side='bottom'] .tipArrow {
+  top: 0;
+}
+.tip[data-side='left'] .tipArrow {
+  right: 0;
+}
+.tip[data-side='right'] .tipArrow {
+  left: 0;
+}
+
+/* ───────── StepCard（ステップが変わった瞬間） ───────── */
+.stepPlace {
+  position: fixed;
+  left: 0;
+  top: 0;
+  width: 100vw;
+  height: 100vh;
+  display: grid;
+  place-items: center;
+  z-index: 50;
+  background: rgba(230, 231, 233, 0.45);
+  animation: ui-fade-in var(--ui-d) var(--ui-ease) both;
+  transition: background-color 420ms var(--ui-ease);
+}
+.stepPlaceOut {
+  background: rgba(230, 231, 233, 0);
+  pointer-events: none;
+}
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+.stepCard {
+  position: relative;
+  box-sizing: border-box;
+  width: min(380px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 58px 28px 26px;
+  margin-top: 40px;
+  border-radius: var(--ui-r-xl);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-lift-3);
+  text-align: center;
+  font-family: var(--ui-font);
+  color: var(--ui-ink);
+  animation: ui-step-in 520ms var(--ui-bounce) both;
+}
+.stepOut {
+  opacity: 0;
+  transition: transform 440ms cubic-bezier(0.55, 0, 0.75, 0.3), opacity 440ms cubic-bezier(0.7, 0, 0.9, 0.4);
+}
+@keyframes ui-step-in {
+  from {
+    transform: scale(0.82) translateY(14px);
+    opacity: 0;
+  }
+}
+.stepSushi {
+  position: absolute;
+  top: -44px;
+  left: 50%;
+  margin-left: -42px;
+  filter: drop-shadow(0 6px 4px rgba(30, 32, 40, 0.18));
+}
+.stepKicker {
+  padding: 2px 12px 3px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.stepName {
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: var(--ui-fs-36);
+  line-height: 1.25;
+  letter-spacing: var(--ui-tracking-display);
+}
+.stepLine {
+  font-size: var(--ui-fs-15);
+  font-weight: 700;
+  line-height: 1.6;
+  color: var(--ui-ink-2);
+}
+.stepMin {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 0 12px;
+  height: 30px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-mist);
+  color: var(--ui-ink-2);
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+}
+.stepMin svg {
+  color: var(--ui-primary-ink);
+}
+
+/* ───────── HelpSheet ───────── */
+.help {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 8px;
+}
+.promises {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ui-hair);
+}
+.promises li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+  padding: 11px 4px;
+  border-bottom: 1px solid var(--ui-hair);
+  font-size: var(--ui-fs-13);
+  line-height: 1.6;
+}
+/* ①②③: 書体の丸数字は線が細いので、ミントの細い輪に数字の書体で描く */
+.promiseNo {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint);
+  color: var(--ui-primary-ink);
+  font-family: var(--ui-font-num);
+  font-weight: 700;
+  font-size: 11px;
+  letter-spacing: 0;
+  transform: translateY(-1px);
+}
+.helpH {
+  margin: 14px 4px 2px;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+  letter-spacing: var(--ui-tracking-display);
+  line-height: 1.3;
+}
+.helpSteps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.helpSteps li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 7px 10px;
+  border-radius: var(--ui-r-md);
+}
+.helpStepNow {
+  background: var(--ui-mint-pale);
+}
+.helpStepNo {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink-4);
+  color: var(--ui-ink-2);
+  font-family: var(--ui-font-num);
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+}
+.helpStepNow .helpStepNo {
+  background: var(--ui-mint);
+  color: #fff;
+  box-shadow: none;
+}
+.helpStepBody {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.helpStepName {
+  font-weight: 700;
+  font-size: var(--ui-fs-13);
+  line-height: 1.5;
+}
+.helpStepLine {
+  font-size: var(--ui-fs-12);
+  font-weight: 500;
+  color: var(--ui-ink-2);
+  line-height: 1.5;
+}
+.faq {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.faqRow {
+  padding: 10px 14px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
+}
+.faqRow dt {
+  font-weight: 700;
+  font-size: var(--ui-fs-13);
+  line-height: 1.5;
+}
+.faqRow dd {
+  margin: 2px 0 0;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+  line-height: 1.6;
+}
+
+/* ───────── LikesRow（みんなの♡）: 細い線ではさんだ 1 行。小さな絵と数 ───────── */
+.likes {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--ui-hair);
+  border-bottom: 1px solid var(--ui-hair);
+}
+.likesTitle {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex: none;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  white-space: nowrap;
+}
+.likesHeart {
+  color: var(--ui-now);
+}
+.likesList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+}
+.likeItem {
+  min-width: 0;
+}
+.likeBtn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 8px 0 4px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: transparent;
+  font: inherit;
+  color: var(--ui-ink);
+  cursor: pointer;
+  transition: background-color var(--ui-d-fast) var(--ui-ease);
+}
+.likeBtn:hover {
+  background: var(--ui-mist);
+}
+.likeBtn:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
+}
+.likeThumb {
+  display: block;
+  flex: none;
+  width: 30px;
+  height: 21px;
+  border-radius: 3px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 1px var(--ui-hair);
+}
+.likePreviewing .likeThumb {
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px var(--ui-mint);
+}
+.likeThumb img,
+.likeThumb > * {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.likeCount {
+  font-family: var(--ui-font-num);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+.likeApplied {
+  display: none;
+}
+
+/* ───────── StyleShelf（タッチを選ぶ） ───────── */
+.shelf {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.shelfTitle {
+  margin: 0;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+  letter-spacing: var(--ui-tracking-display);
+  line-height: 1.3;
+}
+.shelfNote {
+  margin: -4px 0 0;
+  font-size: var(--ui-fs-12);
+  font-weight: 500;
+  line-height: 1.6;
+  color: var(--ui-ink-2);
+}
+.shelfGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.shelfGroupName {
+  margin: 0;
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  color: var(--ui-ink-3);
+}
+.shelfGrid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(70px, 1fr));
+  gap: 12px 8px;
+}
+.shelfItem {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--ui-ink);
+  cursor: pointer;
+}
+.shelfItem:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+.shelfImg {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 12px;
+  background: var(--ui-mist);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  transition: transform var(--ui-d-fast) var(--ui-squish), box-shadow var(--ui-d-fast);
+}
+.shelfImg img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 6%;
+  box-sizing: border-box;
+  object-fit: contain;
+}
+.shelfItem:not(:disabled):active .shelfImg {
+  transform: scale(0.95);
+}
+.shelfItem:focus-visible {
+  outline: none;
+}
+.shelfItem:focus-visible .shelfImg {
+  box-shadow: inset 0 0 0 1px var(--ui-hair), var(--ui-focus-ring);
+}
+.shelfOn .shelfImg {
+  background: var(--ui-mint-pale);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ui-mint);
+}
+.shelfCheck {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--ui-mint);
+  color: #fff;
+  box-shadow: 0 0 0 2px #fff;
+}
+.shelfRec {
+  position: absolute;
+  left: 50%;
+  bottom: -7px;
+  transform: translateX(-50%);
+  padding: 0 7px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-surface);
+  color: var(--ui-primary-ink);
+  box-shadow: 0 0 0 1px var(--ui-hair);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+.shelfLabel {
+  margin-top: 2px;
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+.shelfOn .shelfLabel {
+  color: var(--ui-primary-ink);
+}
+
+/* ───────── OutlookBadge ───────── */
+.outlook {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 4px 10px 4px 8px;
+  border-radius: 12px;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  line-height: 1.45;
+}
+.outlook svg {
+  margin-top: 2px;
+}
+.o_ok {
+  background: var(--ui-ok-mist);
+  color: var(--ui-ok);
+}
+.o_small {
+  background: var(--ui-mist);
+  color: var(--ui-ink-2);
+}
+.o_tiny {
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
+}
+.o_over {
+  background: var(--ui-danger-mist);
+  color: var(--ui-danger);
+}
+
+/* ───────── HostChecklist（授業前の準備） ───────── */
+.prep {
+  padding: 0;
+}
+.prepHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 0 6px;
+}
+.prepTitle {
+  margin: 0;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+  letter-spacing: var(--ui-tracking-display);
+  line-height: 1.3;
+}
+.prepCount {
+  padding: 0 9px 1px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-now-pale);
+  color: var(--ui-now-ink);
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.prepCountDone {
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+}
+.prepList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--ui-hair);
+}
+.prepRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 2px;
+  border-bottom: 1px solid var(--ui-hair);
+}
+.prepBody {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.prepLabel {
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  line-height: 1.5;
+  line-height: 1.45;
+}
+.prepDone .prepLabel {
+  color: var(--ui-ink-3);
+  font-weight: 700;
+}
+.prepSub {
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  color: var(--ui-ink-3);
+  line-height: 1.45;
+}
+
+/* たたんだとき: 「ほかの行」は見出しのすぐ横（のぞくすしと重ならないように） */
+.compact .todoHead {
+  justify-content: flex-start;
+  gap: 10px;
+}
+/* 「いま」の行のすぐ上の行は、のぞくすしの下に文字が入らないように右をあける */
+.task:has(+ .t_now) {
+  padding-right: 64px;
+}

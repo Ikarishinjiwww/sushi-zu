@@ -14,9 +14,10 @@ import { useComputed } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AppContext } from '../../contracts/app.ts';
 import type { CutoutMode } from '../../contracts/assets.ts';
-import { createCutoutSession, type CutoutSession } from '../../cutout/session.ts';
+import { createCutoutSession, GENERIC_FAILURE, type CutoutSession } from '../../cutout/session.ts';
 import { Button, Confetti, Dialog, Icon, IconButton, ProgressDots, Segmented, Sheet, Slider, Spinner, TextField, countChars } from '../../ui/index.ts';
 import { CornerEditor } from './CornerEditor.tsx';
+import { finishAsset, placeOnSheet } from '../lane/index.ts';
 import { CAMERA_LOST_TEXT, CAMERA_TIP_SHORT, MODE_TEXT, SENDING_TEXT, SEND_SLOW_TEXT, doneTitle, sendState, cameraLostOnReload, clearCameraOpen, markCameraOpen, cleanLabel, friendly, fullFrame, nextDrawingName, rotateCorners, shrinkPixels, type Corners } from './logic.ts';
 import { PreviewPane, type PreviewBg } from './PreviewPane.tsx';
 import s from './cutout.module.css';
@@ -29,8 +30,8 @@ export interface CutoutSheetProps {
   onClose(): void;
 }
 
-type Step = 'get' | 'adjust' | 'name' | 'done';
-type Tab = 'corners' | 'result';
+/** 1 画面に 1 つのこと: 撮る → 角を合わせる → 仕上がりを見る → 名前を付けて追加 → 届いた */
+type Step = 'get' | 'corners' | 'result' | 'name' | 'done';
 
 interface Kept {
   roomId: string;
@@ -40,7 +41,6 @@ interface Kept {
   label: string;
   labelTouched: boolean;
   bg: PreviewBg;
-  tab: Tab;
   at: number;
 }
 
@@ -49,7 +49,8 @@ let kept: Kept | null = null;
 const KEEP_MS = 30 * 60_000;
 
 const PHONE_MAX = 760;
-const TIP = '紙ぜんたいが入るように。かげが強いところはさける';
+const TIP = '紙全体が入るように、明るい所で真上から撮ります';
+const TIP_FILE = '紙全体が写った写真を選ぶと、きれいに切り抜けます';
 
 /** このページを開いた時刻（ms）。カメラの印がそれより前なら、カメラのあいだにページが開き直した */
 function pageStartedAt(): number {
@@ -100,21 +101,21 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       return kept;
     }
     kept?.session.dispose();
-    kept = { roomId: store.roomId, session: createCutoutSession(), display: null, step: 'get', label: '', labelTouched: false, bg: 'paper', tab: 'result', at: Date.now() };
+    kept = { roomId: store.roomId, session: createCutoutSession(), display: null, step: 'get', label: '', labelTouched: false, bg: 'paper', at: Date.now() };
     return kept;
   }, [store.roomId]);
   const session = k.session;
   const [step, setStepRaw] = useState<Step>(k.step);
   const [label, setLabelRaw] = useState(k.label);
   const [bg, setBgRaw] = useState<PreviewBg>(k.bg);
-  const [tab, setTabRaw] = useState<Tab>(k.tab);
   const [display, setDisplay] = useState<HTMLCanvasElement | null>(k.display);
   const [err, setErr] = useState<string | null>(null);
+  const [skipCorners, setSkipCorners] = useState(false);
   // カメラのあいだにページが開き直して、写真がなくなった（iPhone）。開いたときに 1 回だけ見る
   const [cameraLost] = useState(() => source === 'camera' && cameraLostOnReload(pageStartedAt()));
   const [submitting, setSubmitting] = useState<null | 'cut' | 'send'>(null);
   const [askLeave, setAskLeave] = useState(false);
-  const [done, setDone] = useState<{ thumb: string; label: string; lineArt: boolean; sentAt: number } | null>(null);
+  const [done, setDone] = useState<{ id: string; thumb: string; label: string; lineArt: boolean; sentAt: number } | null>(null);
   // 送った書きこみが届いたか（一度届いたら、そのまま）。8 秒こえたら「つながりが弱い」を出すために、ときどき見直す
   const [arrived, setArrived] = useState(false);
   const [, setTick] = useState(0);
@@ -157,10 +158,6 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
   const setBg = (v: PreviewBg) => {
     k.bg = v;
     setBgRaw(v);
-  };
-  const setTab = (v: Tab) => {
-    k.tab = v;
-    setTabRaw(v);
   };
 
   const theme = store.design.value.theme;
@@ -213,7 +210,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
     const ok = await session.loadFile(file);
     if (!alive.current || closed.current) return;
     if (!ok) {
-      setErr(session.error.peek() ?? '画像を読めなかった。べつの写真でためして');
+      setErr(session.error.peek() ?? '画像を読み込めませんでした。別の写真でお試しください');
       return;
     }
     // 画面にひと息つかせてから、縮めた写真を作る
@@ -221,8 +218,10 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
     const d = makeDisplay(session);
     k.display = d;
     setDisplay(d);
-    setTab(session.needsCorners.peek() ? 'corners' : 'result');
-    setStep('adjust');
+    // 紙の角を自信をもって見つけられたら、角の画面は飛ばす（「角を直す」で戻れる）。飛ばしたら、進みの点からも外す
+    const skip = !session.needsCorners.peek();
+    setSkipCorners(skip);
+    setStep(skip ? 'result' : 'corners');
   };
 
   // 落とした写真から始めるとき: その写真を読む（1 回だけ）
@@ -284,7 +283,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       if (step !== 'get') return;
       const f = Array.from(e.dataTransfer?.files ?? []).find((x) => !x.type || x.type.startsWith('image/'));
       if (f) void take(f);
-      else setErr('画像のファイルではない。写真か画像をえらんで');
+      else setErr('画像ファイルではありません。写真か画像を選んでください');
     },
   };
 
@@ -313,19 +312,19 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       const res = await session.apply();
       if (!alive.current) return;
       if (!res) {
-        setErr(session.error.peek() ?? 'うまく切りぬけなかった。「整える」にもどって、もう一度ためして');
+        setErr(session.error.peek() ?? '切り抜きに失敗しました。「戻る」から調整して、もう一度お試しください');
         return;
       }
       setSubmitting('send');
       const name = cleanLabel(label) ?? defaultName;
-      await store.addAsset({ kind: 'drawing', label: name, mock: false, lineArt: session.isLineArt.peek() && !session.inkColor.peek() }, res);
+      const id = await store.addAsset({ kind: 'drawing', label: name, mock: false, lineArt: session.isLineArt.peek() && !session.inkColor.peek() }, res);
       if (!alive.current) return;
       setArrived(false);
-      setDone({ thumb: res.thumb, label: name, lineArt: session.isLineArt.peek() && !session.inkColor.peek(), sentAt: Date.now() });
+      setDone({ id, thumb: res.thumb, label: name, lineArt: session.isLineArt.peek() && !session.inkColor.peek(), sentAt: Date.now() });
       doneAt.current = Date.now();
       setStep('done');
     } catch (e) {
-      if (alive.current) setErr(friendly(e, 'レーンに入れられなかった。もう一度おして'));
+      if (alive.current) setErr(friendly(e, 'イラスト一覧に追加できませんでした。もう一度お試しください'));
     } finally {
       busyRef.current = false;
       if (alive.current) setSubmitting(null);
@@ -396,7 +395,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
         <Icon name="alert" size={16} />
         {err}
       </p>
-      {source === 'camera' && step === 'get' && err.includes('うまくいかなかった') && (
+      {source === 'camera' && step === 'get' && err === GENERIC_FAILURE && (
         <p class={s.errTip} data-testid="cutout-error-tip">
           {CAMERA_TIP_SHORT}
         </p>
@@ -406,8 +405,15 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
 
   const albumButton = (
     <Button variant={cameraLost ? 'primary' : 'quiet'} icon="image" onClick={openFile} data-testid="cutout-album">
-      写真の中からえらぶ
+      写真から選ぶ
     </Button>
+  );
+  // 何をどう撮るかは、文の段落ではなく小さな絵 + 1 文で
+  const howTo = (
+    <p class={s.howTo}>
+      <ShootPicture />
+      <span>{source === 'camera' ? TIP : TIP_FILE}</span>
+    </p>
   );
   const getBody = (
     <div class={s.get} data-over={over ? 'true' : undefined}>
@@ -423,29 +429,25 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       {loading ? (
         <div class={s.loading} data-testid="cutout-loading">
           <Spinner size={30} />
-          <span>写真を読みこんでいる</span>
+          <span>写真を読み込んでいます…</span>
         </div>
       ) : source === 'camera' ? (
         <button type="button" class={s.shoot} onClick={openCamera} data-testid="cutout-shoot">
           <span class={s.shootDisc}>
-            <Icon name="camera" size={50} stroke={1.8} />
+            <Icon name="camera" size={46} stroke={1.8} />
           </span>
-          <span class={s.shootText}>絵を撮る</span>
-          <span class={s.shootHint}>真上から、明るいところで</span>
+          <span class={s.shootText}>イラストを撮影</span>
         </button>
       ) : (
         <button type="button" class={s.dropZone} onClick={openFile} data-testid="cutout-pick">
           <span class={s.dropIcon}>
-            <Icon name="image" size={34} />
+            <Icon name="image" size={30} />
           </span>
-          <span class={s.dropText}>画像をえらぶ</span>
-          <span class={s.dropHint}>{phone ? '写真か画像をえらぶ' : 'ここに落とすか、貼りつけ（Ctrl + V）でも入る'}</span>
+          <span class={s.dropText}>画像を選ぶ</span>
+          {!phone && <span class={s.dropHint}>ドロップ・貼り付け（Ctrl+V）でも追加できます</span>}
         </button>
       )}
-      <p class={s.tip}>
-        <Icon name="sheet" size={18} />
-        <span>{TIP}</span>
-      </p>
+      {!loading && howTo}
       {source === 'camera' && !loading && !cameraLost && albumButton}
       {errLine}
     </div>
@@ -455,21 +457,19 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
     <div class={s.controls}>
       <Segmented<CutoutMode>
         block
-        label="絵の種類"
+        label="イラストの種類"
         value={mode}
         onChange={(m) => session.setMode(m)}
         options={(['line', 'color', 'none'] as CutoutMode[]).map((m) => ({ value: m, label: MODE_TEXT[m].label }))}
       />
       <p class={s.explain} data-testid="mode-explain">
-        {MODE_TEXT[mode].text}
-        {mode === 'line' && (
-          <>
-            <br />
-            <span class={s.inkNote}>
-              <span class={s.inkDot} style={{ background: ink }} />
-              線は、ポスターの文字の色になる
-            </span>
-          </>
+        {mode === 'line' ? (
+          <span class={s.inkNote}>
+            <span class={s.inkDot} style={{ background: ink }} />
+            {MODE_TEXT.line.text}
+          </span>
+        ) : (
+          MODE_TEXT[mode].text
         )}
       </p>
       <Slider
@@ -479,8 +479,8 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
         max={100}
         step={1}
         onChange={(v) => session.setStrength(v / 100)}
-        format={(v) => (v < 34 ? 'くっきり' : v > 66 ? 'うすい線も' : 'ふつう')}
-        ends={['こい線だけ', 'うすい線ものこす']}
+        format={(v) => (v < 34 ? 'くっきり' : v > 66 ? '薄い線も' : '標準')}
+        ends={['濃い線だけ', '薄い線も残す']}
         disabled={mode === 'none'}
       />
     </div>
@@ -488,29 +488,17 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
 
   const bgSwitch = (
     <Segmented<PreviewBg>
-      label="できあがりの地の色"
+      label="完成イメージの背景色"
       value={bg}
       onChange={setBg}
       class={s.bgSeg}
       options={[
         { value: 'white', label: '白' },
         { value: 'paper', label: '紙の色' },
-        { value: 'dark', label: 'こい色' },
+        { value: 'dark', label: '濃い色' },
       ]}
     />
   );
-
-  const cornersHint = needsCorners ? (
-    <div class={s.needCorners} data-testid="needs-corners">
-      <span>
-        <Icon name="crop" size={16} />
-        紙の4すみに合わせて
-      </span>
-      <Button size="sm" variant="plain" onClick={() => session.confirmCorners()} data-testid="corners-ok">
-        このままでいい
-      </Button>
-    </div>
-  ) : null;
 
   const editor = image ? (
     <CornerEditor imgW={image.w} imgH={image.h} display={display} corners={corners} attention={needsCorners} onChange={(c) => session.setCorners(c)} />
@@ -518,51 +506,34 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
 
   const previewPane = <PreviewPane image={preview} lineArt={lineArt} bg={bg} paper={paper} ink={ink} busy={previewing} empty={empty} />;
 
-  const adjustBody = phone ? (
-    <div class={s.adjustPhone}>
-      <Segmented<Tab>
-        block
-        label="見るもの"
-        value={tab}
-        onChange={setTab}
-        options={[
-          { value: 'corners', label: '紙のすみ', icon: 'crop' },
-          { value: 'result', label: 'できあがり', icon: 'eye' },
-        ]}
-      />
-      <div class={s.stagePhone}>
-        {tab === 'corners' ? editor : previewPane}
-        {tab === 'corners' && cornersHint}
-        <div class={s.stageTools}>
-          {tab === 'result' && bgSwitch}
-          <IconButton icon="rotate" label="向きを回す" tone="solid" onClick={rotate} data-testid="cutout-rotate" />
-        </div>
+  const cornersBody = (
+    <div class={s.cornersStep}>
+      <p class={s.stepLead} data-testid={needsCorners ? 'needs-corners' : 'corners-lead'}>
+        <Icon name="crop" size={16} />
+        {phone ? '丸いつまみを、紙の4つの角までドラッグします' : '丸いつまみを、紙の4つの角に合わせます'}
+      </p>
+      <div class={s.photoWrap}>{editor}</div>
+      <div class={s.stepTools}>
+        <IconButton icon="rotate" label="回転" tone="solid" onClick={rotate} data-testid="cutout-rotate" />
       </div>
-      {tab === 'result' ? kindControls : <p class={s.explain}>まるいつまみを、紙のすみまで引っぱる。指のそばに大きく出る</p>}
     </div>
-  ) : (
-    <div class={s.adjustPc}>
-      <div class={s.colPhoto}>
-        <div class={s.colHead}>
-          <b>紙のすみ</b>
-          <span>つまみを紙のすみに合わせる</span>
-        </div>
-        <div class={s.photoWrap}>
-          {editor}
-          {cornersHint}
-        </div>
-      </div>
-      <div class={s.colResult}>
-        <div class={s.colHead}>
-          <b>できあがり</b>
-          <span class={s.colTools}>
-            {bgSwitch}
-            <IconButton icon="rotate" label="向きを回す" onClick={rotate} data-testid="cutout-rotate" />
-          </span>
-        </div>
+  );
+
+  const resultBody = (
+    <div class={phone ? s.resultPhone : s.resultPc}>
+      <div class={s.resultView}>
         {previewPane}
-        {kindControls}
+        <div class={s.resultTools}>
+          {bgSwitch}
+          <Button size="sm" variant="quiet" icon="crop" onClick={() => {
+              setSkipCorners(false);
+              setStep('corners');
+            }} data-testid="cutout-corners">
+            角を直す
+          </Button>
+        </div>
       </div>
+      {kindControls}
     </div>
   );
 
@@ -571,29 +542,50 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       <div class={s.namePreview}>
         <PreviewPane image={preview} lineArt={lineArt} bg="paper" paper={paper} ink={ink} busy={false} empty={false} large />
       </div>
-      <TextField label="絵の名前" value={label} onInput={setLabel} max={12} placeholder="たとえば まぐろ" hint="みんなのレーンに、この名前で出る" onEnter={() => void submit()} enterKeyHint="send" data-testid="cutout-name" />
+      <TextField label="イラストの名前" value={label} onInput={setLabel} max={12} placeholder="例：まぐろ" hint="全員のイラスト一覧に、この名前で表示されます" onEnter={() => void submit()} enterKeyHint="send" data-testid="cutout-name" />
       {submitting && (
         <p class={s.progress} role="status" data-testid="cutout-progress">
           <Spinner size={16} />
-          {submitting === 'cut' ? 'きれいに切りぬいている' : 'レーンに送っている'}
+          {submitting === 'cut' ? '切り抜いています…' : 'イラスト一覧に送信中…'}
         </p>
       )}
       {errLine}
     </div>
   );
 
+  // 届いたら、そのまま次の 1 手（ポスターに配置・清書する）を押せるようにする（パソコンだけ。スマホでは配置しない）
+  const nextMoves =
+    done && send === 'arrived' && !phone ? (
+      <div class={s.doneMoves}>
+        <Button
+          variant="plain"
+          icon="image"
+          onClick={() => {
+            if (placeOnSheet(ctx, done.id)) close();
+          }}
+          data-testid="cutout-place"
+        >
+          ポスターに配置
+        </Button>
+        <Button
+          variant="plain"
+          icon="pencil"
+          onClick={() => {
+            finishAsset(ctx, done.id);
+            close();
+          }}
+          data-testid="cutout-clean"
+        >
+          清書する
+        </Button>
+      </div>
+    ) : null;
+
   const doneBody = done ? (
     <div class={s.done} data-testid="cutout-done">
-      <div class={s.doneLane} aria-hidden="true">
-        <span class={s.doneBelt} />
-        <span class={s.doneRide}>
-          <span class={s.doneArt} style={{ background: paper }}>
-            <DoneThumb thumb={done.thumb} lineArt={done.lineArt} ink={ink} />
-          </span>
-          <svg width="120" height="30" viewBox="0 0 100 25">
-            <ellipse cx="50" cy="13" rx="48" ry="11" fill="#fff" stroke="#2a2420" stroke-width="1.8" />
-            <ellipse cx="50" cy="12" rx="32" ry="6" fill="none" stroke="#e7dcc8" stroke-width="1.8" />
-          </svg>
+      <div class={s.doneArtWrap} aria-hidden="true">
+        <span class={s.doneArt} style={{ background: paper }}>
+          <DoneThumb thumb={done.thumb} lineArt={done.lineArt} ink={ink} />
         </span>
         {send === 'arrived' && (
           <span class={s.confetti}>
@@ -604,9 +596,10 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       {send === 'arrived' ? (
         <>
           <h2 class={s.doneTitle} data-testid="cutout-arrived">
-            レーンにのった
+            イラスト一覧に追加しました
           </h2>
-          <p class={s.doneText}>「{done.label}」が、みんなのレーンに流れていった。{phone ? 'パソコンで、置き場所を決める' : '引っぱって、ポスターに置ける'}</p>
+          {phone && <p class={s.doneText}>「{done.label}」は、パソコンでポスターに配置できます</p>}
+          {nextMoves}
         </>
       ) : (
         <div role="status" data-testid="cutout-sending" data-send={send ?? undefined}>
@@ -614,48 +607,58 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
             {send === 'slow' ? <Icon name="alert" size={20} /> : <Spinner size={20} />}
             {SENDING_TEXT}
           </h2>
-          <p class={s.doneText}>{send === 'slow' ? SEND_SLOW_TEXT : `「${done.label}」を、みんなのレーンへ送っている`}</p>
+          <p class={s.doneText}>{send === 'slow' ? SEND_SLOW_TEXT : `「${done.label}」を全員のイラスト一覧に送信しています`}</p>
         </div>
       )}
     </div>
   ) : null;
 
-  const body = step === 'get' ? getBody : step === 'adjust' ? adjustBody : step === 'name' ? nameBody : doneBody;
+  const body = step === 'get' ? getBody : step === 'corners' ? cornersBody : step === 'result' ? resultBody : step === 'name' ? nameBody : doneBody;
 
+  const retakeButton = (
+    <Button variant="plain" icon={source === 'camera' ? 'camera' : 'image'} onClick={retake} data-testid="cutout-retake">
+      {source === 'camera' ? '撮り直す' : '選び直す'}
+    </Button>
+  );
   const foot =
-    step === 'get' ? null : step === 'adjust' ? (
+    step === 'get' ? null : step === 'corners' ? (
       <div class={s.foot}>
-        <Button variant="plain" icon={source === 'camera' ? 'camera' : 'image'} onClick={retake} data-testid="cutout-retake">
-          {source === 'camera' ? '撮り直す' : 'えらび直す'}
-        </Button>
+        {retakeButton}
         <Button
           variant="primary"
           size="lg"
           iconEnd="chevronRight"
-          disabled={!image || empty}
+          disabled={!image}
           onClick={() => {
             if (session.needsCorners.peek()) session.confirmCorners();
-            setStep('name');
+            setStep('result');
           }}
           class={s.grow}
           data-testid="cutout-next"
         >
-          つぎへ
+          次へ
+        </Button>
+      </div>
+    ) : step === 'result' ? (
+      <div class={s.foot}>
+        {retakeButton}
+        <Button variant="primary" size="lg" iconEnd="chevronRight" disabled={!image || empty} onClick={() => setStep('name')} class={s.grow} data-testid="cutout-next">
+          次へ
         </Button>
       </div>
     ) : step === 'name' ? (
       <div class={s.foot}>
-        <Button variant="plain" icon="chevronLeft" disabled={!!submitting} onClick={() => setStep('adjust')} data-testid="cutout-back">
-          もどる
+        <Button variant="plain" icon="chevronLeft" disabled={!!submitting} onClick={() => setStep('result')} data-testid="cutout-back">
+          戻る
         </Button>
-        <Button variant="primary" size="lg" icon="send" busy={!!submitting} disabled={!nameOk} onClick={() => void submit()} class={s.grow} data-testid="cutout-submit">
-          レーンに入れる
+        <Button variant="primary" size="lg" icon="send" busy={!!submitting} disabled={!nameOk || !!submitting} onClick={() => void submit()} class={s.grow} data-testid="cutout-submit">
+          一覧に追加
         </Button>
       </div>
     ) : (
       <div class={s.foot}>
         <Button variant="plain" onClick={() => !tooSoon() && close()} data-testid="cutout-finish">
-          おわる
+          終了
         </Button>
         <Button variant="primary" size="lg" icon={source === 'camera' ? 'camera' : 'image'} onClick={again} class={s.grow} data-testid="cutout-again">
           もう1枚
@@ -663,19 +666,33 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       </div>
     );
 
-  const stepNo = step === 'get' ? 0 : step === 'adjust' ? 1 : step === 'name' ? 2 : 3;
-  const title = step === 'get' ? (source === 'camera' ? '絵を撮る' : '絵をいれる') : step === 'adjust' ? '整える' : step === 'name' ? '名前をつける' : doneTitle(send);
+  const STEPS_N = skipCorners ? 3 : 4;
+  const skipped = skipCorners ? 1 : 0;
+  const stepNo = step === 'get' ? 0 : step === 'corners' ? 1 : step === 'result' ? 2 - skipped : 3 - skipped;
+  const title =
+    step === 'get'
+      ? source === 'camera'
+        ? 'イラストを撮影'
+        : 'イラストを追加'
+      : step === 'corners'
+        ? '角を合わせる'
+        : step === 'result'
+          ? '仕上がりを見る'
+          : step === 'name'
+            ? '名前を付ける'
+            : doneTitle(send);
+  const dots = <ProgressDots total={STEPS_N} done={step === 'done' ? STEPS_N : stepNo} label={`${Math.min(STEPS_N, stepNo + 1)}/${STEPS_N}`} />;
 
   const leave = (
     <Dialog
       open={askLeave}
       onClose={() => setAskLeave(false)}
-      title="とちゅうの絵をすてる？"
-      text="閉じると、いま整えている絵は消える。レーンには入らない"
+      title="編集中のイラストを削除しますか？"
+      text="閉じると、調整中のイラストは削除されます。一覧には追加されません"
       actions={
         <>
           <Button variant="quiet" onClick={() => setAskLeave(false)} data-testid="leave-stay">
-            つづける
+            続ける
           </Button>
           <Button
             variant="danger"
@@ -685,7 +702,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
             }}
             data-testid="leave-discard"
           >
-            すてて閉じる
+            削除して閉じる
           </Button>
         </>
       }
@@ -693,13 +710,25 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
   );
 
   if (phone) {
+    // パソコンにつないだスマホ（その人のカメラ）なら、だれのスマホかを見出しの下に添える
+    const meNow = ctx.store.me.value;
+    const ownerName = meNow?.owner ? meNow.name : null;
     return (
       <div class={s.phone} data-testid="cutout-sheet" data-step={step} {...dropHandlers}>
         <header class={s.phoneHead}>
-          <IconButton icon="close" label="閉じる" tone="dark" onClick={requestClose} data-testid="cutout-close" />
-          <span class={s.phoneTitle}>{title}</span>
+          <IconButton icon="close" label="閉じる" onClick={requestClose} data-testid="cutout-close" />
+          {ownerName ? (
+            <span class={s.phoneTitleBox}>
+              <span class={s.phoneTitle}>{title}</span>
+              <span class={s.phoneOwner} data-testid="cutout-owner">
+                {ownerName}さんのスマホ
+              </span>
+            </span>
+          ) : (
+            <span class={s.phoneTitle}>{title}</span>
+          )}
           <span class={s.dotsOnDark}>
-            <ProgressDots total={3} done={stepNo} label={`${Math.min(3, stepNo + 1)} / 3`} />
+            {dots}
           </span>
         </header>
         <div class={s.phoneBody} data-step={step}>
@@ -719,7 +748,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
         title={title}
         lead={
           <span class={s.dotsOnDark}>
-            <ProgressDots total={3} done={stepNo} label={`${Math.min(3, stepNo + 1)} / 3`} />
+            {dots}
           </span>
         }
         foot={foot ?? undefined}
@@ -733,6 +762,19 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       </Sheet>
       {leave}
     </>
+  );
+}
+
+/** 真上から紙を撮る小さな絵（説明の段落の代わり） */
+function ShootPicture() {
+  return (
+    <svg class={s.howPic} width="56" height="44" viewBox="0 0 56 44" aria-hidden="true">
+      <rect x="6" y="20" width="34" height="20" rx="2" fill="#fff" stroke="currentColor" stroke-opacity="0.45" stroke-width="1.4" />
+      <path d="M13 33c4-6 10-7 15-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+      <rect x="30" y="2" width="16" height="24" rx="3.5" fill="var(--ui-mint-pale)" stroke="var(--ui-primary-ink)" stroke-width="1.5" />
+      <circle cx="38" cy="9" r="2.6" fill="none" stroke="var(--ui-primary-ink)" stroke-width="1.3" />
+      <path d="M38 28v4" stroke="var(--ui-primary-ink)" stroke-width="1.4" stroke-dasharray="1.6 2" />
+    </svg>
   );
 }
 

@@ -2,7 +2,7 @@
  * 「すしと絵」「しあげ」と、紙の絵を撮ってポスターに置く流れを、本物のブラウザで確かめる。
  *   node e2e/art.e2e.mjs
  *
- * 単機の部屋（同じブラウザの中のタブどうしで同期）に、進行役と組員（パソコン 1280×600）とスマホ（390 幅・指）。
+ * 単機の部屋（同じブラウザの中のタブどうしで同期）に、ホストとメンバー（パソコン 1280×600）とスマホ（390 幅・指）。
  * 写真はページの中で合成する（机の上の紙・少しかたむき・やわらかい影・線の絵 / 色つきの絵）。本物のファイルの入れ口に入れる。
  * どの場面も、ページのエラーと console.error が 0 件であること。写真は shots/art/ に置く。
  */
@@ -215,9 +215,9 @@ await withServer(PORT, async (base) => {
   await m1.goto(`${base}/?as=${UID.m1}${hash}`);
   await join(m1, 'みどり', 'えび');
   await m1.waitForSelector('[data-testid=room-pc]');
-  check('進行役と組員が部屋に入る', true);
+  check('ホストとメンバーが部屋に入る', true);
 
-  // すしと絵 へ（進行役が進める）
+  // すしと絵 へ（ホストが進める）
   await host.evaluate(() => window.__app.store.setMission('sushi'));
   const toPanel = (p, id) => until(p, (i) => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === i, id);
   check('みんなのパネルが「すしと絵」になる', (await toPanel(host, 'sushi')) && (await toPanel(m1, 'sushi')));
@@ -233,33 +233,42 @@ await withServer(PORT, async (base) => {
   writeFileSync(`${OUT}input-line.jpg`, Buffer.from(linePhoto, 'base64'));
   writeFileSync(`${OUT}input-color.jpg`, Buffer.from(colorPhoto, 'base64'));
 
-  await m1.click('[data-testid=lane-strip] [data-testid=lane] button >> nth=0');
-  await m1.waitForSelector('[data-testid=add-picture]');
-  await shot(m1, 'pc-add-picture');
+  // 3 つの入口は、0 個のときもパネルにいつも出る。「いまやること」の行は文だけで、入口（add-art）が光る（同じものを 2 か所に置かない）
+  check('空のとき: 入口はパネルに 1 か所だけ（行にボタンは無い）', (await m1.locator('[data-testid=add-picture]').count()) === 1 && (await m1.locator('[data-testid=panel-sushi] [data-testid=task-card] button:has-text("画像を追加")').count()) === 0);
+  check('空のとき: 入口が光の相手（add-art）', await until(m1, () => document.querySelector('.ui-root[data-guide-now]')?.getAttribute('data-guide-now') === 'add-art' && !!document.querySelector('[data-testid=add-picture][data-guide=add-art]')));
+  check('空のとき: 3 つの入口の高さがそろい、名前が切れない', await m1.evaluate(() => {
+    const bs = [...document.querySelectorAll('[data-testid=add-picture] button')];
+    const hs = bs.map((b) => Math.round(b.getBoundingClientRect().height));
+    return bs.length === 3 && new Set(hs).size === 1 && bs.every((b) => b.scrollWidth <= b.clientWidth + 1);
+  }));
+  check('空のとき: イラスト一覧に 1 文', (await m1.textContent('[data-testid=lane-empty]'))?.includes('まだイラストがありません'));
   await m1.click('[data-testid=add-phone]');
   await m1.waitForSelector('[data-testid=cam-qr]');
   const camLink = await m1.evaluate(() => document.querySelector('[data-testid=cam-qr] [title^="http"]')?.getAttribute('title') ?? document.querySelector('[data-testid=cam-qr]')?.textContent ?? '');
   check('スマホで撮る: QR とリンクに m=cam が入る', camLink.includes('m=cam'), camLink.slice(0, 120));
   await shot(m1, 'pc-add-phone-qr');
-  await m1.click('[role=dialog] button:has-text("もどる")');
+  await m1.click('[data-testid=cam-close]');
+  await until(m1, () => !document.querySelector('[data-testid=cam-qr]'));
   await m1.click('[data-testid=add-file]');
   await m1.waitForSelector('[data-testid=cutout-sheet]');
   await shot(m1, 'pc-cutout-get');
 
   // 読めないファイル
   await m1.setInputFiles('[data-testid=cutout-file-input]', { name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('this is not a picture at all') });
-  check('読めないファイル: やさしい 1 文が出る', await until(m1, () => /読めなかった|こわれて/.test(document.querySelector('[data-testid=cutout-error]')?.textContent ?? ''), null, 10000));
+  check('読めないファイル: やさしい 1 文が出る', await until(m1, () => /読み込めません|壊れて/.test(document.querySelector('[data-testid=cutout-error]')?.textContent ?? ''), null, 10000));
   await shot(m1, 'pc-cutout-error');
 
   await m1.setInputFiles('[data-testid=cutout-file-input]', fileOf('drawing.jpg', linePhoto));
-  check('整える画面になる', await until(m1, () => document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]') !== null, null, 15000));
-  check('紙の 4 すみが見つかる（合わせてと言われない）', await until(m1, () => !document.querySelector('[data-testid=needs-corners]'), null, 3000));
-  check('線の絵がえらばれている', await until(m1, () => document.querySelector('[data-testid=cutout-sheet] [role=radiogroup][aria-label="絵の種類"] [aria-checked=true]')?.textContent === '線の絵'));
+  check('紙の 4 すみが見つかると、角の画面を飛ばして「仕上がりを見る」になる', await until(m1, () => document.querySelector('[data-testid=cutout-sheet] [data-step=result]') !== null, null, 15000));
+  check('線画が選ばれている', await until(m1, () => document.querySelector('[data-testid=cutout-sheet] [role=radiogroup][aria-label="イラストの種類"] [aria-checked=true]')?.textContent === '線画'));
   check('できあがりの見本が出る', await until(m1, () => !!document.querySelector('[data-testid=cutout-preview] canvas'), null, 10000));
   check('線の絵: 線は文字の色になる、と書いてある', await until(m1, () => (document.querySelector('[data-testid=mode-explain]')?.textContent ?? '').includes('文字の色')));
-  await shot(m1, 'pc-cutout-adjust');
+  await shot(m1, 'pc-cutout-result');
 
-  // すみを動かす（虫めがねが出る）
+  // 「角を直す」で角の画面へ。すみを動かす（虫めがねが出る）
+  await m1.click('[data-testid=cutout-corners]');
+  check('「角を直す」で角の画面になる', await until(m1, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=corners] [data-testid=corner-0]'), null, 5000));
+  await shot(m1, 'pc-cutout-corners');
   const c0 = await centerOf(m1.locator('[data-testid=corner-0]'));
   const before = await m1.evaluate(() => JSON.stringify(window.__cutoutCorners ?? null));
   await m1.mouse.move(c0.x, c0.y);
@@ -272,10 +281,12 @@ await withServer(PORT, async (base) => {
   check('すみを動かすと虫めがねが出る', loupe === 1);
   const c0b = await centerOf(m1.locator('[data-testid=corner-0]'));
   check('すみが動く', Math.abs(c0b.x - c0.x - 30) < 4 && Math.abs(c0b.y - c0.y - 20) < 4, JSON.stringify({ c0, c0b, before }));
+  await m1.click('[data-testid=cutout-next]');
+  check('角の画面の「次へ」で、仕上がりの画面', await until(m1, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=result]')));
   // 種類を変える → 説明が変わる
-  await m1.click('[data-testid=cutout-sheet] [role=radio]:has-text("色つきの絵")');
-  check('種類を変えると説明が変わる', await until(m1, () => (document.querySelector('[data-testid=mode-explain]')?.textContent ?? '').includes('ぬった色')));
-  await m1.click('[data-testid=cutout-sheet] [role=radio]:has-text("線の絵")');
+  await m1.click('[data-testid=cutout-sheet] [role=radio]:has-text("色つき")');
+  check('種類を変えると説明が変わる', await until(m1, () => (document.querySelector('[data-testid=mode-explain]')?.textContent ?? '').includes('塗った色')));
+  await m1.click('[data-testid=cutout-sheet] [role=radio]:has-text("線画")');
   // 線の濃さ
   const slider = m1.locator('[data-testid=cutout-sheet] input[type=range]');
   await slider.fill('80');
@@ -283,7 +294,7 @@ await withServer(PORT, async (base) => {
   // 地の色
   for (const [label, bg] of [
     ['白', 'white'],
-    ['こい色', 'dark'],
+    ['濃い色', 'dark'],
     ['紙の色', 'paper'],
   ]) {
     await m1.click(`[data-testid=cutout-sheet] [role=radio]:text-is("${label}")`);
@@ -292,7 +303,7 @@ await withServer(PORT, async (base) => {
   }
   await m1.click('[data-testid=cutout-next]');
   await m1.waitForSelector('[data-testid=cutout-name]');
-  check('名前のはじめは「絵 1」', (await m1.inputValue('[data-testid=cutout-name]')) === '絵 1');
+  check('名前のはじめは「イラスト1」', (await m1.inputValue('[data-testid=cutout-name]')) === 'イラスト1');
   await m1.fill('[data-testid=cutout-name]', 'まぐろの線');
   await shot(m1, 'pc-cutout-name');
   // 二度押し（同じところを、すばやく 2 回。2 回目が「もう1枚」に当たっても、何も起きない）
@@ -307,7 +318,7 @@ await withServer(PORT, async (base) => {
   let list = await assets(m1);
   check('二度押しても、絵は 1 枚だけ', list.length === 1, JSON.stringify(list));
   check('線の絵は lineArt つき・drawing', list[0]?.lineArt === true && list[0]?.kind === 'drawing' && list[0]?.label === 'まぐろの線', JSON.stringify(list[0]));
-  check('進行役のレーンにも流れてくる', await until(host, () => document.querySelectorAll('[data-testid=lane-strip] [data-asset-id]').length === 1));
+  check('ホストのレーンにも流れてくる', await until(host, () => document.querySelectorAll('[data-testid=lane-strip] [data-asset-id]').length === 1));
   const lineId = list[0].id;
 
   // もう 1 枚（色つき）
@@ -316,11 +327,11 @@ await withServer(PORT, async (base) => {
   check('もう1枚: 押すとすぐ画像をえらぶ窓が開く', !!chooser);
   check('もう1枚: はじめの画面にもどる', await until(m1, () => !!document.querySelector('[data-testid=cutout-pick]')));
   await m1.setInputFiles('[data-testid=cutout-file-input]', fileOf('color.jpg', colorPhoto));
-  check('2 枚目: 整える画面', await until(m1, () => document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]') !== null, null, 15000));
-  check('2 枚目: 色つきの絵がえらばれる', await until(m1, () => document.querySelector('[data-testid=cutout-sheet] [role=radiogroup][aria-label="絵の種類"] [aria-checked=true]')?.textContent === '色つきの絵', null, 5000));
+  check('2 枚目: 仕上がりの画面', await until(m1, () => document.querySelector('[data-testid=cutout-sheet] [data-step=result]') !== null, null, 15000));
+  check('2 枚目: 色つきが選ばれる', await until(m1, () => document.querySelector('[data-testid=cutout-sheet] [role=radiogroup][aria-label="イラストの種類"] [aria-checked=true]')?.textContent === '色つき', null, 5000));
   await shot(m1, 'pc-cutout-adjust-color');
   await m1.click('[data-testid=cutout-next]');
-  check('2 枚目: 名前のはじめは「絵 1」（1 枚目は名前を変えたので）', (await m1.inputValue('[data-testid=cutout-name]')) === '絵 1');
+  check('2 枚目: 名前のはじめは「イラスト1」（1 枚目は名前を変えたので）', (await m1.inputValue('[data-testid=cutout-name]')) === 'イラスト1');
   // 書きこみが届くまで「レーンにのった」と言わない: 届いていない書きこみが残っている形にする（store.pending を差しかえる）
   await m1.evaluate(async () => {
     const st = window.__app.store;
@@ -337,9 +348,10 @@ await withServer(PORT, async (base) => {
   await sleep(1500);
   check('届くまでは「おくっています…」で、「レーンにのった」は出ない', await m1.evaluate(() => !!document.querySelector('[data-testid=cutout-sending]') && !document.querySelector('[data-testid=cutout-arrived]')));
   await shot(m1, 'pc-cutout-sending');
-  check('8 秒こえても届かなければ「つながりが弱い」', await until(m1, () => (document.querySelector('[data-testid=cutout-sending]')?.textContent ?? '').includes('つながりが弱い'), null, 10000));
+  check('8 秒こえても届かなければ「つながりが弱い」', await until(m1, () => (document.querySelector('[data-testid=cutout-sending]')?.textContent ?? '').includes('通信が不安定'), null, 10000));
   await m1.evaluate(() => (window.__heldPending.value = 0));
-  check('届いたら「レーンにのった」', await until(m1, () => !!document.querySelector('[data-testid=cutout-arrived]'), null, 4000));
+  check('届いたら「イラスト一覧に追加しました」', await until(m1, () => !!document.querySelector('[data-testid=cutout-arrived]'), null, 4000));
+  check('届いたら、そのまま「ポスターに配置」「清書する」が押せる', (await m1.locator('[data-testid=cutout-place]').count()) === 1 && (await m1.locator('[data-testid=cutout-clean]').count()) === 1);
   await m1.evaluate(() => {
     Object.defineProperty(window.__app.store, 'pending', { value: window.__realPending, configurable: true, writable: true });
   });
@@ -443,7 +455,7 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
       const lost = document.querySelector('[data-testid=cutout-camera-lost]');
       const album = document.querySelector('[data-testid=cutout-album]');
       const shoot = document.querySelector('[data-testid=cutout-shoot]');
-      return !!lost && lost.textContent.includes('開き直した') && !!album && !!shoot && !!(album.compareDocumentPosition(shoot) & Node.DOCUMENT_POSITION_FOLLOWING);
+      return !!lost && lost.textContent.includes('再読み込み') && !!album && !!shoot && !!(album.compareDocumentPosition(shoot) & Node.DOCUMENT_POSITION_FOLLOWING);
     }),
   );
   await shot(phone, 'phone-cam-lost');
@@ -451,10 +463,10 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
   await shot(phone, 'phone-cam-get');
   const phonePhoto = await makePhoto(phone, 'line', { w: 1200, h: 1600, tilt: 8 });
   await phone.setInputFiles('[data-testid=cutout-camera-input]', fileOf('IMG_0001.jpg', phonePhoto));
-  check('スマホ: 整える画面', await until(phone, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]'), null, 15000));
+  check('スマホ: 仕上がりの画面', await until(phone, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=result]'), null, 15000));
   await until(phone, () => !!document.querySelector('[data-testid=cutout-preview] canvas'), null, 10000);
   await shot(phone, 'phone-adjust-result');
-  await tap(phone, '[data-testid=cutout-sheet] [role=radio]:has-text("紙のすみ")');
+  await tap(phone, '[data-testid=cutout-corners]');
   await phone.waitForSelector('[data-testid=corner-editor] [data-testid=corner-2]');
   await shot(phone, 'phone-adjust-corners');
   // 指ですみを動かす（虫めがね）
@@ -479,8 +491,9 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
   await shot(phone, 'phone-adjust-landscape');
   await phone.setViewportSize(PHONE);
   await sleep(300);
-  check('スマホ: 横にして戻しても、整える画面のまま', await until(phone, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]') && !!document.querySelector('[data-testid=corner-editor]')));
-  await tap(phone, '[data-testid=cutout-sheet] [role=radio]:has-text("できあがり")');
+  check('スマホ: 横にして戻しても、角の画面のまま', await until(phone, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=corners]') && !!document.querySelector('[data-testid=corner-editor]')));
+  await tap(phone, '[data-testid=cutout-next]');
+  await until(phone, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=result]'));
   await tap(phone, '[data-testid=cutout-next]');
   await phone.waitForSelector('[data-testid=cutout-name]');
   await phone.fill('[data-testid=cutout-name]', 'えびの絵');
@@ -502,12 +515,12 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
   await tap(phone, '[data-testid=shoot]');
   await phone.waitForSelector('[data-testid=cutout-camera-input]', { state: 'attached' });
   await phone.setInputFiles('[data-testid=cutout-camera-input]', fileOf('IMG_0002.jpg', phonePhoto));
-  await until(phone, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]'), null, 15000);
+  await until(phone, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=result], [data-testid=cutout-sheet] [data-step=corners]'), null, 15000);
   await tap(phone, '[data-testid=cutout-close]');
   check('スマホ: 途中で閉じると、すてるかたずねる', await until(phone, () => !!document.querySelector('[data-testid=leave-discard]')));
   await shot(phone, 'phone-leave');
   await tap(phone, '[data-testid=leave-stay]');
-  check('スマホ: つづけると、そのまま', await until(phone, () => !document.querySelector('[data-testid=leave-discard]') && !!document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]')));
+  check('スマホ: つづけると、そのまま', await until(phone, () => !document.querySelector('[data-testid=leave-discard]') && !!document.querySelector('[data-testid=cutout-sheet] [data-step=result], [data-testid=cutout-sheet] [data-step=corners]')));
   await tap(phone, '[data-testid=cutout-close]');
   await tap(phone, '[data-testid=leave-discard]');
   check('スマホ: すてて閉じる', await until(phone, () => !!document.querySelector('[data-testid=phone-home]') && !document.querySelector('[data-testid=cutout-sheet]')));
@@ -534,7 +547,7 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
     check('マウス: 落とした場所に絵が置かれる', !!s1);
     const b1 = s1 ? await stickerBox(m1, s1.id) : null;
     check('マウス: 絵のまんなかが、手を離したところ', !!b1 && Math.abs(b1.x - drop.x) < 24 && Math.abs(b1.y - drop.y) < 24, JSON.stringify({ b1, drop }));
-    check('マウス: 進行役の画面にも出る', await until(host, (i) => !!document.querySelector(`[data-testid=stage] [data-sticker="${i}"]`), s1?.id));
+    check('マウス: ホストの画面にも出る', await until(host, (i) => !!document.querySelector(`[data-testid=stage] [data-sticker="${i}"]`), s1?.id));
     check('マウス: 引っぱり終えても、メニューは開かない', (await m1.locator('[data-testid=asset-menu]').count()) === 0);
     await sleep(350);
     check('ドラッグの影は消える', (await m1.locator('[data-testid=drag-ghost]').count()) === 0 && (await m1.evaluate(() => window.__app.ctx.dragAsset.value === null)));
@@ -550,7 +563,7 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
     check('指（縦に引き出す）: 絵が置かれる', !!s2, JSON.stringify(list.map((x) => x.assetId)) + JSON.stringify(from2) + (await m1.evaluate(() => window.__plog.slice(0, 30).join(' '))));
     const b2 = s2 ? await stickerBox(m1, s2.id) : null;
     check('指: 絵のまんなかが、指を離したところ', !!b2 && Math.abs(b2.x - drop2.x) < 24 && Math.abs(b2.y - drop2.y) < 24, JSON.stringify({ b2, drop2 }));
-    check('指: 進行役の画面にも出る', await until(host, (i) => !!document.querySelector(`[data-testid=stage] [data-sticker="${i}"]`), s2?.id));
+    check('指: ホストの画面にも出る', await until(host, (i) => !!document.querySelector(`[data-testid=stage] [data-sticker="${i}"]`), s2?.id));
 
     // 指: 長押ししてから横へ
     const n0 = (await stickers(m1)).length;
@@ -581,45 +594,38 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
   const nPlace = (await stickers(m1)).length;
   await m1.click('[data-testid=menu-place]');
   check('「ポスターに置く」: 紙のまんなかに置かれる', await until(m1, (n) => Object.keys(window.__app.store.design.value.stickers).length === n + 1, nPlace));
-  check('「ポスターに置く」: 置いた絵が選ばれる', await until(m1, () => !!document.querySelector('[data-testid=selected-sticker]')));
+  check('「ポスターに置く」: 置いた絵が選ばれ、そばに帯が出る', await until(m1, () => !!window.__app.ctx.selectedSticker.value && !!document.querySelector('[data-ed-ui] [data-ed-remove]')));
   await shot(m1, 'pc-selected');
 
-  // ═════ 選んだ絵の操作 ═════
+  // ═════ 選んだ絵の操作（舞台の上の帯。帯は編集の舞台が描き、このステップの操作を足す） ═════
   console.log('選んだ絵');
   const selId = await m1.evaluate(() => window.__app.ctx.selectedSticker.value);
   const get = () => m1.evaluate((i) => ({ ...window.__app.store.design.value.stickers[i] }), selId);
-  let st0 = await get();
-  const aspect = await m1.evaluate((id) => {
-    const a = window.__app.store.assets.value.find((x) => x.id === id);
-    return a.h / a.w;
-  }, phoneAsset.id);
-  await m1.click('[data-testid=sel-bigger]');
-  let st1 = await get();
-  check('大きく: 1 割大きく、まんなかはそのまま', Math.abs(st1.w - st0.w * 1.1) <= 1 && Math.abs(st1.x + st1.w / 2 - (st0.x + st0.w / 2)) <= 1 && Math.abs(st1.y + (st1.w * aspect) / 2 - (st0.y + (st0.w * aspect) / 2)) <= 1.5, JSON.stringify({ st0, st1 }));
-  await m1.click('[data-testid=sel-smaller]');
-  st1 = await get();
-  check('小さく: もとの大きさにもどる', Math.abs(st1.w - st0.w) <= 2);
-  await m1.click('[data-testid=sel-rot-right]');
-  check('右へ回す: 15°', (await get()).rot === 15);
-  await m1.click('[data-testid=sel-rot-left]');
-  await m1.click('[data-testid=sel-rot-left]');
-  check('左へ回す: -15°', (await get()).rot === -15);
-  await m1.click('[data-testid=sel-layer]');
-  check('文字のうしろへ', (await get()).layer === 'back');
-  check('進行役の画面でも、文字のうしろ', await until(host, (i) => window.__app.store.design.value.stickers[i]?.layer === 'back', selId));
+  const barIds = await m1.evaluate(() => [...document.querySelectorAll('[data-ed-ui] [data-ed-tool]')].map((b) => b.getAttribute('data-ed-tool')));
+  check('帯に「前面へ」「清書する」「言葉で修正」', JSON.stringify(barIds) === JSON.stringify(['raise', 'finish', 'ask']), JSON.stringify(barIds));
+  check('パネルに、選んだイラストの長い一覧は無い', (await m1.locator('[data-testid=panel-sushi] [data-testid=selected-sticker]').count()) === 0);
+  await m1.click('[data-ed-ui] [data-ed-layer]');
+  check('文字のうしろへ', await until(m1, (i) => window.__app.store.design.value.stickers[i]?.layer === 'back', selId));
+  check('ホストの画面でも、文字のうしろ', await until(host, (i) => window.__app.store.design.value.stickers[i]?.layer === 'back', selId));
   await shot(m1, 'pc-selected-back');
-  await m1.click('[data-testid=sel-layer]');
-  check('文字の前へ', (await get()).layer === 'front');
+  await m1.click('[data-ed-ui] [data-ed-layer]');
+  check('文字の前へ', await until(m1, (i) => window.__app.store.design.value.stickers[i]?.layer === 'front', selId));
   const zBefore = (await get()).z;
-  await m1.click('[data-testid=sel-raise]');
+  await m1.click('[data-ed-ui] [data-ed-tool=raise]');
+  await sleep(300);
   const zs = (await stickers(m1)).filter((x) => x.layer === 'front' && x.id !== selId).map((x) => x.z);
-  check('手前へ: いちばん手前', (await get()).z >= Math.max(zBefore, ...zs));
+  check('前面へ: いちばん手前', (await get()).z >= Math.max(zBefore, ...zs));
+  const nReqA = await m1.evaluate(() => window.__app.store.requests.value.length);
+  await m1.click('[data-ed-ui] [data-ed-tool=ask]');
+  check('言葉で修正: 欄にこのイラストが添えられる', await until(m1, (id) => window.__app.ctx.askAbout.value?.assetId === id, phoneAsset.id));
+  check('言葉で修正: まだ送らない', (await m1.evaluate(() => window.__app.store.requests.value.length)) === nReqA);
+  await m1.evaluate(() => (window.__app.ctx.askAbout.value = null));
   const stBeforeRemove = await get();
-  await m1.click('[data-testid=sel-remove]');
-  check('はずす: 絵がなくなる', await until(m1, (i) => !window.__app.store.design.value.stickers[i], selId));
-  check('はずす: 〔もどす〕が出る', await toastHas(m1, '絵をはずした'));
-  await m1.click('[role=status] button:has-text("もどす")');
-  check('もどす: 同じところにもどる', await until(m1, (s) => Object.values(window.__app.store.design.value.stickers).some((x) => x.assetId === s.assetId && x.x === s.x && x.y === s.y && x.w === s.w && x.rot === s.rot), stBeforeRemove));
+  await m1.click('[data-ed-ui] [data-ed-remove]');
+  check('外す: 絵がなくなる', await until(m1, (i) => !window.__app.store.design.value.stickers[i], selId));
+  check('外す: 「イラストを外しました」', await until(m1, () => document.body.textContent.includes('イラストを外しました')));
+  await m1.click('[data-ed-notice] button:has-text("元に戻す")');
+  check('元に戻す: 同じところにもどる', await until(m1, (s) => Object.values(window.__app.store.design.value.stickers).some((x) => x.assetId === s.assetId && x.x === s.x && x.y === s.y && x.w === s.w && x.rot === s.rot), stBeforeRemove));
 
   // ═════ 場所（メニューから・引っぱって） ═════
   console.log('場所');
@@ -713,10 +719,10 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
 
   // ═════ 呼び名 ═════
   await m1.locator('[data-testid=names-preview]').scrollIntoViewIfNeeded();
-  await m1.click('[role=radiogroup][aria-label="協力者の呼び名"] [role=radio]:has-text("すしの名前")');
+  await m1.click('[role=radiogroup][aria-label="協力者の呼び方"] [role=radio]:has-text("すしの名前")');
   check('呼び名: すしの名前（2 つの画面で）', (await until(host, () => window.__app.store.design.value.flags.participantNames === 'sushi')) && (await design(m1)).flags.participantNames === 'sushi');
-  check('呼び名: 1 行の説明が変わる', (await m1.textContent('[data-testid=names-preview]')).includes('すしの形'));
-  await m1.click('[role=radiogroup][aria-label="協力者の呼び名"] [role=radio] >> nth=0');
+  check('呼び名: 1 行の説明が変わる', !(await m1.textContent('[data-testid=names-preview]')).includes('A・B・C'));
+  await m1.click('[role=radiogroup][aria-label="協力者の呼び方"] [role=radio] >> nth=0');
   check('呼び名: A・B・C にもどす', await until(host, () => window.__app.store.design.value.flags.participantNames === 'letter'));
 
   // ═════ しあげる（線の絵） ═════
@@ -724,7 +730,7 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
   await m1.click('[data-testid=menu-finish]');
   const fin = await until(m1, (id) => window.__app.store.requests.value.some((r) => r.about?.assetId === id && r.target === 'sticker' && r.text === ''), lineId);
   check('しあげる: 絵を添えた、しあげのたのみごとが出る', fin);
-  check('しあげる: 下に出てくると知らせる', await toastHas(m1, 'しあげ'));
+  check('しあげる: 下に出てくると知らせる', await toastHas(m1, '清書'));
 
   // ═════ けす（使っている絵） ═════
   console.log('けす');
@@ -732,11 +738,26 @@ async function phase2(base, hash, context, host, m1, editorPresent, lineId, colo
   await m1.click('[data-testid=menu-remove]');
   await m1.waitForSelector('[data-testid=remove-confirm]');
   const confirmText = await m1.evaluate(() => document.querySelector('[role=dialog][aria-modal=true]')?.textContent ?? '');
-  check('けす: どこで使っているかを名ざす', confirmText.includes('枚') && confirmText.includes('印'), confirmText);
+  check('けす: どこで使っているかを名ざす', confirmText.includes('か所') && confirmText.includes('アイコン'), confirmText);
   await shot(m1, 'pc-remove-confirm');
   await m1.click('[data-testid=remove-confirm]');
   const gone = (p) => until(p, (id) => !Object.values(window.__app.store.design.value.stickers).some((x) => x.assetId === id) && window.__app.store.design.value.slots['participant:A'] === undefined && !document.querySelector(`[data-testid=lane-strip] [data-asset-id="${id}"]`), colorId);
   check('けす: 絵と印が、みんなの画面から消える', (await gone(m1)) && (await gone(host)));
+
+  // ═════ タッチを選ぶ（見本の棚） ═════
+  console.log('タッチの棚');
+  check('タッチの棚: 18 の見本が 4 つの組で出る', (await m1.locator('[data-testid=style-shelf] [data-style-id]').count()) === 18 && (await m1.locator('[data-testid=style-shelf] [role=radiogroup]').count()) === 4);
+  check('タッチの棚: 「おすすめ」は 1 つまで', (await m1.locator('[data-testid=style-shelf] :text-is("おすすめ")').count()) <= 1);
+  await m1.locator('[data-testid=style-shelf] [data-style-id=clay]').scrollIntoViewIfNeeded();
+  await shot(m1, 'pc-touch-shelf');
+  await m1.click('[data-testid=style-shelf] [data-style-id=clay]');
+  check('タッチを選ぶと、ルームのタッチになる（2 つの画面で）', (await until(m1, () => window.__app.store.artStyle.value?.sampleId === 'clay')) && (await until(host, () => window.__app.store.artStyle.value?.sampleId === 'clay')));
+  check('選んだら 1 行にたたみ、名前を出す', await until(m1, () => (document.querySelector('[data-testid=art-style]')?.textContent ?? '').includes('ねんど')));
+  check('ほかの人の画面も、たたんで名前を出す', await until(host, () => (document.querySelector('[data-testid=art-style]')?.textContent ?? '').includes('ねんど')));
+  await shot(m1, 'pc-touch-chosen');
+  await m1.click('[data-testid=art-style-change]');
+  await m1.click('[data-testid=art-style-reset]');
+  check('「タッチを外す」で外れる（2 つの画面で）', (await until(m1, () => window.__app.store.artStyle.value === null)) && (await until(host, () => window.__app.store.artStyle.value === null)));
 
   await phase3(base, hash, context, host, m1, phone, editorPresent, lineId, phoneAsset.id);
 }
@@ -752,12 +773,12 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
     await host.waitForSelector('[data-testid=host-drawer]');
     await host.fill('[data-testid=key-reader]', 'mock');
     await host.fill('[data-testid=key-painter]', 'mock');
-    const remember = host.locator('[data-testid=host-helper] button', { hasText: '鍵を覚える' });
+    const remember = host.locator('[data-testid=host-helper] button', { hasText: 'キーを保存' });
     if (await remember.count()) await remember.click();
     const sw = host.locator('[data-testid=helper-switch]');
     if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click();
     await shot(host, 'pc-host-drawer-mock');
-    check('進行役: 練習用の役で受けつけはじめる', await until(host, () => window.__app.store.helperAlive.value, null, 15000));
+    check('ホスト: 練習用の役で受けつけはじめる', await until(host, () => window.__app.store.helperAlive.value, null, 15000));
     await host.keyboard.press('Escape');
     await until(host, () => !document.querySelector('[data-testid=host-drawer]'));
     check('しあげる: たのみごとが仕上がって、案が出る', await until(m1, (id) => {
@@ -779,7 +800,7 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
     await m1.click(`[data-testid=ask-results] [data-req="${reqId}"] [data-testid=ask-image-card] >> nth=0 >> button >> nth=0`);
     check('案を押すと、ポスターに置かれる', await until(m1, (n) => Object.keys(window.__app.store.design.value.stickers).length === n + 1, n0));
     check('はじめて使うと、絵のふんいきがそろう（2 つの画面で）', (await until(m1, () => !!window.__app.store.artStyle.value)) && (await until(host, () => !!window.__app.store.artStyle.value)));
-    check('「…にそろえる」と知らせる', await toastHas(m1, 'にそろえる'));
+    check('「…にそろえる」と知らせる', await toastHas(m1, 'にそろえます'));
     await shot(m1, 'pc-ask-look');
     // 2 枚目を引っぱって置く（マウス）。もう知らせない
     await m1.evaluate(() => (window.__app.ctx.selectedSticker.value = null));
@@ -791,11 +812,11 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
     const drop = await stagePoint(m1, 0.3, 0.3);
     await mouseDrag(m1, card2, drop);
     check('案の絵も、引っぱって置ける', await until(m1, (n) => Object.keys(window.__app.store.design.value.stickers).length === n + 2, n0));
-    const lookToasts = await m1.evaluate(() => [...document.querySelectorAll('[role=status]')].filter((e) => e.textContent.includes('にそろえる')).length);
+    const lookToasts = await m1.evaluate(() => [...document.querySelectorAll('[role=status]')].filter((e) => e.textContent.includes('にそろえます')).length);
     check('ふんいきを決めるのは 1 回だけ', lookToasts <= 1, String(lookToasts));
     const lookLabel = await m1.evaluate(() => window.__app.store.artStyle.value?.label);
     check('絵のふんいきの欄に名前が出る', await until(m1, (l) => (document.querySelector('[data-testid=art-style]')?.textContent ?? '').includes(l), lookLabel));
-    await m1.click('[role=status]:has-text("にそろえる") button:has-text("やめる")');
+    await m1.click('[role=status]:has-text("にそろえます") button:has-text("取り消す")');
     check('〔やめる〕で、絵のふんいきが外れる（2 つの画面で）', (await until(m1, () => window.__app.store.artStyle.value === null)) && (await until(host, () => window.__app.store.artStyle.value === null)));
     // 案の絵を、ことばの欄へ引きもどす
     await m1.evaluate(() => (window.__app.ctx.selectedSticker.value = null));
@@ -821,7 +842,9 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
   await shot(m1, 'pc-shiage-member');
   const state = (p, id) => p.evaluate((i) => document.querySelector(`[data-check="${i}"]`)?.getAttribute('data-state'), id);
   check('チェック: 紙におさまっている', (await state(m1, 'fits')) === 'ok');
-  check('チェック: ためし用のことばだと「!」', (await state(m1, 'realText')) === 'warn');
+  check('チェック: サンプルの文章だと、ホストには「!」', (await state(host, 'realText')) === 'warn');
+  check('チェック: メンバーには、直せない「本番の文章」の「!」を出さない', (await state(m1, 'realText')) !== 'warn');
+  check('チェック: 通ったものは 1 行にたたむ（中身は閉じている）', await m1.evaluate(() => !!document.querySelector('[data-testid=checks-ok]') && document.querySelector('[data-check=fits]')?.closest('[hidden]') !== null));
   check('チェック: 題目がまだ決まっていない', (await state(m1, 'title')) === 'warn');
   // はみ出させる（ブロックを縦に 1 列にならべる）→ もどす
   await host.evaluate(() => {
@@ -830,7 +853,7 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
     walk(window.__app.store.design.value.layout);
     window.__app.store.setLayout({ id: 'r1', dir: 'col', children: leaves.map((b) => ({ block: b })), weights: leaves.map(() => 1) });
   });
-  check('はみ出すと、チェックが「!」になり cm で言う（2 つの画面で）', (await until(m1, () => document.querySelector('[data-check=fits]')?.getAttribute('data-state') === 'warn' && /cm はみ出し/.test(document.querySelector('[data-check=fits]').textContent), null, 10000)) && (await until(host, () => document.querySelector('[data-check=fits]')?.getAttribute('data-state') === 'warn', null, 10000)));
+  check('はみ出すと、チェックが「!」になり cm で言う（2 つの画面で）', (await until(m1, () => document.querySelector('[data-check=fits]')?.getAttribute('data-state') === 'warn' && /用紙からはみ出しています/.test(document.querySelector('[data-check=fits]').textContent) && /はみ出しは[0-9.]+cmです/.test(document.querySelector('[data-check=fits]').textContent), null, 10000)) && (await until(host, () => document.querySelector('[data-check=fits]')?.getAttribute('data-state') === 'warn', null, 10000)));
   await shot(m1, 'pc-shiage-overflow');
   await m1.click('[data-testid=fix-fits]');
   check('直すボタンで「ならべる」が開く', await toPanel(m1, 'narabe'));
@@ -849,7 +872,7 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
     ['3m', '3m'],
     ['1.5m', '1.5m'],
     ['実寸', 'actual'],
-    ['ふつう', 'fit'],
+    ['全体表示', 'fit'],
   ]) {
     await host.click(`[role=radiogroup][aria-label="見る距離"] [role=radio]:text-is("${label}")`);
     await until(host, (k) => window.__app.ctx.distance.value === k, key);
@@ -859,6 +882,13 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
   }
   check('はなれて見る: 距離で舞台の大きさが変わる', widths['3m'] < widths['1.5m'] && widths['1.5m'] < widths.actual && widths.fit !== widths['3m'] && Math.abs(widths.actual - 4494) < 60, JSON.stringify(widths));
   check('はなれて見る: 1 行の説明', (await host.textContent('[data-testid=distance-note]')).length > 6);
+  // 色覚シミュレーション（舞台のポスターにだけフィルター。ほかのステップに行くと外れる）
+  await m1.click('[data-testid=cvd] [role=radio]:text-is("P型")');
+  check('色覚シミュレーション: P型で ctx.cvd が p', await until(m1, () => window.__app.ctx.cvd.value === 'p'));
+  check('色覚シミュレーション: 舞台に data-cvd=p', await until(m1, () => !!document.querySelector('[data-cvd=p]')));
+  await shot(m1, 'pc-shiage-cvd-p');
+  await m1.click('[data-testid=cvd] [role=radio]:text-is("ふつう")');
+  check('色覚シミュレーション: ふつうに戻せる', await until(m1, () => window.__app.ctx.cvd.value === null && !document.querySelector('[data-cvd=p]')));
 
   // のこす → もどす → もどす（undo）
   const nSnap = await m1.evaluate(() => window.__app.store.snapshots.value.length);
@@ -879,20 +909,47 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
   check('これにもどす: 履歴に残り、ほかの人も「もどす」が押せる', await until(m1, () => (window.__app.store.history.value[0]?.label ?? '').includes('テスト案') && window.__app.store.canUndo.value));
   await host.evaluate(() => window.__app.store.undo());
   check('もどすと、もどす前の形', await until(m1, () => window.__app.store.design.value.flags.participantNames === 'sushi'));
-  // 自分ののこしたものは消せる。ほかの人のものは、進行役だけ
+  // 自分ののこしたものは消せる。ほかの人のものは、ホストだけ
   const removable = await m1.evaluate(() => [...document.querySelectorAll('[data-testid=snaps] li')].map((li) => ({ name: li.textContent, x: !!li.querySelector('[data-testid=snap-remove]') })));
-  check('組員は、自分ののこしたものだけ消せる', removable.some((r) => r.name.includes('テスト案') && r.x) && removable.filter((r) => !r.name.includes('テスト案')).every((r) => !r.x), JSON.stringify(removable));
+  check('メンバーは、自分ののこしたものだけ消せる', removable.some((r) => r.name.includes('テスト案') && r.x) && removable.filter((r) => !r.name.includes('テスト案')).every((r) => !r.x), JSON.stringify(removable));
 
-  // 鍵
-  await host.click('[data-testid=shiage-lock]');
-  check('鍵をかけると、組員は変えられない', await until(m1, () => window.__app.store.canEdit.value === false));
-  check('鍵: 組員の「これにもどす」は押せない', await until(m1, () => [...document.querySelectorAll('[data-testid=snap-restore]')].every((b) => b.disabled)));
+  // 完成にする（保存 + ロック）
+  check('ホストの「完成にする」は、完成前は「PDFを作成」より先', (await host.locator('[data-testid=finish]').count()) === 1 && (await host.locator('[data-testid=pdf]').count()) === 0);
+  // 「チェック」の見出しの「あとN件」と、「いまやること」の行の「あとN件」は同じ数（その人の画面の「!」の数）
+  for (const [who, p] of [['ホスト', host], ['メンバー', m1]]) {
+    const nums = await p.evaluate(() => {
+      const warn = document.querySelectorAll('[data-testid=checks] [data-state=warn]').length;
+      const head = /あと(\d+)件/.exec(document.querySelector('[data-guide=checks]')?.closest('section')?.textContent ?? '')?.[1] ?? '0';
+      const row = document.querySelector('[data-testid=task-card] [data-task=checks]');
+      const rowN = /あと(\d+)件/.exec(row?.textContent ?? '')?.[1] ?? null;
+      return { warn, head: Number(head), row: rowN === null ? null : Number(rowN), rowState: row?.getAttribute('data-state') ?? null };
+    });
+    check(`仕上げ・${who}: 「チェック」の「あとN件」と行の数と「!」の数が同じ`, nums.warn === nums.head && (nums.row === null ? nums.warn === 0 || nums.rowState !== 'now' : nums.row === nums.warn), JSON.stringify(nums));
+  }
+  check('仕上げ: 行に「完成にする」のボタンは無い（パネルの下の主ボタンだけ）', (await host.locator('[data-testid=task-card] button:has-text("完成にする")').count()) === 0);
+  check('メンバーには「完成にする」が無い', (await m1.locator('[data-testid=finish]').count()) === 0);
+  const nSnap2 = await host.evaluate(() => window.__app.store.snapshots.value.length);
+  await host.click('[data-testid=finish]');
+  check('完成にすると、ロックされ、メンバーは変えられない', await until(m1, () => window.__app.store.canEdit.value === false));
+  check('完成のあとは、上のバーにタイマーを出さない', await until(host, () => !document.querySelector('[data-testid=room-bar] [role=timer]')));
+  check('完成にすると「完成」の名前で保存される', await until(host, (n) => window.__app.store.snapshots.value.length === n + 1 && window.__app.store.snapshots.value.some((x) => x.name === '完成'), nSnap2));
+  check('完成のお祝いが全員の画面に出る', await until(m1, () => document.body.textContent.includes('完成しました！'), null, 4000));
+  await shot(m1, 'pc-shiage-finished-member');
+  check('完成したら、全員に記念カード', (await m1.locator('[data-testid=memento-save]').count()) === 1 && (await host.locator('[data-testid=memento-save]').count()) === 1);
+  const [dl] = await Promise.all([m1.waitForEvent('download', { timeout: 15000 }).catch(() => null), m1.click('[data-testid=memento-save]')]);
+  check('記念カードを保存: PNG がダウンロードされる', !!dl && /\.png$/.test(dl.suggestedFilename()), dl?.suggestedFilename());
+  if (dl) await dl.saveAs(`${OUT}memento.png`).catch(() => undefined);
+  if (await m1.locator('[data-testid=compare-first]').count()) {
+    await m1.click('[data-testid=compare-first]');
+    check('最初のデザインと比べる: 2 枚の絵', await until(m1, () => document.querySelectorAll('[data-testid=compare] img').length === 2, null, 15000));
+    await shot(m1, 'pc-shiage-compare');
+    await m1.keyboard.press('Escape');
+  }
+  check('鍵: メンバーの「これにもどす」は押せない', await until(m1, () => [...document.querySelectorAll('[data-testid=snap-restore]')].every((b) => b.disabled)));
   await m1.evaluate(() => window.__app.store.setFlag('participantNames', 'letter'));
   await sleep(400);
-  check('鍵: 組員が変えようとしても変わらない', (await design(host)).flags.participantNames === 'sushi');
+  check('鍵: メンバーが変えようとしても変わらない', (await design(host)).flags.participantNames === 'sushi');
   await shot(m1, 'pc-shiage-locked-member');
-  await host.click('[data-testid=shiage-lock]');
-  check('鍵をあける', await until(m1, () => window.__app.store.canEdit.value === true));
 
   // ═════ PDF ═════
   console.log('PDF');
@@ -908,7 +965,7 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
   await host.click('[data-testid=pdf]');
   await host.waitForSelector('[data-testid=pdf-confirm]');
   const confirmText = await host.textContent('[data-testid=pdf-confirm]');
-  check('PDF の前に: まちがえやすい 3 つ', ['PDF に保存', '用紙の大きさは変えない', '背景のグラフィック'].every((t) => confirmText.includes(t)), confirmText);
+  check('PDF の前に: まちがえやすい 3 つ', ['PDF に保存', '用紙サイズは変更しません', '背景のグラフィック'].every((t) => confirmText.includes(t)), confirmText);
   check('PDF の前に: ためし用のことばなら、続けるかたずねる', (await host.locator('[data-testid=pdf-dummy]').count()) === 1);
   await shot(host, 'pc-pdf-confirm');
   await host.click('[data-testid=pdf-go]');
@@ -941,7 +998,10 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
     /* 絵にできなくてもよい */
   }
 
-  // スマホの画面（しあげ中）
+  await host.click('[data-testid=shiage-unlock]');
+  check('ロックを解除できる', await until(m1, () => window.__app.store.canEdit.value === true));
+
+  // スマホの画面（仕上げ中）
   await shot(phone, 'phone-home-shiage');
 }
 

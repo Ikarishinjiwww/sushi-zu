@@ -139,8 +139,15 @@ afterAll(async () => {
   console.error = orig.error;
 });
 
-const NOREN = THEMES.find((t) => t.id === 'noren')!;
-const KAITEN = THEMES.find((t) => t.id === 'kaiten')!;
+// 12/22 にスタイルが入れかわった（noren・kaiten は無い）。名前は昔のまま、中身は今のスタイル。
+// 見つからなければ、ここで落とす（undefined を渡すと applyTheme が何もせず、確かめが空になる）
+function themeById(id: string) {
+  const t = THEMES.find((x) => x.id === id);
+  if (!t) throw new Error(`THEMES に ${id} が無い`);
+  return t;
+}
+const NOREN = themeById('mint');
+const KAITEN = themeById('cobalt');
 
 describe(`application traffic under the ${SET} rules`, () => {
   it('create (with hostKey when the store supports it), guests join, profile update, leave and rejoin', async () => {
@@ -416,12 +423,12 @@ describe(`application traffic under the ${SET} rules`, () => {
     await settle(p.stores);
     b.restoreSnapshot(s1);
     await settle(p.stores);
-    expect(a.design.value.theme.id).toBe('noren');
+    expect(a.design.value.theme.id).toBe(NOREN.id);
     expect(a.undo()).toBe(true); // undo the restore
     await settle(p.stores);
-    expect(b.design.value.theme.id).toBe('kaiten');
-    // restore も restore の undo も、その前の形を自動でのこす（「もどす前の形」）
-    expect(a.snapshots.value.filter((s) => s.auto).map((s) => s.name)).toEqual(['もどす前の形', 'もどす前の形']);
+    expect(b.design.value.theme.id).toBe(KAITEN.id);
+    // restore も restore の undo も、その前のデザインを自動で保存する（新しい順: 「元に戻す前のデザイン」「復元前のデザイン」）
+    expect(a.snapshots.value.filter((s) => s.auto).map((s) => s.name)).toEqual(['元に戻す前のデザイン', '復元前のデザイン']);
     for (const snap of b.snapshots.value) b.removeSnapshot(snap.id); // last snapshot: branch disappears
     await waitFor(() => a.snapshots.value.length === 0, 'snapshot removed');
     const exported = a.exportDesign();
@@ -487,6 +494,87 @@ describe(`application traffic under the ${SET} rules`, () => {
     h.setSealed(null);
     await waitFor(() => g2.sealed.value === null, 'sealed removed');
     noErrors(p.stores);
+  }, 30000);
+
+  it('12/22 fields: decide (title, orientation, undo), missionAt on a step change, art style with sampleId, orientation change moves stickers in one write', async () => {
+    const p = await party(2);
+    const [h, g1, g2] = p.stores;
+    // 決定: タイトル・向き → 全員に届く。取り消すと、その話題だけ消える。最後の 1 つを消すと decided ごと無くなる
+    h.decide('title', 'katari');
+    h.decide('orientation', 'portrait');
+    await waitFor(() => g1.meta.value?.decided?.title === 'katari' && g2.meta.value?.decided?.orientation === 'portrait', 'decided seen');
+    expect((await adminGet(`rooms/${p.roomId}/meta/decided`))).toEqual({ title: 'katari', orientation: 'portrait' });
+    h.decide('title', 'ketsuron');
+    await waitFor(() => g1.meta.value?.decided?.title === 'ketsuron', 'decided again');
+    h.decide('title', null);
+    await waitFor(() => g2.meta.value?.decided?.title === undefined && g2.meta.value?.decided?.orientation === 'portrait', 'title undecided');
+    h.decide('orientation', null);
+    await waitFor(() => g1.meta.value?.decided === undefined, 'nothing decided');
+    expect(await adminGet(`rooms/${p.roomId}/meta/decided`)).toBeNull();
+    g1.decide('title', 'toi'); // メンバーは書かない（手元で止まる。拒否も出ない）
+    await sleep(300);
+    expect(await adminGet(`rooms/${p.roomId}/meta/decided`)).toBeNull();
+    // ステップを進めると missionAt が書かれる。同じステップでタイマーをかけ直しても動かない
+    await h.setMission('daimoku');
+    await waitFor(() => (g1.meta.value?.missionAt ?? 0) > 0, 'missionAt');
+    const at1 = (await adminGet(`rooms/${p.roomId}/meta/missionAt`)) as number;
+    expect(typeof at1).toBe('number');
+    await sleep(50);
+    await h.setMission('daimoku', 3);
+    await sleep(300);
+    expect(await adminGet(`rooms/${p.roomId}/meta/missionAt`)).toBe(at1);
+    await h.setMission('narabe');
+    await waitFor(() => (g2.meta.value?.missionAt ?? 0) > at1, 'missionAt moved on');
+    // タッチの棚: 見本の id つき → 外す → 絵にそろえる（anchorAssetId と sampleId の両方）
+    g2.setArtStyle({ label: 'ねんど', promptEn: 'clay, '.repeat(30), sampleId: 'clay' });
+    await waitFor(() => h.artStyle.value?.sampleId === 'clay' && g1.artStyle.value?.sampleId === 'clay', 'sampleId seen');
+    expect(await adminGet(`rooms/${p.roomId}/artStyle/sampleId`)).toBe('clay');
+    const asset = await g1.addAsset({ kind: 'drawing', label: 'え', mock: false }, tinyImages());
+    g1.setArtStyle({ label: 'ねんど', promptEn: 'clay', anchorAssetId: asset, sampleId: 'watercolor' });
+    await waitFor(() => h.artStyle.value?.sampleId === 'watercolor' && h.artStyle.value?.anchorAssetId === asset, 'anchor + sample');
+    h.setArtStyle(null);
+    await waitFor(() => g2.artStyle.value === null, 'art style removed');
+    // 向きを変えるレイアウト: 紙から測った絵は、同じ書きこみで新しい紙へ移る（stickers が動く）
+    const LAND = LAYOUT_PRESETS.find((x) => x.orientation === 'landscape')!;
+    const PORT = LAYOUT_PRESETS.find((x) => x.orientation === 'portrait')!;
+    h.applyPreset(LAND);
+    await settle(p.stores);
+    const sid = g1.addSticker({ assetId: asset, anchor: 'page', x: 3000, y: 1200, w: 300 })!;
+    expect(sid).not.toBeNull();
+    await settle(p.stores);
+    const before = (await adminGet(`rooms/${p.roomId}/design/stickers/${sid}`)) as { x: number; y: number };
+    g2.applyPreset(PORT);
+    await settle(p.stores);
+    expect(h.design.value.orientation).toBe('portrait');
+    const after = (await adminGet(`rooms/${p.roomId}/design/stickers/${sid}`)) as { x: number; y: number };
+    expect(after.x === before.x && after.y === before.y, `sticker moved: ${JSON.stringify(before)} → ${JSON.stringify(after)}`).toBe(false);
+    expect(await adminGet(`rooms/${p.roomId}/design/orientation`)).toBe('portrait');
+    // 元に戻すと、向きと絵の場所がいっしょに戻る
+    expect(g2.undo()).toBe(true);
+    await sleep(3500); // UNDO_CHECK_MS
+    await settle(p.stores);
+    expect(g1.design.value.orientation).toBe('landscape');
+    expect(await adminGet(`rooms/${p.roomId}/design/stickers/${sid}`)).toMatchObject({ x: before.x, y: before.y });
+    noErrors(p.stores);
+  }, 40000);
+
+  it('12/22 evening: a phone connected as a member\'s camera (members/$uid/owner) joins, adds a picture, leaves', async () => {
+    const p = await party(1);
+    const [h, g] = p.stores;
+    const cam = open(p.roomId, 7);
+    await waitFor(() => cam.s.phase.value === 'ready', 'camera ready');
+    // 店がまだ owner を受けないあいだも、ふつうの join は通る（受けるようになったら、owner つきで書かれる）
+    await cam.s.join({ name: g.me.value?.name ?? 'x', avatar: g.me.value?.avatar ?? 'ebi', device: 'phone', owner: g.uid } as any);
+    await sleep(600);
+    const raw = await adminGet(`rooms/${p.roomId}/members/${cam.s.uid}`);
+    orig.log(`[rules-app] ${SET}: camera member written as ${JSON.stringify(raw)}`);
+    expect(raw?.uid).toBe(cam.s.uid);
+    if (raw?.owner !== undefined) expect(raw.owner).toBe(g.uid);
+    const asset = await cam.s.addAsset({ kind: 'drawing', label: 'カメラの絵', mock: false }, tinyImages());
+    await waitFor(() => h.assets.value.some((a) => a.id === asset), 'camera picture seen');
+    cam.s.leave();
+    await waitFor(async () => (await adminGet(`rooms/${p.roomId}/members/${cam.s.uid}`)) === null, 'camera left');
+    noErrors([...p.stores, cam.s]);
   }, 30000);
 
   it('presence clean-up: destroy() and a dropped connection (server-side onDisconnect) remove member, cursor and locks', async () => {

@@ -7,11 +7,11 @@ import { POSTER_SIZE } from '../../contracts/design.ts';
 import { DROP_SELECTOR } from './gesture.ts';
 import { aspectOf, centreCrowd, centreSticker, findStyleCard, slotLabels } from './model.ts';
 
-export const ABOUT_LABEL = 'この絵 について';
+export const ABOUT_LABEL = 'このイラストについて';
 
 function cannotEdit(ctx: AppContext): boolean {
   if (ctx.store.canEdit.peek()) return false;
-  ctx.toast({ text: ctx.store.meta.peek()?.locked ? '鍵がかかっているので、いまは置けない' : 'まだ部屋に入っていないので、置けない', tone: 'warn', ttl: 4000 });
+  ctx.toast({ text: ctx.store.meta.peek()?.locked ? 'ホストがロック中のため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
   return true;
 }
 
@@ -32,10 +32,10 @@ export function afterUse(ctx: AppContext, assetId: string): void {
   lookGuard = { room: store.roomId, until: now + 4000 };
   store.setArtStyle({ label: card.style.label, promptEn: card.style.promptEn, anchorAssetId: assetId });
   ctx.toast({
-    text: `絵のふんいきを『${card.style.label}』にそろえる`,
+    text: `このあとのイラストは「${card.style.label}」のタッチにそろえます`,
     tone: 'info',
     action: {
-      label: 'やめる',
+      label: '取り消す',
       run: () => {
         lookGuard = { room: '', until: 0 };
         store.setArtStyle(null);
@@ -53,7 +53,7 @@ export function placeOnSheet(ctx: AppContext, assetId: string): string | null {
   const d = store.design.peek();
   const id = store.addSticker(centreSticker(d.orientation, meta, centreCrowd(d)));
   if (!id) {
-    ctx.toast({ text: Object.keys(d.stickers).length >= 60 ? '絵はこれ以上置けない（60 まで）' : 'いまは置けなかった。もう一度ためして', tone: 'warn' });
+    ctx.toast({ text: Object.keys(d.stickers).length >= 60 ? 'イラストは60個までです' : '配置できませんでした。もう一度お試しください', tone: 'warn' });
     return null;
   }
   ctx.selectedSticker.value = id;
@@ -106,7 +106,7 @@ export function assignSlot(ctx: AppContext, slot: SlotId, assetId: string | null
   if (assetId) {
     afterUse(ctx, assetId);
     const l = slotLabels(ctx.packs.pack.peek())[slot];
-    ctx.toast({ text: `「${l.label}」の${l.group === 'rows' ? '札' : '印'}にした`, tone: 'good', ttl: 2600 });
+    ctx.toast({ text: `「${l.label}」のアイコンに設定しました`, tone: 'good', ttl: 2600 });
   }
   return true;
 }
@@ -140,7 +140,7 @@ export function finishAsset(ctx: AppContext, assetId: string): string {
   ctx.askAbout.value = { assetId, label: ABOUT_LABEL };
   const id = ctx.ask('', 'sticker');
   ctx.toast({
-    text: ctx.store.helperAlive.peek() ? 'しあげた絵が、下の「ことばでたのむ」のところに出てくる' : 'しあげを たのんだ。進行役のパソコンが受けつけると、下に出てくる',
+    text: ctx.store.helperAlive.peek() ? '清書したイラストは、下の「言葉でリクエスト」の欄に表示されます' : '清書をリクエストしました。ホストのパソコンが受け付けると、下に表示されます',
     tone: 'info',
     ttl: 6000,
   });
@@ -156,10 +156,10 @@ export function removeStickerUndoable(ctx: AppContext, stickerId: string): void 
   store.removeSticker(stickerId);
   if (ctx.selectedSticker.peek() === stickerId) ctx.selectedSticker.value = null;
   ctx.toast({
-    text: '絵をはずした',
+    text: 'イラストを外しました',
     tone: 'info',
     action: {
-      label: 'もどす',
+      label: '元に戻す',
       run: () => {
         if (!store.assets.peek().some((a) => a.id === st.assetId)) return;
         store.addSticker({ assetId: st.assetId, anchor: st.anchor, x: st.x, y: st.y, w: st.w, rot: st.rot, layer: st.layer });

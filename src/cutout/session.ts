@@ -13,6 +13,9 @@ import { batch, computed, effect, signal } from '@preact/signals';
 import type { CutoutMode, CutoutOptions, CutoutResult, LoadedImage, Pt } from '../contracts/assets.ts';
 import { cutout, cutoutDetail, type PreviewDetail, type ProcessDetail } from './index.ts';
 
+/** 理由の分からない失敗のときの文。画面はこの値と比べて、カメラの案内を足すかを決める（文字の一部では見分けない） */
+export const GENERIC_FAILURE = 'うまくいきませんでした。もう一度お試しください';
+
 export type Corners = [Pt, Pt, Pt, Pt];
 
 export interface CutoutSessionOptions {
@@ -266,5 +269,5 @@ const nextTask = () => new Promise<void>((r) => setTimeout(r, 0));
 function messageOf(e: unknown): string {
   const m = e instanceof Error ? e.message : '';
   // 日本語のやさしい文（こちらで作ったもの）だけをそのまま出す
-  return m && /[ぁ-んァ-ン一-龯]/.test(m) ? m : 'うまくいかなかった。もう一度ためして';
+  return m && /[ぁ-んァ-ン一-龯]/.test(m) ? m : GENERIC_FAILURE;
 }

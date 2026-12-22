@@ -7,7 +7,10 @@ import type { ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { POSTER_SIZE } from '../../contracts/design.ts';
 import { Poster } from '../../poster/index.ts';
-import { Button, EmptyState, Icon, PhoneBar, PhoneHome, PhoneSection, Spinner, ToastStack, VoteCard, type ToastItem } from '../../ui/index.ts';
+import { Button, EmptyState, HelpSheet, Icon, PhoneBar, PhoneHome, PhoneSection, Spinner, ToastStack, VoteCard, type HelpFaq, type ToastItem } from '../../ui/index.ts';
+import { MISSIONS, type MissionId, type SushiAvatar } from '../../contracts/room.ts';
+
+const MISSION_IDS: readonly MissionId[] = MISSIONS.map((m) => m.id);
 import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { TitleSample, useDecided, useTitleVotes } from '../panels/daimoku/index.tsx';
@@ -17,18 +20,31 @@ import { toKitToast } from '../stage/StageArea.tsx';
 import s from '../app.module.css';
 import ph from './phone.module.css';
 
+/** スマホの「？」の「困ったときは」（スマホでできることだけ） */
+export const PHONE_FAQ: readonly HelpFaq[] = [
+  { q: '撮ったイラストはどこに行く？', a: 'パソコンのイラスト一覧に追加されます。ポスターへの配置はパソコンで行います' },
+  { q: 'うまく切り抜けない', a: '白い紙に濃いペンで描いて、明るい場所で真上から撮影してください' },
+  { q: '画面が動かなくなった', a: 'ページを再読み込みしてください。続きから再開できます' },
+];
+
 export function PhoneRoom({ ctx }: { ctx: AppContextX }) {
   const [step, setStep] = useState<'home' | 'cam'>(ctx.link.mode === 'cam' ? 'cam' : 'home');
+  const [help, setHelp] = useState(false);
   const me = ctx.store.me.value;
   const mission = ctx.store.meta.value?.mission ?? 'lobby';
   const locked = !!ctx.store.meta.value?.locked && !ctx.store.canEdit.value;
-  useSendStatus(ctx);
+  // 撮影の画面が開いているあいだは、送信のお知らせを出さない（撮影の画面の「完了」が同じことを言うため）
+  const camOpen = useRef(step === 'cam');
+  camOpen.current = step === 'cam';
+  useSendStatus(ctx, camOpen);
   // 鍵がかかったら、撮る画面からホームにもどす（撮った絵はレーンに入るが、置けないため）
   useEffect(() => {
     if (locked && step === 'cam') setStep('home');
   }, [locked]);
   if (!me) return null;
   const who = { kind: me.avatar, name: me.name };
+  // パソコンにつないだスマホ（その人のカメラ）。投票の欄は出さない（ポスターは見られる）
+  const companion = !!me.owner;
   // スマホに出す知らせは、ミッション・鍵・自分の絵の届きぐあいだけ（ほかの人の変更は出さない）。下に 1 つ。〔もどす〕は出さない
   const toasts: ToastItem[] = ctx.toastsX.value.filter((t) => t.phone).map((t) => toKitToast(t, { noAction: true }));
 
@@ -39,28 +55,64 @@ export function PhoneRoom({ ctx }: { ctx: AppContextX }) {
           <CutoutSeam ctx={ctx} onClose={() => setStep('home')} me={who} mission={mission} />
         </ErrorBoundary>
       ) : (
-        <PhoneHome me={who} mission={mission} onShoot={() => !locked && setStep('cam')} shootBlocked={locked ? 'いまは鍵がかかっている' : undefined}>
-          <ErrorBoundary where="phone:sheet">
-            <PhoneSection title="ポスター">
-              <PhoneSheet ctx={ctx} />
-              <p class={s.phoneHint}>指 2 本で広げると、大きく見られる。2 回たたくと、もとにもどる</p>
-            </PhoneSection>
-          </ErrorBoundary>
-          {mission === 'daimoku' && (
-            <ErrorBoundary where="phone:vote">
-              <PhoneVote ctx={ctx} />
-            </ErrorBoundary>
-          )}
-        </PhoneHome>
+        <PhoneMain ctx={ctx} me={who} mission={mission} locked={locked} companion={companion} onShoot={() => !locked && setStep('cam')} onHelp={() => setHelp(true)} />
       )}
+      <HelpSheet open={help} onClose={() => setHelp(false)} faq={PHONE_FAQ} current={Math.max(0, MISSION_IDS.indexOf(mission)) + 1} data-testid="phone-help-sheet" />
       <ToastStack toasts={toasts} onDismiss={(id) => ctx.dismissToast(id)} placement="screen" max={1} class={step === 'cam' ? ph.toastLift : undefined} />
+    </div>
+  );
+}
+
+/**
+ * スマホのはじめの画面。1 画面に 1 つのことを大きく（ステップで変える）:
+ *   集合・イラスト … いちばん上に大きな「イラストを撮影」（スマホを使う、いちばんの理由）
+ *   タイトル     … ポスター → 投票（自分の票を入れる）。撮影は下に小さく
+ *   そのほか     … ポスターを見る。撮影は下に小さく
+ */
+const SHOOT_FIRST: readonly MissionId[] = ['lobby', 'sushi'];
+
+function PhoneMain({ ctx, me, mission, locked, companion, onShoot, onHelp }: { ctx: AppContextX; me: { kind: SushiAvatar; name: string }; mission: MissionId; locked: boolean; companion: boolean; onShoot: () => void; onHelp: () => void }) {
+  const blocked = locked ? 'ホストがロック中です。編集はできません' : undefined;
+  const sheet = (
+    <ErrorBoundary where="phone:sheet">
+      <PhoneSection title="ポスター">
+        <PhoneSheet ctx={ctx} />
+        <p class={s.phoneHint}>2本の指で拡大できます</p>
+      </PhoneSection>
+    </ErrorBoundary>
+  );
+  // つないだスマホは、どのステップでも撮影がいちばん上（投票はパソコンでする）
+  if (SHOOT_FIRST.includes(mission) || companion) {
+    return (
+      <PhoneHome me={me} mission={mission} onShoot={onShoot} shootBlocked={blocked} onHelp={onHelp} sub={companion ? `${me.name}さんのスマホ` : undefined}>
+        {sheet}
+      </PhoneHome>
+    );
+  }
+  return (
+    <div class={ph.page} data-testid="phone-home">
+      <PhoneBar me={me} mission={mission} onHelp={onHelp} />
+      <div class={ph.body}>
+        {sheet}
+        {mission === 'daimoku' && (
+          <ErrorBoundary where="phone:vote">
+            <PhoneVote ctx={ctx} />
+          </ErrorBoundary>
+        )}
+        <div class={ph.shoot}>
+          <Button variant="plain" size="lg" block icon={locked ? 'lock' : 'camera'} disabled={locked} onClick={onShoot} data-testid="shoot">
+            イラストを撮影
+          </Button>
+          {blocked && <p class={ph.blocked}>{blocked}</p>}
+        </div>
+      </div>
     </div>
   );
 }
 
 /** 絵を送ったあとの届きぐあい: 「おくっています…」→「とどいた」、8 秒こえたら「つながりが弱い」 */
 export const SEND_SLOW_MS = 8000;
-function useSendStatus(ctx: AppContextX) {
+function useSendStatus(ctx: AppContextX, camOpen: { current: boolean }) {
   const { store } = ctx;
   const known = useRef<Set<string> | null>(null);
   const sending = useRef<{ since: number; slow: boolean } | null>(null);
@@ -75,14 +127,15 @@ function useSendStatus(ctx: AppContextX) {
     for (const id of fresh) known.current.add(id);
     if (fresh.length > 0) {
       sending.current = { since: Date.now(), slow: false };
-      ctx.toast({ text: 'おくっています…', tone: 'info', ttl: 0, phone: true, key: 'send' });
+      if (!camOpen.current) ctx.toast({ text: '送信中…', tone: 'info', ttl: 0, phone: true, key: 'send' });
     }
     const st = sending.current;
     if (!st || n > 0) return;
     sending.current = null;
     // 「つながりが弱い」を出していたら、それも消す
-    for (const t of ctx.toastsX.peek()) if (t.key === 'send-slow') ctx.dismissToast(t.id);
-    ctx.toast({ text: 'とどいた。パソコンのレーンに流れた', tone: 'good', ttl: 5000, phone: true, key: 'send' });
+    for (const t of ctx.toastsX.peek()) if (t.key === 'send-slow' || (camOpen.current && t.key === 'send')) ctx.dismissToast(t.id);
+    // 撮影の画面の「完了」が同じことを言っているあいだは、お知らせを重ねない（ホームに戻っていたら知らせる）
+    if (!camOpen.current) ctx.toast({ text: '送信しました。パソコンのイラスト一覧に追加されました', tone: 'good', ttl: 5000, phone: true, key: 'send' });
   });
   useEffect(() => {
     const iv = setInterval(() => {
@@ -90,7 +143,8 @@ function useSendStatus(ctx: AppContextX) {
       if (!st || st.slow || Date.now() - st.since < SEND_SLOW_MS) return;
       if (store.pending.peek() === 0) return;
       st.slow = true;
-      ctx.toast({ text: 'つながりが弱い。このまま待ってね（閉じると、とどかない）', tone: 'warn', ttl: 0, phone: true, key: 'send-slow' });
+      if (camOpen.current) return;
+      ctx.toast({ text: '通信が不安定です。このままお待ちください（閉じると送信されません）', tone: 'warn', ttl: 0, phone: true, key: 'send-slow' });
     }, 500);
     return () => clearInterval(iv);
   }, [ctx]);
@@ -103,7 +157,7 @@ function PhoneVote({ ctx }: { ctx: AppContextX }) {
   const decided = useDecided(ctx);
   const tryingId = ctx.trying.value?.patch.titleVariant ?? null;
   return (
-    <PhoneSection title="題目に 1 票">
+    <PhoneSection title="タイトルに投票">
       <div class={s.voteList}>
         {variants.map((v) => (
           <VoteCard
@@ -116,7 +170,7 @@ function PhoneVote({ ctx }: { ctx: AppContextX }) {
             onTry={() =>
               tryingId === v.id || v.id === store.design.peek().titleVariant
                 ? ctx.stopTrying()
-                : ctx.tryOut({ label: `題目「${v.label}」`, patch: { titleVariant: v.id }, apply: () => store.setTitleVariant(v.id) })
+                : ctx.tryOut({ label: `タイトル「${v.label}」`, patch: { titleVariant: v.id }, apply: () => store.setTitleVariant(v.id) })
             }
             trying={tryingId === v.id}
             decided={decided === v.id}
@@ -126,7 +180,7 @@ function PhoneVote({ ctx }: { ctx: AppContextX }) {
       {tryingId && (
         <div class={s.phoneTry}>
           <span>
-            <Icon name="eye" size={16} /> 上のポスターに、自分だけ出している
+            <Icon name="eye" size={16} /> 上のポスターで、自分だけにプレビュー中です
           </span>
           <Button size="sm" variant="quiet" onClick={() => ctx.stopTrying()}>
             やめる
@@ -255,7 +309,7 @@ function CutoutSeam({ ctx, onClose, me, mission }: { ctx: AppContextX; onClose: 
       <div class={s.phoneFallback}>
         <PhoneBar me={me} mission={mission} />
         <div class={s.phoneFallbackBody}>
-          <Spinner size={22} label="ひらいている" />
+          <Spinner size={22} label="開いています…" />
         </div>
       </div>
     );
@@ -266,11 +320,11 @@ function CutoutSeam({ ctx, onClose, me, mission }: { ctx: AppContextX; onClose: 
         <PhoneBar me={me} mission={mission} />
         <div class={s.phoneFallbackBody}>
           <EmptyState
-            title="撮る道具は、もうすぐ使える"
-            text="いまはまだ準備中。紙の絵は、そのまま手元に置いておいてね"
+            title="撮影機能はまもなく使えます"
+            text="準備中です。紙に描いたイラストは、そのまま手元に置いておいてください"
             action={
               <Button variant="primary" icon="arrowBack" onClick={onClose}>
-                もどる
+                戻る
               </Button>
             }
           />

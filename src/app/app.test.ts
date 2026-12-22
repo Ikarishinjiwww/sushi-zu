@@ -9,7 +9,8 @@ import { newKey, sealPack } from '../store/index.ts';
 import { party, sleep, type Party } from '../store/testkit.ts';
 import { checkFirebase, cleanName, firebaseFromHash, parseFirebaseSnippet, readProfileLike } from './boot.ts';
 import { TOAST_CAP, createAppContext, placeToast, seatOf, type AppContextX } from './context.ts';
-import { appliedToAll, watchRoomEvents } from './room/events.ts';
+import { appliedToAll, celebration, FINISH_NAME, sweepTick, watchRoomEvents } from './room/events.ts';
+import { guideNowFor, stageNoteKind } from './room/lines.ts';
 import { THEMES } from '../presets/themes.ts';
 import { readFileSync } from 'node:fs';
 
@@ -78,6 +79,30 @@ describe('boot: 呼び名', () => {
   });
 });
 
+describe('案内の光と舞台の 1 行', () => {
+  it('data-guide-now: いまの行 → その場所。ほかのステップを見ているあいだは無し', () => {
+    const base = { now: 'vote', done: false, isHost: false, mission: 'daimoku' as const, viewing: 'daimoku' as const };
+    expect(guideNowFor(base)).toBe('vote');
+    expect(guideNowFor({ ...base, viewing: 'lobby' })).toBe(null);
+    expect(guideNowFor({ ...base, now: null })).toBe(null);
+  });
+  it('data-guide-now: ホストで全部できたら「次のステップへ」。最後のステップとメンバーでは無し', () => {
+    const base = { now: null, done: true, isHost: true, mission: 'funiki' as const, viewing: 'funiki' as const };
+    expect(guideNowFor(base)).toBe('next-step');
+    expect(guideNowFor({ ...base, isHost: false })).toBe(null);
+    expect(guideNowFor({ ...base, mission: 'shiage', viewing: 'shiage' })).toBe(null);
+  });
+  it('舞台の 1 行は、いちばん大事な 1 つだけ。ホストにはロック中・ホスト不在を出さない', () => {
+    const base = { offline: false, locked: false, isHost: false, hostAway: false, joined: true, trying: false };
+    expect(stageNoteKind(base)).toBe(null);
+    expect(stageNoteKind({ ...base, offline: true, locked: true, hostAway: true })).toBe('offline');
+    expect(stageNoteKind({ ...base, locked: true, hostAway: true })).toBe('locked');
+    expect(stageNoteKind({ ...base, hostAway: true })).toBe('host-away');
+    expect(stageNoteKind({ ...base, locked: true, isHost: true, hostAway: true })).toBe(null);
+    expect(stageNoteKind({ ...base, joined: false, trying: true })).toBe('view-only');
+  });
+});
+
 describe('AppContext', () => {
   let p: Party | null = null;
   const ctxs: AppContextX[] = [];
@@ -98,6 +123,62 @@ describe('AppContext', () => {
     await sleep(20);
     return { host, guest, p };
   }
+
+  it('反映前と比べる: 押しているあいだ preview は null。プレビューが終われば比べるのも終わる', async () => {
+    const { guest } = await room();
+    const theme = { ...guest.store.design.peek().theme };
+    guest.tryOut({ label: 't', patch: { theme }, apply: () => undefined });
+    expect(guest.preview.value).not.toBeNull();
+    guest.comparing.value = true;
+    expect(guest.preview.value).toBeNull();
+    guest.comparing.value = false;
+    expect(guest.preview.value).not.toBeNull();
+    guest.comparing.value = true;
+    guest.stopTrying();
+    expect(guest.comparing.value).toBe(false);
+    guest.cvd.value = 'd';
+    expect(guest.cvd.value).toBe('d');
+  });
+
+  it('ステップが変わったお知らせは、スマホだけ（パソコンはカードで伝える）。全員に反映の合図が増える', async () => {
+    const { host, guest } = await room();
+    stops.push(watchRoomEvents(guest));
+    await host.store.setMission('daimoku');
+    await sleep(30);
+    const t = guest.toastsX.value.find((x) => x.text.includes('に進みました'));
+    expect(t?.phoneOnly).toBe(true);
+    const before = sweepTick.peek();
+    host.store.applyTheme(THEMES[2]!, THEMES[2]!.name);
+    await sleep(30);
+    expect(sweepTick.peek()).toBeGreaterThan(before);
+  });
+
+  it('ホストの「完成」の保存は、全員の画面で完成のお祝い。メンバーの同じ名前の保存は、ふつうの保存のお祝い', async () => {
+    const { host, guest } = await room();
+    stops.push(watchRoomEvents(guest));
+    celebration.value = null;
+    host.store.saveSnapshot(FINISH_NAME);
+    await sleep(30);
+    expect(celebration.peek()).toMatchObject({ kind: 'saved', text: '完成しました！' });
+    celebration.value = null;
+    guest.store.saveSnapshot(FINISH_NAME);
+    await sleep(30);
+    expect(celebration.peek()?.text).toBe('保存しました');
+    celebration.value = null;
+  });
+
+  it('ホストの「決定」（meta.decided.title）で、全員の画面に 1 回だけお祝い', async () => {
+    const { host, guest } = await room();
+    stops.push(watchRoomEvents(guest));
+    celebration.value = null;
+    host.store.decide('title', 'katari');
+    await sleep(30);
+    expect(celebration.peek()).toMatchObject({ kind: 'decided', kicker: 'タイトルが決まりました！' });
+    celebration.value = null;
+    host.store.decide('title', 'katari');
+    await sleep(30);
+    expect(celebration.peek()).toBeNull();
+  });
 
   it('お知らせ: 席は 2 つ（ふつう・気をつける）。同じ席は入れかわる。時間で消える', async () => {
     const { guest } = await room();
@@ -165,41 +246,43 @@ describe('AppContext', () => {
     await sleep(30);
     expect(guest.toasts.value.length).toBe(0);
     // ほかの人（ホスト）には、だれがしたかつきで、〔もどす〕なし
-    const peer = host.toastsX.value.find((t) => t.text.startsWith('人1が'));
+    const peer = host.toastsX.value.find((t) => t.text.startsWith('人1さんが'));
     expect(peer).toBeTruthy();
     expect(peer!.action).toBeUndefined();
     expect(peer!.who?.name).toBe('人1');
     expect(host.toasts.value.length).toBe(1);
     // 自分がためして、みんなに当てた
-    guest.tryOut({ label: 'ふんいき', patch: { theme: THEMES[3]! }, apply: () => p.guests[0]!.applyTheme(THEMES[3]!) });
+    guest.tryOut({ label: 'スタイル', patch: { theme: THEMES[3]! }, apply: () => p.guests[0]!.applyTheme(THEMES[3]!) });
     guest.applyTrying();
     await sleep(30);
-    const mine = guest.toastsX.value.find((t) => t.text === 'みんなに当てた');
-    expect(mine?.action?.label).toBe('もどす');
+    const mine = guest.toastsX.value.find((t) => t.text === '全員に反映しました');
+    expect(mine?.action?.label).toBe('元に戻す');
     expect(mine?.undoOf).toBe(p.guests[0]!.history.peek()[0]!.id);
     // ほかの人が次に変えたら、消える
     p.host.setTitleVariant('katari');
     await sleep(30);
-    expect(guest.toasts.value.some((t) => t.text === 'みんなに当てた')).toBe(false);
-    expect(guest.toasts.value.some((t) => t.text.startsWith('人0が'))).toBe(true);
+    expect(guest.toasts.value.some((t) => t.text === '全員に反映しました')).toBe(false);
+    expect(guest.toasts.value.some((t) => t.text.startsWith('人0さんが'))).toBe(true);
   });
 
   it('みんなに当てたか: つまみ・大きさは小さい手直し、名前のあるものと、もどしたものは大きい', () => {
     const now = 100_000;
-    expect(appliedToAll({ kind: 'theme', label: 'ふんいきを少し変えた' }, 0, now)).toBe(false);
-    expect(appliedToAll({ kind: 'size', label: '文字の大きさを変えた' }, 0, now)).toBe(false);
-    expect(appliedToAll({ kind: 'layout', label: 'ならべかえた' }, 0, now)).toBe(false);
+    expect(appliedToAll({ kind: 'theme', label: 'スタイルを調整' }, 0, now)).toBe(false);
+    expect(appliedToAll({ kind: 'size', label: '文字サイズを変更' }, 0, now)).toBe(false);
+    expect(appliedToAll({ kind: 'layout', label: 'ブロックを移動' }, 0, now)).toBe(false);
+    expect(appliedToAll({ kind: 'theme', label: 'スタイルを「ミント」に変更' }, 0, now)).toBe(true);
+    // 12/22 より前のルームの説明（「」の形は同じ）
     expect(appliedToAll({ kind: 'theme', label: 'ふんいきを「のれん」に変えた' }, 0, now)).toBe(true);
-    expect(appliedToAll({ kind: 'restore', label: 'ファイルから読みこんだ' }, 0, now)).toBe(true);
-    expect(appliedToAll({ kind: 'size', label: '文字の大きさを変えた' }, now - 1000, now)).toBe(true);
-    expect(appliedToAll({ kind: 'size', label: '文字の大きさを変えた' }, now - 9000, now)).toBe(false);
+    expect(appliedToAll({ kind: 'restore', label: 'ファイルから復元' }, 0, now)).toBe(true);
+    expect(appliedToAll({ kind: 'size', label: '文字サイズを変更' }, now - 1000, now)).toBe(true);
+    expect(appliedToAll({ kind: 'size', label: '文字サイズを変更' }, now - 9000, now)).toBe(false);
   });
 
   it('ためす: step（前・次）は形を確かめて写す', async () => {
     const { guest } = await room();
     let n = 0;
-    guest.tryOut({ label: 'a', patch: {}, apply: () => undefined, step: { next: () => (n += 1), at: '1 / 3' } });
-    expect(guest.trying.value?.step?.at).toBe('1 / 3');
+    guest.tryOut({ label: 'a', patch: {}, apply: () => undefined, step: { next: () => (n += 1), at: '1/3' } });
+    expect(guest.trying.value?.step?.at).toBe('1/3');
     expect(guest.trying.value?.step?.prev).toBeUndefined();
     guest.trying.value?.step?.next?.();
     expect(n).toBe(1);

@@ -11,10 +11,12 @@ import { useComputed } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AiTarget } from '../../contracts/ai.ts';
 import { REQUEST_TEXT_MAX } from '../../contracts/ai.ts';
-import { AskBox, Chip, DRAG_ASSET, DRAG_OPTION, Icon, cx, type AskStatus } from '../../ui/index.ts';
+import { AskBox, Button, Chip, DRAG_ASSET, DRAG_OPTION, Icon, cx, type AskStatus } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
+import { drawingProgress } from '../../ai/work.ts';
 import { aboutFits, aboutFromDrop, kindOf, requestsFor } from './logic.ts';
 import { sentHere } from './sent.ts';
+import { OFF_NOT_JOINED, askOffReason } from './offReason.ts';
 import s from './ask.module.css';
 
 export interface AskProps {
@@ -37,8 +39,7 @@ export interface AskProps {
 /** 自分のたのみごとが動いているあいだは、もう 1 つ送らない（ただし長く止まっていたら送れる） */
 const BUSY_MAX_MS = 120_000;
 
-export const OFF_HELPER = 'いまは たのめない。進行役の画面が開いていると使える';
-export const OFF_NOT_JOINED = '部屋に入ると、たのめる';
+export { OFF_HELPER, OFF_NOT_JOINED, OFF_NOT_SET, OFF_NOT_SET_HOST, askOffReason } from './offReason.ts';
 
 export function Ask({ ctx, target, placeholder, examples, compact, lead, exampleRow, onSent, class: cls }: AskProps) {
   const { store } = ctx;
@@ -57,13 +58,15 @@ export function Ask({ ctx, target, placeholder, examples, compact, lead, example
   const mine = useComputed(() => requestsFor(store.requests.value, target).find((r) => r.by === store.uid) ?? null).value;
   const busy = !!mine && (mine.status === 'queued' || mine.status === 'working') && Math.abs(store.now() - mine.at) < BUSY_MAX_MS && alive;
 
+  const off = askOffReason(ctx);
   let status: AskStatus = { kind: 'idle' };
   if (!me) status = { kind: 'off', message: OFF_NOT_JOINED };
-  else if (!alive) status = { kind: 'off', message: OFF_HELPER };
+  else if (off) status = { kind: 'off', message: off.text };
   else if (busy) {
-    const n = mine?.note ?? '';
-    const m = /(\d+)\s*\/\s*(\d+)/.exec(n);
-    status = m && kindOf(target) === 'picture' ? { kind: 'drawing', step: Math.max(1, Number(m[1]) || 1), total: Math.max(1, Number(m[2]) || 1) } : mine?.status === 'queued' ? { kind: 'waiting' } : { kind: 'reading' };
+    // 描いている数は、文から自分で読まず drawingProgress で受ける（done = 描き終えた数）。
+    // 部品の step は「いま何枚目」なので done + 1（全部描けたら all のまま）
+    const p = drawingProgress(mine?.note);
+    status = p && p.all > 0 ? { kind: 'drawing', step: Math.min(p.all, p.done + 1), total: p.all } : mine?.status === 'queued' ? { kind: 'waiting' } : { kind: 'reading' };
   }
 
   const send = (raw: string) => {
@@ -120,9 +123,14 @@ export function Ask({ ctx, target, placeholder, examples, compact, lead, example
             <Icon name="ask" size={18} />
           </span>
           <span>
-            <span class={s.offHead}>ことばでたのむ</span>
+            <span class={s.offHead}>言葉でリクエスト</span>
             <span class={s.offText}>{status.message}</span>
           </span>
+          {off?.hostAction && (
+            <Button size="sm" variant="plain" class={s.offBtn} onClick={() => (ctx.hostDrawer.value = true)} data-testid="ask-off-key">
+              キーを入力
+            </Button>
+          )}
         </p>
       </div>
     );
@@ -146,7 +154,7 @@ export function Ask({ ctx, target, placeholder, examples, compact, lead, example
           const a = aboutFromDrop(kind, value, store.options.peek());
           if (!a) return;
           if (!aboutFits(a, target, store.requests.peek())) {
-            ctx.toast({ text: kindOf(target) === 'theme' ? 'ここには、ふんいきの案を引きもどせる' : 'ここには、絵を引きもどせる', tone: 'info', ttl: 3500 });
+            ctx.toast({ text: kindOf(target) === 'theme' ? 'ここにドラッグできるのはスタイルの案です' : 'ここにドラッグできるのはイラストです', tone: 'info', ttl: 3500 });
             return;
           }
           ctx.askAbout.value = a;

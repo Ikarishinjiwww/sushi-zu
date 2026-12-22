@@ -1,17 +1,25 @@
 /**
  * 見本帳と見本の画面のためだけのダミー（すしのことば）。本番では使わない。
- * ポスターは本物ではなく、雰囲気をつかむための見取り図。
+ * ポスター: 本物のポスターの部品（src/poster）で、ダミーの内容包（public/packs/dummy.json）を描く（RealPoster・ThumbPoster）。
+ * 読めないあいだ・読めなかったときは、見取り図（MockPoster）を出す。
  */
-import type { Orientation, ThemeTokens } from '../../contracts/design.ts';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import type { ContentPack } from '../../contracts/content.ts';
+import { POSTER_SIZE, makeDesign } from '../../contracts/design.ts';
+import type { DesignState, Orientation, ThemeTokens } from '../../contracts/design.ts';
+import type { PosterAssets } from '../../contracts/poster.ts';
 import type { SushiAvatar } from '../../contracts/room.ts';
+import { LAYOUT_PRESETS } from '../../presets/layouts.ts';
+import { Poster, loadDummyPack, thumbUrl } from '../../poster/index.ts';
 import type { MemberView } from '../composites/bar.tsx';
+import type { GuideTaskView, ArtStyleView, HostCheckView } from '../guide/types.ts';
 
 export const MOCK_MEMBERS: MemberView[] = [
-  { uid: 'u1', name: 'あお', avatar: 'maguro', device: 'pc', host: true, me: true, doing: 'ふんいきを見ている' },
-  { uid: 'u2', name: 'みつ', avatar: 'tamago', device: 'pc', doing: '見出しをさわっている' },
-  { uid: 'u3', name: 'こはる', avatar: 'ikura', device: 'phone', doing: '絵を撮っている' },
-  { uid: 'u4', name: 'りく', avatar: 'kappa', device: 'pc', doing: 'のれん にいいね' },
-  { uid: 'u5', name: 'そら', avatar: 'ebi', device: 'pc', fresh: true },
+  { uid: 'u5', name: 'りく', avatar: 'maguro', device: 'pc', doing: 'スタイルを見ています' },
+  { uid: 'u2', name: 'きい', avatar: 'ebi', device: 'pc', doing: 'レイアウトを変更しました' },
+  { uid: 'u1', name: 'みつ', avatar: 'tamago', device: 'pc', host: true, me: true, doing: 'スタイルを見ています' },
+  { uid: 'u4', name: 'こはる', avatar: 'ikura', device: 'pc', doing: 'イラストを撮影しています' },
+  { uid: 'u3', name: 'あお', avatar: 'kappa', device: 'pc', doing: 'ミントに♡をつけました', fresh: true },
 ];
 
 export const MOCK_TITLES = [
@@ -22,7 +30,7 @@ export const MOCK_TITLES = [
 
 type Pal = { paper: string; ink: string; accent: string; mark: string; soft: string; line: string };
 
-const DEFAULT_PAL: Pal = { paper: '#ffffff', ink: '#1b1b1b', accent: '#223a70', mark: '#e9dcb8', soft: '#eef0f5', line: '#1b1b1b' };
+const DEFAULT_PAL: Pal = { paper: '#ffffff', ink: '#1b1b1b', accent: '#19b394', mark: '#e2f5ee', soft: '#eef0f5', line: '#1b1b1b' };
 
 /** ポスターの見取り図（SVG）。紙いっぱいに広がる */
 export function MockPoster({
@@ -61,8 +69,8 @@ export function MockPoster({
       <text
         x={pad + 40}
         y={pad + titleH / 2 + (thumb ? 22 : 20)}
-        font-family="'Kaisei Decol','Yu Mincho',serif"
-        font-weight="700"
+        font-family="'Zen Maru Gothic','Yu Gothic UI',sans-serif"
+        font-weight="800"
         font-size={thumb ? 70 : land ? 62 : 54}
         fill={band === 'filled' ? p.paper : p.ink}
       >
@@ -118,16 +126,211 @@ function sketch(paths: string, color = '#222'): string {
 export const MOCK_DRAWINGS = {
   fish: sketch("<path d='M18 60c18-26 58-30 80 0-22 30-62 26-80 0z'/><path d='M98 60l16-14v28z'/><circle cx='40' cy='55' r='3' fill='#222'/><path d='M58 46c4 8 4 20 0 28'/>"),
   cup: sketch("<path d='M28 44h64l-8 52c-1 6-6 10-12 10H48c-6 0-11-4-12-10z'/><path d='M92 56c12 0 16 16 2 22'/><path d='M50 30c-4-6 4-10 0-16M66 30c-4-6 4-10 0-16'/>"),
-  lantern: sketch("<path d='M44 22h32M48 98h24'/><path d='M40 28c-14 18-14 46 0 64h40c14-18 14-46 0-64z'/><path d='M34 44h52M32 60h56M34 76h52'/><path d='M60 98v12'/>", '#b4303f'),
-  wave: sketch("<path d='M10 78c14-28 34-34 48-16 6 8 18 8 22-4 4-14-8-24-18-18'/><path d='M10 96c20-10 40-10 54 0s34 10 48 0'/>", '#223a70'),
+  lantern: sketch("<path d='M44 22h32M48 98h24'/><path d='M40 28c-14 18-14 46 0 64h40c14-18 14-46 0-64z'/><path d='M34 44h52M32 60h56M34 76h52'/><path d='M60 98v12'/>", '#e8557a'),
+  wave: sketch("<path d='M10 78c14-28 34-34 48-16 6 8 18 8 22-4 4-14-8-24-18-18'/><path d='M10 96c20-10 40-10 54 0s34 10 48 0'/>", '#2f7fd0'),
   chopsticks: sketch("<path d='M24 104 92 14M40 108l60-90'/><path d='M76 30l12 8'/>", '#7e5230'),
-  flower: sketch("<circle cx='60' cy='56' r='10'/><path d='M60 46c-8-22 16-22 8 0M70 56c22-8 22 16 0 8M60 66c8 22-16 22-8 0M50 56c-22 8-22-16 0-8'/><path d='M60 66v42M60 92c10-8 20-8 26-4'/>", '#3a7f47'),
+  flower: sketch("<circle cx='60' cy='56' r='10'/><path d='M60 46c-8-22 16-22 8 0M70 56c22-8 22 16 0 8M60 66c8 22-16 22-8 0M50 56c-22 8-22-16 0-8'/><path d='M60 66v42M60 92c10-8 20-8 26-4'/>", '#11977c'),
 };
 
 export const MOCK_LANE: { id: string; thumb: string; label: string; by: SushiAvatar; byName: string; placed?: boolean; lockedBy?: SushiAvatar }[] = [
   { id: 'a1', thumb: MOCK_DRAWINGS.fish, label: 'まぐろ', by: 'ikura', byName: 'こはる', placed: true },
   { id: 'a2', thumb: MOCK_DRAWINGS.cup, label: 'ゆのみ', by: 'tamago', byName: 'みつ' },
-  { id: 'a3', thumb: MOCK_DRAWINGS.lantern, label: 'ちょうちん', by: 'maguro', byName: 'あお' },
-  { id: 'a4', thumb: MOCK_DRAWINGS.wave, label: 'なみ', by: 'kappa', byName: 'りく', lockedBy: 'kappa' },
-  { id: 'a5', thumb: MOCK_DRAWINGS.chopsticks, label: 'はし', by: 'ebi', byName: 'そら' },
+  { id: 'a3', thumb: MOCK_DRAWINGS.lantern, label: 'ちょうちん', by: 'maguro', byName: 'りく' },
+  { id: 'a4', thumb: MOCK_DRAWINGS.wave, label: 'なみ', by: 'kappa', byName: 'あお', lockedBy: 'kappa' },
+  { id: 'a5', thumb: MOCK_DRAWINGS.chopsticks, label: 'はし', by: 'ebi', byName: 'きい' },
+];
+
+// ───────── 本物のポスター（ダミーの内容包で描く） ─────────
+
+let packOnce: Promise<ContentPack | null> | null = null;
+function usePack(): ContentPack | null {
+  const [pack, setPack] = useState<ContentPack | null>(null);
+  useEffect(() => {
+    let alive = true;
+    try {
+      packOnce ??= loadDummyPack();
+      void packOnce.then((p) => alive && setPack(p)).catch(() => undefined);
+    } catch {
+      /* 読めなければ見取り図のまま */
+    }
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return pack;
+}
+
+const NO_ASSETS: PosterAssets = { src: () => null, meta: () => null };
+
+/** 見本のデザイン（いちばん目のレイアウトに、スタイルを当てる） */
+export function mockDesign(theme: ThemeTokens, orientation?: Orientation): DesignState {
+  const preset = LAYOUT_PRESETS.find((p) => !orientation || p.orientation === orientation) ?? LAYOUT_PRESETS[0]!;
+  return makeDesign(preset, theme);
+}
+
+/** 本物のポスターを、親の大きさに収めて描く（親いっぱい。縦横の比は紙のまま） */
+export function RealPoster({ theme, orientation = 'landscape' }: { theme: ThemeTokens; orientation?: Orientation }) {
+  const pack = usePack();
+  const box = useRef<HTMLDivElement>(null);
+  const [k, setK] = useState(0);
+  const size = POSTER_SIZE[orientation];
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setK(Math.min(el.clientWidth / size.w, el.clientHeight / size.h));
+    fit();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(fit) : null;
+    ro?.observe(el);
+    return () => ro?.disconnect();
+  }, [orientation]);
+  const design = mockDesign(theme, orientation);
+  return (
+    <div ref={box} style={{ position: 'absolute', inset: 0, overflow: 'hidden' }}>
+      {pack && k > 0 ? (
+        <div style={{ position: 'absolute', left: 0, top: 0, width: `${size.w}px`, height: `${size.h}px`, transform: `scale(${k})`, transformOrigin: '0 0' }}>
+          <Poster pack={pack} design={design} assets={NO_ASSETS} mode="screen" />
+        </div>
+      ) : (
+        <MockPoster orientation={orientation} theme={theme} />
+      )}
+    </div>
+  );
+}
+
+/** 本物のポスターの小さな絵（PNG）。作っているあいだは見取り図 */
+export function ThumbPoster({ theme }: { theme: ThemeTokens }) {
+  const pack = usePack();
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!pack) return;
+    let alive = true;
+    try {
+      void thumbUrl(mockDesign(theme), pack, 360)
+        .then((u) => alive && setUrl(u))
+        .catch(() => undefined);
+    } catch {
+      /* 見取り図のまま */
+    }
+    return () => {
+      alive = false;
+    };
+  }, [pack, theme.id]);
+  return url ? <img src={url} alt="" style={{ display: 'block', width: '100%', height: '100%', objectFit: 'cover' }} draggable={false} /> : <MockPoster theme={theme} detail="thumb" />;
+}
+
+// ───────── 案内（いまやること）の見本 ─────────
+
+
+type T = GuideTaskView;
+const t = (id: string, state: T['state'], text: string, extra: Partial<T> = {}): T => ({ id, state, optional: false, text, ...extra });
+
+/** ステップごとの「いまやること」（guide.md 3 章の文。見本の数字） */
+export const MOCK_TASKS: Record<'member' | 'host', Record<string, GuideTaskView[]>> = {
+  member: {
+    lobby: [
+      t('profile', 'done', '名前とアイコンを決める', { sub: 'みつさん・たまご', action: [{ id: 'edit-profile', label: '変更' }] }),
+      t('wait', 'now', 'メンバーがそろうのを待つ', { sub: 'いま3人が参加中', wait: true }),
+      t('phone', 'todo', 'スマホでも参加する', { optional: true, sub: 'あとで、手描きのイラストを撮影できます', action: [{ id: 'show-qr', label: 'QRコードを表示' }] }),
+    ],
+    daimoku: [
+      t('compare', 'done', '3つのタイトル案を見比べる', { guide: 'title-cards' }),
+      t('vote', 'now', 'いちばん良いと思う案に投票する', { sub: '3/5人が投票済み', guide: 'vote' }),
+      t('decide', 'todo', 'ホストがタイトルを決定します', { wait: true }),
+    ],
+    narabe: [
+      t('orientation', 'done', '横向き・縦向きを見比べて投票する', { sub: '4/5人が投票済み', guide: 'orientation' }),
+      t('decide', 'done', 'ホストが向きを決定します', { wait: true }),
+      t('fit', 'now', '用紙に収まっているか確認する', { sub: 'はみ出しています', guide: 'autofit' }),
+      t('drag', 'todo', 'ブロックをドラッグして入れ替える', { optional: true }),
+    ],
+    funiki: [
+      t('preview', 'done', 'スタイルを選んで、ポスターで確認する', { guide: 'theme-cards' }),
+      t('like', 'now', '気に入ったものに♡をつける', { sub: '3/5人が♡をつけました', guide: 'like' }),
+      t('apply', 'todo', '決まったら「全員に反映」', { sub: 'みんなの♡：ミント3・コバルト2', guide: 'apply-all' }),
+      t('parts', 'todo', '部分ごとに調整する', { optional: true }),
+    ],
+    sushi: [
+      t('add', 'now', 'イラストを用意する', { guide: 'add-art' }),
+      t('place', 'todo', 'イラスト一覧からドラッグして、ポスターに置く', { guide: 'lane' }),
+      t('names', 'todo', '協力者の呼び方を選ぶ', { optional: true, guide: 'names' }),
+    ],
+    shiage: [
+      t('distance', 'done', '離れて見て、読めるか確認する', { guide: 'distance' }),
+      t('checks', 'now', 'チェック項目を確認する', { sub: 'あと1件', guide: 'checks' }),
+      t('finish', 'todo', 'ホストが保存すると完成です', { wait: true }),
+    ],
+  },
+  host: {
+    lobby: [
+      t('pack', 'done', '本番の文章を読み込む', { optional: true }),
+      t('host-link', 'done', 'ホスト用リンクを保存する', { sub: 'ブラウザを閉じても、このリンクで戻れます' }),
+      t('invite', 'now', '招待リンクをメンバーに送る', { guide: 'invite' }),
+      t('start', 'todo', 'そろったら「始める」', { sub: 'いま3人が参加中', guide: 'start' }),
+    ],
+    daimoku: [
+      t('compare', 'done', '3つのタイトル案を見比べる', { guide: 'title-cards' }),
+      t('vote', 'done', 'いちばん良いと思う案に投票する', { sub: '5/5人が投票済み', guide: 'vote' }),
+      t('decide', 'now', '投票がそろったら、タイトルを決定する', { sub: '同数のときは、ホストが選びます', guide: 'decide-title' }),
+    ],
+    narabe: [
+      t('orientation', 'now', '横向き・縦向きを見比べて投票する', { sub: '2/5人が投票済み', guide: 'orientation' }),
+      t('decide', 'todo', '向きを決定する', { guide: 'decide-orientation' }),
+      t('fit', 'todo', '用紙に収まっているか確認する', { sub: '確認中です' }),
+      t('drag', 'todo', 'ブロックをドラッグして入れ替える', { optional: true }),
+    ],
+    funiki: [
+      t('preview', 'done', 'スタイルを選んで、ポスターで確認する', { guide: 'theme-cards' }),
+      t('like', 'now', '気に入ったものに♡をつける', { sub: '3/5人が♡をつけました', guide: 'like' }),
+      t('apply', 'todo', '決まったら「全員に反映」', { sub: 'みんなの♡：ミント3・コバルト2', guide: 'apply-all' }),
+      t('parts', 'todo', '部分ごとに調整する', { optional: true }),
+    ],
+    sushi: [
+      t('add', 'done', 'イラストを用意する', { sub: 'いま4個', guide: 'add-art' }),
+      t('place', 'done', 'イラスト一覧からドラッグして、ポスターに置く', { guide: 'lane' }),
+      t('names', 'todo', '協力者の呼び方を選ぶ', { optional: true, guide: 'names' }),
+    ],
+    shiage: [
+      t('distance', 'done', '離れて見て、読めるか確認する', { guide: 'distance' }),
+      t('checks', 'done', 'チェック項目を確認する', { guide: 'checks' }),
+      t('finish', 'now', '保存して完成にする', { guide: 'finish' }),
+    ],
+  },
+};
+
+/** タッチの見本（18 個）。絵は public/art-styles/<id>.webp */
+const ART: [string, string, string][] = [
+  ['clay', 'ねんど', 'solid'],
+  ['gloss3d', 'つやつや3D', 'solid'],
+  ['real', 'リアル', 'solid'],
+  ['felt', 'フェルト', 'solid'],
+  ['watercolor', '水彩', 'paint'],
+  ['gouache', '厚塗り', 'paint'],
+  ['pencil', '色えんぴつ', 'paint'],
+  ['crayon', 'クレヨン', 'paint'],
+  ['sumi', '墨絵', 'paint'],
+  ['pen', 'ペン画', 'paint'],
+  ['ukiyoe', '浮世絵風', 'print'],
+  ['retro', 'レトロ印刷', 'print'],
+  ['hanko', '消しゴムはんこ', 'print'],
+  ['kirie', '切り絵', 'print'],
+  ['anime', 'アニメ風', 'graphic'],
+  ['vector', 'アイコン風', 'graphic'],
+  ['pixel', 'ドット絵', 'graphic'],
+  ['sticker', 'ステッカー', 'graphic'],
+];
+const BASE = (() => {
+  try {
+    const b = import.meta.env?.BASE_URL ?? '/';
+    return b.endsWith('/') ? b : `${b}/`;
+  } catch {
+    return '/';
+  }
+})();
+export const MOCK_ART_STYLES: ArtStyleView[] = ART.map(([id, label, group]) => ({ id, label, group, url: `${BASE}art-styles/${id}.webp` }));
+
+export const MOCK_HOST_CHECKS: HostCheckView[] = [
+  { id: 'pack', label: '本番の文章', done: true, sub: '読み込み済み' },
+  { id: 'ai', label: '言葉でリクエストの設定', done: false, sub: 'まだ設定していません', action: { id: 'ai', label: '設定' } },
+  { id: 'invite', label: '招待リンク', done: true, sub: '3人が参加中' },
+  { id: 'host-link', label: 'ホスト用リンク', done: false, sub: 'ブラウザを閉じても、このリンクから戻れます', action: { id: 'copy-host-link', label: 'コピー' } },
 ];

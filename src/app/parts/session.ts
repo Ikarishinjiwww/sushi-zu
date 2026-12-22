@@ -12,7 +12,7 @@ import type { ThemeTokens } from '../../contracts/design.ts';
 import type { AppContextX } from '../context.ts';
 import { applyChoice, plusName, type DraftResult, type ThemePatch } from './draft.ts';
 
-export const DRAFT_LABEL = 'ふんいきを少し変える';
+export const DRAFT_LABEL = 'スタイルの調整';
 
 interface Draft {
   theme: ThemeTokens;

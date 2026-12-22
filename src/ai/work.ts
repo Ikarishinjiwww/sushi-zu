@@ -16,6 +16,9 @@ import { PART_TOKENS } from '../contracts/poster.ts';
 import type { RoomStore } from '../contracts/store.ts';
 import { AiFailure, codeOf } from './errors.ts';
 import type { FailureCode } from './errors.ts';
+import { flattenRef } from './flatten.ts';
+import { inspectPng } from './gate.ts';
+import type { GateMeasure, GateVerdict } from './gate.ts';
 import type { CallTuning } from './http.ts';
 import { cut, checkPlan } from './plan.ts';
 import type { CheckedPlan } from './plan.ts';
@@ -26,17 +29,28 @@ import { repairColors } from './repair.ts';
 import type { ImageBlock, LabelledImage, ReaderMessage } from './services.ts';
 import { callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBlock, readerBody, reviewMessages } from './services.ts';
 
+/**
+ * 進みぐあい（ホストが書き、全員の画面に出る）。
+ * 画面は、この文から数字を読み取らないこと（描いている数は drawingProgress で文から取り出せるが、
+ * 値として渡す口は AiRequest に無い。報告に書いた）。
+ */
 export const NOTE = {
-  reading: 'よみとっている',
-  thinking: '3つ考えている',
-  checking: 'たしかめている',
-  drawing: (done: number, all: number) => `かいている ${done}/${all}`,
+  reading: 'リクエストを確認中…',
+  thinking: '案を3つ考えています…',
+  checking: '確認しています…',
+  drawing: (done: number, all: number) => `描いています（${done}/${all}）`,
 } as const;
 
-export const SAY_DEFAULT = { themes: '3つの案', art: 'かいてみた', choices: 'どれのこと？', refuse: '文字はここでは変えられない' } as const;
+/** NOTE.drawing の文から、描き終えた数と全体の数を取り出す（画面の側が文の形に頼らずに済むように） */
+export function drawingProgress(note: string | null | undefined): { done: number; all: number } | null {
+  const m = /^描いています（(\d+)\/(\d+)）$/.exec(note ?? '');
+  return m ? { done: Number(m[1]), all: Number(m[2]) } : null;
+}
 
-/** 一部の絵だけかけたとき */
-export const sayPartial = (n: number) => `いまは${n}つだけかけた`;
+export const SAY_DEFAULT = { themes: '3つの案', art: 'イラストの案', choices: 'どれのことですか？', refuse: '文章はここでは変更できません' } as const;
+
+/** 一部のイラストだけ描けたとき */
+export const sayPartial = (n: number) => `${n}つだけ描けました`;
 
 export interface WorkContext {
   store: RoomStore;
@@ -60,6 +74,27 @@ export interface WorkContext {
   onSaved: (card: Extract<AiCard, { kind: 'image' }>) => void;
   /** 指さした絵の画面用の画像が届くまで待つ上限（ms） */
   pointedWaitMs: number;
+  /** タッチの見本の参照（白地の絵）を読む。読めなければ null */
+  loadSample: (id: string, signal: AbortSignal) => Promise<string | null>;
+  /** 門番が測った値を知らせる（確かめ用。無くてよい） */
+  onGate?: (info: GateInfo) => void;
+}
+
+/** 門番が 1 枚ごとに測った値 */
+export interface GateInfo {
+  reqId: string;
+  label: string;
+  job: ArtJob['job'];
+  attempt: 1 | 2;
+  /** 測れなかった（PNG が読めない）ときは null */
+  measure: GateMeasure | null;
+  /** 膜を取ったとき: 取ったあとの値と、しきい値 */
+  after?: GateMeasure;
+  lo?: number;
+  hi?: number;
+  verdict: GateVerdict | 'unreadable';
+  /** この 1 枚を使ったか（false なら描き直し、2 回目なら失敗） */
+  used: boolean;
 }
 
 const alive = (ctx: WorkContext) => {
@@ -154,7 +189,7 @@ async function pngImage(b: Blob | null): Promise<ImageBlock | null> {
 export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metrics: PosterMetrics | null) {
   const d = store.design.peek();
   const assets = store.assets.peek();
-  const labelOf = (id: string) => assets.find((a) => a.id === id)?.label ?? '絵';
+  const labelOf = (id: string) => assets.find((a) => a.id === id)?.label ?? 'イラスト';
   const slots: Record<string, string> = {};
   for (const [slot, id] of Object.entries(d.slots)) if (id) slots[slot] = labelOf(id);
   const style = store.artStyle.peek();
@@ -312,22 +347,52 @@ async function doLooks(
 
 // ───── 絵 ─────
 
+/**
+ * 描き役に添える参照。どれも白地にのせた不透明の絵（長辺 1024px まで）にしてから渡す
+ * （透明つきのまま渡すと、返ってくる絵の透明がこわれる）。
+ *   COMPANION … タッチを決めた絵（anchorAssetId。今も一覧にあれば）。無ければタッチの見本（sampleId）。どちらも無ければ添えない
+ *   EDIT      … 直す絵だけ
+ *   FINISH    … 清書する絵（写真の下書き）と、タッチを決めた絵か見本（あれば）
+ */
 async function refsFor(ctx: WorkContext, job: ArtJob, basis: Basis): Promise<string[]> {
   const exists = (id: string | null | undefined): id is string => !!id && ctx.store.assets.peek().some((a) => a.id === id);
+  const flat = async (url: string | null): Promise<string | null> => {
+    if (!url) return null;
+    alive(ctx);
+    const out = await flattenRef(url);
+    alive(ctx);
+    return out;
+  };
   const load = async (id: string): Promise<string | null> => {
     alive(ctx);
     const url = await ctx.store.loadOrig(id);
     alive(ctx);
-    return typeof url === 'string' && url.startsWith('data:image/') ? url : null;
+    return flat(typeof url === 'string' && url.startsWith('data:image/') ? url : null);
   };
-  const anchorId = ctx.store.artStyle.peek()?.anchorAssetId;
-  const anchor = async () => (exists(anchorId) ? await load(anchorId) : null);
+  const style = ctx.store.artStyle.peek();
+  const anchorId = style?.anchorAssetId;
+  const sampleId = style?.sampleId;
+  /** タッチの手本: 決めた絵が今もあればそれ、無ければ見本。読めなければ添えない（落とさない） */
+  const styleRef = async (): Promise<string | null> => {
+    if (exists(anchorId)) {
+      const a = await load(anchorId);
+      if (a) return a;
+    }
+    if (!sampleId) return null;
+    let url: string | null = null;
+    try {
+      url = await ctx.loadSample(sampleId, ctx.signal);
+    } catch {
+      url = null;
+    }
+    return flat(url);
+  };
   const about = async () => (exists(basis.assetId) ? await load(basis.assetId) : null);
   switch (job.job) {
     case 'NEW':
       return [];
     case 'COMPANION': {
-      const a = await anchor();
+      const a = await styleRef();
       return a ? [a] : [];
     }
     case 'EDIT': {
@@ -338,10 +403,45 @@ async function refsFor(ctx: WorkContext, job: ArtJob, basis: Basis): Promise<str
     case 'FINISH': {
       const a = await about();
       if (!a) throw new AiFailure('no-asset');
-      const b = anchorId !== basis.assetId ? await anchor() : null;
+      // 清書する絵そのものがタッチを決めた絵なら、2 枚目は添えない（同じ絵を 2 回渡さない）
+      const b = anchorId && anchorId === basis.assetId && exists(anchorId) ? null : await styleRef();
       return b ? [a, b] : [a];
     }
   }
+}
+
+/**
+ * 1 枚描かせて、門番を通す（判定は gate.ts）。
+ *   ok・cleaned（うすい膜を取った）… そのまま使う（膜を取ったときは、取ったあとの絵を使う）
+ *   clipped（端で切れている）… 1 回目は描き直し、2 回目はそのまま使う（使える絵を失敗にしない）
+ *   broken・読めない … 1 回目は描き直し、2 回目は失敗（bad-picture）。こわれた絵は一覧に入れない
+ * 描き直しは、同じ注文でもう 1 回だけ。
+ */
+async function paintChecked(ctx: WorkContext, req: AiRequest, job: ArtJob, refs: string[]): Promise<Uint8Array> {
+  const body = painterBody(job, refs);
+  for (const attempt of [1, 2] as const) {
+    const b64 = await ctx.painterSlot(() => callPainter(ctx.painterFetch, ctx.openaiKey, body, ctx.painter, ctx.signal), ctx.signal);
+    alive(ctx);
+    let bytes: Uint8Array | null = null;
+    try {
+      bytes = base64ToBytes(b64);
+    } catch {
+      bytes = null;
+    }
+    const r = bytes ? await inspectPng(bytes) : null;
+    alive(ctx);
+    const verdict = r ? r.verdict : 'unreadable';
+    const used = !!r && (verdict === 'ok' || verdict === 'cleaned' || (verdict === 'clipped' && attempt === 2));
+    try {
+      const info: GateInfo = { reqId: req.id, label: job.label, job: job.job, attempt, measure: r?.measure ?? null, verdict, used };
+      if (r?.after) Object.assign(info, { after: r.after, lo: r.lo, hi: r.hi });
+      ctx.onGate?.(info);
+    } catch {
+      /* 知らせる側がこけても、描く道は止めない */
+    }
+    if (used && r) return r.bytes;
+  }
+  throw new AiFailure('bad-picture');
 }
 
 async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: DirectorPlan): Promise<AiOptions> {
@@ -355,17 +455,7 @@ async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: Direc
     jobs.map(async (job): Promise<AiCard> => {
       try {
         const refs = await refsFor(ctx, job, basis);
-        const b64 = await ctx.painterSlot(
-          () => callPainter(ctx.painterFetch, ctx.openaiKey, painterBody(job, refs), ctx.painter, ctx.signal),
-          ctx.signal,
-        );
-        alive(ctx);
-        let bytes: Uint8Array;
-        try {
-          bytes = base64ToBytes(b64);
-        } catch {
-          throw new AiFailure('bad-answer');
-        }
+        const bytes = await paintChecked(ctx, req, job, refs);
         let images;
         try {
           images = await ctx.cutout.fromImage(new Blob([bytes as BlobPart], { type: 'image/png' }));
@@ -373,8 +463,8 @@ async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: Direc
           throw new AiFailure('bad-answer');
         }
         alive(ctx);
-        const label = cut(job.label, TEXT_LIMITS.label) || 'え';
-        const assetId = await ctx.store.addAsset({ kind: 'request', label: cut(job.label, 12) || 'え', mock: true, reqId: req.id }, images);
+        const label = cut(job.label, TEXT_LIMITS.label) || 'イラスト';
+        const assetId = await ctx.store.addAsset({ kind: 'request', label: cut(job.label, 12) || 'イラスト', mock: true, reqId: req.id }, images);
         const card: Extract<AiCard, { kind: 'image' }> = { kind: 'image', label, assetId };
         if (job.styleLabel && job.style) card.style = { label: cut(job.styleLabel, 24), promptEn: cut(job.style, 600) };
         ctx.onSaved(card);

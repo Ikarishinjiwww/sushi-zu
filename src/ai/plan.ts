@@ -30,7 +30,7 @@ export function cut(s: string, max: number): string {
 // 描き役へ渡す英語の注文（subject・style・colors・notes・promptEn）は画面に出ないので、さわらない。
 const BANNED = /生成|AI|ＡＩ|モデル/;
 
-/** 画面に出す文字を、出してよい形にする。だめなら fallback（名前は「案 1」、説明は空） */
+/** 画面に出す文字を、出してよい形にする。だめなら fallback（名前は「案1」、説明は空） */
 export function screenText(s: string, fallback = ''): string {
   const t = s.replace(/生成り/g, 'きなり');
   return BANNED.test(t) ? fallback : t;
@@ -40,9 +40,9 @@ function safePlan(plan: DirectorPlan): DirectorPlan {
   return {
     ...plan,
     say: screenText(plan.say),
-    themes: plan.themes.map((t, i) => ({ ...t, label: screenText(t.label, `案 ${i + 1}`), hint: screenText(t.hint) })),
-    art: plan.art.map((a, i) => ({ ...a, label: screenText(a.label, `絵 ${i + 1}`), styleLabel: screenText(a.styleLabel) })),
-    choices: plan.choices.map((c, i) => ({ ...c, label: screenText(c.label, `案 ${i + 1}`), hint: screenText(c.hint) })),
+    themes: plan.themes.map((t, i) => ({ ...t, label: screenText(t.label, `案${i + 1}`), hint: screenText(t.hint) })),
+    art: plan.art.map((a, i) => ({ ...a, label: screenText(a.label, `イラスト${i + 1}`), styleLabel: screenText(a.styleLabel) })),
+    choices: plan.choices.map((c, i) => ({ ...c, label: screenText(c.label, `案${i + 1}`), hint: screenText(c.hint) })),
   };
 }
 
@@ -70,7 +70,7 @@ export function validJob(v: unknown): ArtJob | null {
   const style = text(j.style);
   if (!job || !subject || !style) return null;
   return {
-    label: text(j.label) || 'え',
+    label: text(j.label) || 'イラスト',
     job,
     subject: cut(subject, 1200),
     styleLabel: text(j.styleLabel),

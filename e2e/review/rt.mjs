@@ -9,6 +9,8 @@ import { chromium } from '../lib.mjs';
 
 /** HMR なしの開発サーバー（ほかの人の書きかえでページが読みこみ直されない） */
 export async function withQuietServer(port, fn) {
+  // E2E_PORT があれば、そちらを使う（ほかの人のサーバーと重ならないように）
+  if (process.env.E2E_PORT) port = Number(process.env.E2E_PORT);
   const root = new URL('../..', import.meta.url).pathname;
   const child = spawn(process.execPath, [root + 'node_modules/vite/bin/vite.js', '--config', root + 'e2e/review/vite.review.config.mjs', '--port', String(port), '--strictPort', '--host', '127.0.0.1', '--bypass-lock'], { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
   let log = '';

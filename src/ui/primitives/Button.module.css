@@ -1,3 +1,7 @@
+/*
+ * ボタン。ぷにっとした丸いカプセル: 上の明るいふち・下の濃いふち・その色の影。押すと 2px 沈む。
+ * 丸みは、押せるものは全部カプセル（999px）。
+ */
 .btn {
   box-sizing: border-box;
   position: relative;
@@ -6,14 +10,14 @@
   justify-content: center;
   gap: 8px;
   min-height: 44px;
-  padding: 0 18px;
+  padding: 0 20px 1px;
   border: 0;
-  border-radius: 12px;
+  border-radius: var(--ui-r-pill);
   font: inherit;
   font-weight: 700;
-  font-size: var(--ui-fs-15);
+  font-size: var(--ui-fs-14);
   line-height: 1.2;
-  letter-spacing: 0.02em;
+  letter-spacing: var(--ui-tracking-button);
   white-space: nowrap;
   cursor: pointer;
   user-select: none;
@@ -23,14 +27,14 @@
     background-color var(--ui-d-fast) var(--ui-ease),
     box-shadow var(--ui-d-fast) var(--ui-ease),
     color var(--ui-d-fast) var(--ui-ease),
-    transform var(--ui-d) var(--ui-spring);
+    transform var(--ui-d-fast) var(--ui-squish);
 }
 .btn:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
 }
 .btn:active:not(:disabled):not([aria-disabled='true']) {
-  transform: translateY(1px) scale(0.985);
+  transform: translateY(var(--ui-press-depth));
 }
 .btn:disabled,
 .btn[aria-disabled='true'] {
@@ -42,122 +46,114 @@
 
 .sm {
   min-height: 40px;
-  padding: 0 14px;
+  padding: 0 16px 2px;
   font-size: var(--ui-fs-13);
-  border-radius: 10px;
+}
+/* 見た目は 40px のまま、押せる範囲は上下 2px ずつ広げて 44px（見えない当たり判定。横には広げない: となりと重ねない） */
+.sm::after {
+  content: '';
+  position: absolute;
+  inset: -2px 0;
+  border-radius: inherit;
 }
 .lg {
-  min-height: 52px;
-  padding: 0 24px;
+  min-height: 54px;
+  padding: 0 28px 3px;
   font-size: var(--ui-fs-18);
-  border-radius: 14px;
 }
 .block {
   display: flex;
   width: 100%;
 }
 
-/* 藍。漆のように、下に少し厚み */
+/* ミント: いちばん大事な 1 つ */
 .primary {
-  background: var(--ui-ai-700);
-  color: var(--ui-on-dark);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 2px 0 var(--ui-ai-950),
-    0 6px 14px -6px rgba(30, 42, 68, 0.55);
+  background: linear-gradient(180deg, var(--ui-primary-hi) -40%, var(--ui-primary) 55%);
+  color: var(--ui-on-primary);
+  box-shadow: var(--ui-press-primary);
 }
-.primary:hover:not(:disabled) {
-  background: var(--ui-ai-600);
+.primary:hover:not(:disabled):not([aria-disabled='true']) {
+  background: #0b7d65;
 }
-.primary:active:not(:disabled) {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.1),
-    0 1px 0 var(--ui-ai-950),
-    0 2px 6px -3px rgba(30, 42, 68, 0.5);
-}
-.primary:focus-visible {
-  box-shadow:
-    0 2px 0 var(--ui-ai-950),
-    var(--ui-focus-ring);
+.primary:active:not(:disabled):not([aria-disabled='true']) {
+  box-shadow: var(--ui-press-primary-down);
 }
 .primary:disabled {
-  background: var(--ui-ai-200);
-  color: var(--ui-ai-700);
-  box-shadow: none;
+  background: var(--ui-mist);
+  color: var(--ui-ink-3);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  text-shadow: none;
 }
 
-/* 白い札 */
+/* 白いカプセル（ふつうのボタン） */
 .plain {
-  background: #fff;
+  background: var(--ui-surface);
   color: var(--ui-ink);
-  box-shadow:
-    inset 0 0 0 1px var(--ui-line-2),
-    0 1px 0 rgba(70, 48, 24, 0.08);
+  box-shadow: var(--ui-press-soft);
 }
-.plain:hover:not(:disabled) {
-  background: var(--ui-hinoki-100);
+.plain:hover:not(:disabled):not([aria-disabled='true']) {
+  background: var(--ui-mist);
 }
-.plain:focus-visible {
-  box-shadow:
-    inset 0 0 0 1px var(--ui-line-2),
-    var(--ui-focus-ring);
+.plain:active:not(:disabled):not([aria-disabled='true']) {
+  box-shadow: var(--ui-press-soft-down);
 }
 .plain:disabled {
   color: var(--ui-ink-3);
-  background: var(--ui-shari-2);
+  background: var(--ui-mist);
+  box-shadow: none;
 }
 
-/* 文字だけ */
+/* 文字だけ（地に溶ける。押すとへこみの色） */
 .quiet {
   background: transparent;
-  color: var(--ui-ai-700);
-  padding: 0 12px;
+  color: var(--ui-primary-ink);
+  padding: 0 14px 1px;
 }
 .quiet:hover:not(:disabled) {
-  background: var(--ui-ai-100);
+  background: var(--ui-mint-pale);
+}
+.quiet:active:not(:disabled) {
+  background: var(--ui-mint-pale);
 }
 .quiet:disabled {
   color: var(--ui-ink-3);
 }
 
+/* 消す: 白いカプセルに赤みの文字 */
 .danger {
-  background: #fff;
-  color: var(--ui-maguro);
-  box-shadow: inset 0 0 0 1.5px currentColor;
+  background: var(--ui-surface);
+  color: var(--ui-danger);
+  box-shadow: inset 0 0 0 1px #f2c4cd, inset 0 -2px 0 #f2c4cd;
 }
 .danger:hover:not(:disabled) {
-  background: var(--ui-maguro-100);
+  background: var(--ui-danger-mist);
 }
-.danger:focus-visible {
-  box-shadow:
-    inset 0 0 0 1.5px currentColor,
-    var(--ui-focus-ring);
+.danger:active:not(:disabled) {
+  box-shadow: inset 0 0 0 1px #f2c4cd;
 }
 .danger:disabled {
   color: var(--ui-ink-3);
+  box-shadow: inset 0 0 0 1.5px var(--ui-line);
 }
 
-/* のれんの上（暗い地）で使う */
+/* 古い「のれんの上」。B には暗い地が無いので、白いカプセルと同じに見せる */
 .onDark {
-  background: rgba(255, 255, 255, 0.08);
-  color: var(--ui-on-dark);
-  box-shadow: inset 0 0 0 1px var(--ui-line-dark);
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  box-shadow: var(--ui-press-soft);
 }
-.onDark:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.16);
-}
-.onDark:focus-visible {
-  box-shadow: 0 0 0 2px var(--ui-ai-900), 0 0 0 4.5px #8fb4ff;
+.onDark:active:not(:disabled) {
+  box-shadow: var(--ui-press-soft-down);
 }
 
 .label {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   transition: opacity var(--ui-d-fast) var(--ui-ease);
 }
 .busyLabel {
-  opacity: 0.55;
+  opacity: 0.6;
 }
 
 /* ── 丸い記号ボタン ── */
@@ -170,7 +166,7 @@
   height: 40px;
   padding: 0;
   border: 0;
-  border-radius: 12px;
+  border-radius: 50%;
   background: transparent;
   color: var(--ui-ink-2);
   font: inherit;
@@ -179,51 +175,53 @@
   transition:
     background-color var(--ui-d-fast) var(--ui-ease),
     color var(--ui-d-fast) var(--ui-ease),
-    transform var(--ui-d) var(--ui-spring);
+    box-shadow var(--ui-d-fast) var(--ui-ease),
+    transform var(--ui-d-fast) var(--ui-squish);
 }
 .icon:hover:not(:disabled) {
-  background: var(--ui-hinoki-100);
+  background: var(--ui-mist);
   color: var(--ui-ink);
 }
 .icon:active:not(:disabled) {
-  transform: scale(0.92);
+  transform: translateY(var(--ui-press-depth));
 }
 .icon:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
 }
 .icon:disabled {
-  color: var(--ui-ink-3);
-  opacity: 0.55;
+  color: var(--ui-ink-4);
   cursor: not-allowed;
 }
 .icon[aria-pressed='true'] {
-  background: var(--ui-ai-100);
-  color: var(--ui-ai-700);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint);
 }
 .iconRound {
   border-radius: 50%;
 }
 .iconSolid {
-  background: #fff;
-  box-shadow: inset 0 0 0 1px var(--ui-line), var(--ui-shadow-1);
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  box-shadow: var(--ui-press-soft);
 }
 .iconSolid:hover:not(:disabled) {
-  background: #fff;
-  color: var(--ui-ai-700);
+  background: var(--ui-surface);
+  color: var(--ui-primary-ink);
 }
+.iconSolid:active:not(:disabled) {
+  box-shadow: var(--ui-press-soft-down);
+}
+/* 古い「のれんの上」。白い地のバーの上でも読める色に */
 .iconDark {
-  color: var(--ui-on-dark-2);
+  color: var(--ui-ink-2);
 }
 .iconDark:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-}
-.iconDark:focus-visible {
-  box-shadow: 0 0 0 2px var(--ui-ai-900), 0 0 0 4.5px #8fb4ff;
+  background: var(--ui-mist);
+  color: var(--ui-ink);
 }
 .iconLg {
   width: 48px;
   height: 48px;
-  border-radius: 14px;
 }

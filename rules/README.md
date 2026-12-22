@@ -7,7 +7,11 @@
   emulator's admin endpoint, runs the suites, stops the process it started. `node rules/run.mjs` runs everything
   (new, old, and the canary: new rules with one deliberately wrong limit, under which the app suite must fail).
   Options: `--rules=new,old,canary`, `--only=app,conformance,raw,abuse,review,protocol,selftest`, `--grep=<test name>`.
-- `suites/app.rules.test.ts` — A: the app's `openRoom` + `FirebaseAdapter`, three clients, every RoomStore mutator.
+- `suites/app.rules.test.ts` — A: the app's `openRoom` + `FirebaseAdapter`, three clients, every RoomStore mutator
+  (12/22: `decide` for title / orientation incl. removal, `missionAt` on a step change, `setArtStyle` with `sampleId`,
+  and an orientation change that moves page stickers in the same write, then one undo).
+- 12/22 shape checks in the new rules: `meta/missionAt` (number), `meta/decided` (children only; `title` 1–32 chars,
+  `orientation` landscape|portrait, any other child denied), `artStyle/sampleId` (1–32 chars). Rows for each are in `abuse`.
   Fails on any `permission_denied` in the SDK log, any store `lastError`, any `[room]`/`[sync]` warning.
 - `suites/conformance.rules.test.ts` — A: `src/store/adapters/conformance.ts` on the emulator. It writes scratch paths
   `t/...`; under the new rules they are moved under `options/zzconformance/` (raw run: old rules only — under the new

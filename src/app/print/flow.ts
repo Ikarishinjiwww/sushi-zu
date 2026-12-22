@@ -107,4 +107,4 @@ export async function waitSettled(
 export { isChromium } from '../shared/browser.ts';
 
 /** Chromium でないときに、印刷の前に出す 1 文 */
-export const NOT_CHROMIUM_NOTE = 'PDF は Chrome か Edge で作る。このブラウザでは、紙の大きさが A0 にならないことがある';
+export const NOT_CHROMIUM_NOTE = 'PDFはChromeかEdgeで作成してください。このブラウザでは、用紙サイズがA0にならないことがあります';

@@ -85,12 +85,12 @@ async function decode(file: Blob): Promise<Decoded> {
 /** 読む前の検査（形式・大きさ）。だめなら日本語の例外 */
 export function checkFile(file: Blob): void {
   if (!file || typeof (file as Blob).size !== 'number' || typeof (file as Blob).arrayBuffer !== 'function') {
-    throw new Error('ファイルを読めなかった。もう一度えらんで');
+    throw new Error('ファイルを読み込めませんでした。もう一度選んでください');
   }
-  if (file.size === 0) throw new Error('からっぽのファイルだった。べつの写真をえらんで');
-  if (file.size > MAX_FILE_BYTES) throw new Error('ファイルが大きすぎる（60MB まで）。写真の大きさを小さくして入れて');
+  if (file.size === 0) throw new Error('ファイルが空でした。別の写真を選んでください');
+  if (file.size > MAX_FILE_BYTES) throw new Error('ファイルが大きすぎます（60MBまで）。写真のサイズを小さくしてから追加してください');
   const type = (file.type || '').toLowerCase();
-  if (type && !type.startsWith('image/')) throw new Error('画像のファイルではない。写真か画像をえらんで');
+  if (type && !type.startsWith('image/')) throw new Error('画像ファイルではありません。写真か画像を選んでください');
 }
 
 /** 絵として読めなかった（Worker の中なら、画面のスレッドの <img> でもう一度ためす） */
@@ -105,7 +105,7 @@ export class DecodeFailure extends Error {
 export class CanvasUnavailable extends Error {
   readonly canvasUnavailable = true;
   constructor() {
-    super('写真を扱う準備ができなかった。ページを読みこみなおして、もう一度ためして');
+    super('写真を処理する準備ができませんでした。ページを再読み込みして、もう一度お試しください');
   }
 }
 
@@ -119,13 +119,13 @@ export function isUserFacing(e: unknown): boolean {
 export function friendlyLoadError(e: unknown, file: Blob): string {
   if (e && typeof e === 'object' && (e as { decodeFailure?: boolean }).decodeFailure) return decodeFailureMessage(file);
   if (isUserFacing(e)) return (e as Error).message;
-  return '写真を読みこめなかった。ほかのアプリを閉じるか、ページを読みこみなおしてから、もう一度撮って';
+  return '写真を読み込めませんでした。ほかのアプリを閉じるか、ページを再読み込みしてから、もう一度撮影してください';
 }
 
 export function decodeFailureMessage(file: Blob): string {
   return isHeic(file)
-    ? 'この写真の形式（HEIC）は、このブラウザでは読めなかった。スクリーンショットをとって、それを入れて'
-    : '画像を読めなかった。こわれているか、読めない形式かもしれない。べつの写真でためして';
+    ? 'この写真の形式（HEIC）は、このブラウザでは読み込めません。スクリーンショットを撮って、その画像を追加してください'
+    : '画像を読み込めませんでした。壊れているか、対応していない形式の可能性があります。別の写真でお試しください';
 }
 
 /**
@@ -142,8 +142,8 @@ export async function decodeFile(file: Blob): Promise<{ image: ImageData; small:
   try {
     const { w, h } = dec;
     if (!(w > 0 && h > 0)) throw new DecodeFailure(decodeFailureMessage(file));
-    if (w * h > MAX_PIXELS || Math.max(w, h) > MAX_DIM) throw new Error('画像が大きすぎる。写真の大きさを小さくして入れて');
-    if (Math.min(w, h) < MIN_DIM) throw new Error('画像が小さすぎる。もっと大きく撮って');
+    if (w * h > MAX_PIXELS || Math.max(w, h) > MAX_DIM) throw new Error('画像が大きすぎます。写真のサイズを小さくしてから追加してください');
+    if (Math.min(w, h) < MIN_DIM) throw new Error('画像が小さすぎます。もっと大きく撮影してください');
     const target = LOAD_MAX_SIDE;
     const s = Math.min(1, target / Math.max(w, h));
     const tw = Math.max(1, Math.round(w * s));
@@ -212,7 +212,7 @@ function dataUrlOf(b: Blob): Promise<string> {
   return new Promise((res, rej) => {
     const r = new FileReader();
     r.onload = () => res(String(r.result));
-    r.onerror = () => rej(new Error('画像を書き出せなかった'));
+    r.onerror = () => rej(new Error('画像を書き出せませんでした'));
     r.readAsDataURL(b);
   });
 }
@@ -292,7 +292,7 @@ export async function encodeUnder(r: Raster, maxBytes: number): Promise<Encoded>
     if (nw < 16 || nh < 16) break;
     cur = resize(cur, nw, nh, true);
   }
-  throw new Error('画像を小さくまとめられなかった。もう一度ためして');
+  throw new Error('画像を圧縮できませんでした。もう一度お試しください');
 }
 
 function dataUrlLength(bytes: number, type: string): number {

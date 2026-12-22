@@ -152,7 +152,7 @@ export function firebaseFromHash(hash: string): FirebaseConfig | null {
  */
 export function parseFirebaseSnippet(text: string): { ok: true; config: FirebaseConfig } | { ok: false; reason: string } {
   const src = typeof text === 'string' ? text.slice(0, 5000) : '';
-  if (!src.trim()) return { ok: false, reason: '設定がまだ貼りつけられていない' };
+  if (!src.trim()) return { ok: false, reason: '設定がまだ貼り付けられていません' };
   const pick = (key: string): string | undefined => {
     const re = new RegExp(`["']?\\b${key}\\b["']?\\s*:\\s*(["'\`])([^"'\`]*)\\1`);
     const m = re.exec(src);
@@ -161,10 +161,10 @@ export function parseFirebaseSnippet(text: string): { ok: true; config: Firebase
   const apiKey = pick('apiKey');
   const databaseURL = pick('databaseURL');
   const projectId = pick('projectId');
-  if (!apiKey || !projectId) return { ok: false, reason: 'apiKey と projectId が見つからない。firebaseConfig の { } の中を全部コピーして' };
-  if (!databaseURL) return { ok: false, reason: 'databaseURL が見つからない。Realtime Database を作ってから、設定をコピーし直して' };
+  if (!apiKey || !projectId) return { ok: false, reason: 'apiKey と projectId が見つかりません。firebaseConfig の { } の中をすべてコピーしてください' };
+  if (!databaseURL) return { ok: false, reason: 'databaseURL が見つかりません。Realtime Database を作成してから、設定をコピーし直してください' };
   const config = checkFirebase({ apiKey, databaseURL, projectId });
-  if (!config) return { ok: false, reason: '設定の形がちがう。databaseURL は https:// で始まるもの' };
+  if (!config) return { ok: false, reason: '設定の形式が正しくありません。databaseURL は https:// で始まる値です' };
   return { ok: true, config };
 }
 

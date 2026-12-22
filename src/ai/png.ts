@@ -140,6 +140,139 @@ export async function encodePng(r: Raster): Promise<Uint8Array> {
   return out;
 }
 
+// ───── PNG を読む ─────
+// 描き役の絵の透明を確かめる（門番）・参照を白地にのせる、の両方で使う。canvas に頼らないので、
+// テスト（node）とブラウザで同じ値が出る。canvas の getImageData は色を前乗算して丸めることがあり、
+// 「ふちの透明度の平均」を正しく測るには、PNG の値そのものを読むほうが確か。
+
+/** 読める大きさの上限（描き役の絵は 1024 四方。大きすぎるものは読まない＝メモリを守る） */
+const DECODE_MAX_PIXELS = 4096 * 4096;
+
+async function inflate(data: Uint8Array): Promise<Uint8Array | null> {
+  try {
+    if (typeof DecompressionStream === 'undefined') return null;
+    const stream = new Blob([data as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate'));
+    return new Uint8Array(await new Response(stream).arrayBuffer());
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PNG を RGBA（8bit）にする。読めない形（飛び越し・こわれた中身・大きすぎる）は null。例外は出さない。
+ * 色の型 0/2/3/4/6、ビットの深さ 1/2/4/8/16 を読む。16bit は上位の 8bit を使う。
+ */
+export async function decodePng(bytes: Uint8Array): Promise<{ w: number; h: number; data: Uint8Array } | null> {
+  try {
+    if (!isPng(bytes)) return null;
+    const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+    let w = 0;
+    let h = 0;
+    let depth = 0;
+    let type = -1;
+    let palette: Uint8Array | null = null;
+    let trns: Uint8Array | null = null;
+    const idat: Uint8Array[] = [];
+    let o = 8;
+    while (o + 8 <= bytes.length) {
+      const len = view.getUint32(o);
+      const name = String.fromCharCode(bytes[o + 4], bytes[o + 5], bytes[o + 6], bytes[o + 7]);
+      const body = bytes.subarray(o + 8, o + 8 + len);
+      if (body.length !== len) return null;
+      if (name === 'IHDR') {
+        if (len < 13) return null;
+        w = view.getUint32(o + 8);
+        h = view.getUint32(o + 12);
+        depth = body[8];
+        type = body[9];
+        if (body[10] !== 0 || body[11] !== 0 || body[12] !== 0) return null; // 圧縮・フィルターの種類・飛び越し
+      } else if (name === 'PLTE') palette = body;
+      else if (name === 'tRNS') trns = body;
+      else if (name === 'IDAT') idat.push(body);
+      else if (name === 'IEND') break;
+      o += 12 + len;
+    }
+    const channels = ({ 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 } as Record<number, number>)[type];
+    if (!channels || w <= 0 || h <= 0 || w * h > DECODE_MAX_PIXELS || idat.length === 0) return null;
+    if (![1, 2, 4, 8, 16].includes(depth) || (depth < 8 && type !== 0 && type !== 3) || (depth === 16 && type === 3)) return null;
+    if (type === 3 && !palette) return null;
+    const joined = new Uint8Array(idat.reduce((a, b) => a + b.length, 0));
+    let p = 0;
+    for (const c of idat) {
+      joined.set(c, p);
+      p += c.length;
+    }
+    const raw = await inflate(joined);
+    const bits = channels * depth;
+    const stride = Math.ceil((w * bits) / 8);
+    if (!raw || raw.length < (stride + 1) * h) return null;
+    const bpp = Math.max(1, bits >> 3);
+    const out = new Uint8Array(w * h * 4);
+    let prev = new Uint8Array(stride);
+    let row = new Uint8Array(stride);
+    const maxV = (1 << depth) - 1;
+    for (let y = 0; y < h; y += 1) {
+      const f = raw[y * (stride + 1)];
+      const src = raw.subarray(y * (stride + 1) + 1, (y + 1) * (stride + 1));
+      for (let i = 0; i < stride; i += 1) {
+        const a = i >= bpp ? row[i - bpp] : 0;
+        const b = prev[i];
+        const c = i >= bpp ? prev[i - bpp] : 0;
+        let v = src[i];
+        if (f === 1) v += a;
+        else if (f === 2) v += b;
+        else if (f === 3) v += (a + b) >> 1;
+        else if (f === 4) {
+          const q = a + b - c;
+          const pa = Math.abs(q - a);
+          const pb = Math.abs(q - b);
+          const pc = Math.abs(q - c);
+          v += pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+        } else if (f !== 0) return null;
+        row[i] = v & 255;
+      }
+      // 1 画素ずつ RGBA に
+      for (let x = 0; x < w; x += 1) {
+        const d = (y * w + x) * 4;
+        // depth < 8: 1 バイトに複数の画素（グレーかパレットだけ）
+        const sample = (k: number): number => {
+          if (depth === 8) return row[x * channels + k];
+          if (depth === 16) return row[(x * channels + k) * 2];
+          const bit = x * depth;
+          return (row[bit >> 3] >> (8 - depth - (bit & 7))) & maxV;
+        };
+        if (type === 3) {
+          const idx = sample(0);
+          const pi = idx * 3;
+          if (pi + 2 >= palette!.length) return null;
+          out[d] = palette![pi];
+          out[d + 1] = palette![pi + 1];
+          out[d + 2] = palette![pi + 2];
+          out[d + 3] = trns && idx < trns.length ? trns[idx] : 255;
+        } else if (type === 0) {
+          const g = depth < 8 ? Math.round((sample(0) * 255) / maxV) : sample(0);
+          out[d] = out[d + 1] = out[d + 2] = g;
+          out[d + 3] = 255;
+        } else if (type === 4) {
+          out[d] = out[d + 1] = out[d + 2] = sample(0);
+          out[d + 3] = sample(1);
+        } else {
+          out[d] = sample(0);
+          out[d + 1] = sample(1);
+          out[d + 2] = sample(2);
+          out[d + 3] = type === 6 ? sample(3) : 255;
+        }
+      }
+      const t = prev;
+      prev = row;
+      row = t;
+    }
+    return { w, h, data: out };
+  } catch {
+    return null;
+  }
+}
+
 // ───── base64 ─────
 
 export function bytesToBase64(bytes: Uint8Array): string {

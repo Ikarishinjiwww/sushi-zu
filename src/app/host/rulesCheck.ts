@@ -49,27 +49,27 @@ export async function loadNewRulesText(): Promise<string | null> {
 
 /** 落ちた項目の名前を、やさしいことばに（英語の名前は画面に出さない） */
 const CHECK_WORDS: [RegExp, string][] = [
-  [/reachable/, 'データベースにつながる'],
-  [/^create a room/, '部屋を作る'],
-  [/^rule set/, '決まりの見分け'],
-  [/^join/, '部屋に入る'],
-  [/^presence/, '抜けたときの片づけ'],
+  [/reachable/, 'データベースへの接続'],
+  [/^create a room/, 'ルームの作成'],
+  [/^rule set/, 'ルールの種類の判定'],
+  [/^join/, 'ルームへの参加'],
+  [/^presence/, '退出時の後片付け'],
   [/^cursor/, 'カーソル'],
-  [/^lock/, 'つかむ印'],
-  [/^design: atomic/, 'デザインを変える'],
-  [/^mission/, 'ミッションを進める'],
-  [/^read design/, 'デザインを読む'],
-  [/^unlock/, 'つかむ印をはなす'],
-  [/^remove cursors/, 'カーソルを消す'],
-  [/^leave/, '部屋から抜ける'],
-  [/^remove history/, '履歴を消す'],
-  [/^protected: meta\/hostUid/, '進行役の乗っ取りを止める'],
-  [/^protected: the room/, '部屋を丸ごと消すのを止める'],
-  [/^protected: shapes/, 'おかしな形を止める'],
+  [/^lock/, '操作中マーク'],
+  [/^design: atomic/, 'デザインの変更'],
+  [/^mission/, 'ステップの切り替え'],
+  [/^read design/, 'デザインの読み込み'],
+  [/^unlock/, '操作中マークの解除'],
+  [/^remove cursors/, 'カーソルの削除'],
+  [/^leave/, 'ルームからの退出'],
+  [/^remove history/, '履歴の削除'],
+  [/^protected: meta\/hostUid/, 'ホストの乗っ取り防止'],
+  [/^protected: the room/, 'ルーム全体の削除防止'],
+  [/^protected: shapes/, '不正なデータの防止'],
 ];
 export function checkWord(name: string): string {
   for (const [re, w] of CHECK_WORDS) if (re.test(name)) return w;
-  return 'ほかの書きこみ';
+  return 'その他の書き込み';
 }
 
 export interface RulesVerdict {
@@ -83,16 +83,16 @@ export interface RulesVerdict {
 
 export function rulesVerdict(r: RulesReport | null): RulesVerdict {
   if (!r || r.ruleSet === 'unreachable' || r.ruleSet === 'unknown') {
-    return { state: 'unreachable', text: 'データベースにつながらない。少し待って、もう一度', offerCopy: false, failed: [] };
+    return { state: 'unreachable', text: 'データベースに接続できません。少し待ってから、もう一度お試しください', offerCopy: false, failed: [] };
   }
   const failed = [...new Set((Array.isArray(r.checks) ? r.checks : []).filter((c) => c && !c.ok).map((c) => checkWord(String(c.name ?? ''))))];
   if (r.ruleSet === 'old') {
-    return { state: 'old', text: 'まもりが古いまま。道具は動く。リンクを知った人が、進行役を乗っ取ったり部屋を消したりできる', offerCopy: true, failed: [] };
+    return { state: 'old', text: 'セキュリティルールが古いままです。ツールは使えますが、リンクを知っている人がホストを乗っ取ったり、ルームを削除したりできます', offerCopy: true, failed: [] };
   }
   if (r.essentialsOk && r.protectedOk) {
-    return { state: 'good', text: 'まもりが入っている。進行役の乗っ取りと、部屋を丸ごと消すことを止められる', offerCopy: false, failed: [] };
+    return { state: 'good', text: 'セキュリティルールが設定されています。ホストの乗っ取りとルーム全体の削除を防げます', offerCopy: false, failed: [] };
   }
-  return { state: 'wrong', text: '決まりがどこかちがう。もう一度コピーして貼り直す', offerCopy: true, failed };
+  return { state: 'wrong', text: 'ルールの一部が正しくありません。もう一度コピーして貼り直してください', offerCopy: true, failed };
 }
 
 /** 確かめる（runner は差しかえられる）。こけても例外にしない */

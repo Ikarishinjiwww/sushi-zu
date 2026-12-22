@@ -6,14 +6,14 @@ import type { DesignState } from '../contracts/design.ts';
 import { THEMES } from '../presets/themes.ts';
 import { party, sleep, tinyImages } from '../store/testkit.ts';
 import type { Party } from '../store/testkit.ts';
-import { SAY } from './errors.ts';
+import { SAY, SELF_TEST_SAY } from './errors.ts';
 import { DEFAULT_TUNING, createHelperHost } from './index.ts';
 import type { HelperDeps, HelperTuning } from './index.ts';
 import { mockPicture } from './mock.ts';
-import { IMAGE_LABELS, READER_REVIEW } from './prompts.ts';
+import { IMAGE_LABELS, PAINTER, READER, READER_REVIEW } from './prompts.ts';
 import { ANTHROPIC_URL, OPENAI_URL, REMINDER } from './services.ts';
 import { SETTINGS_KEY } from './vault.ts';
-import { sayPartial } from './work.ts';
+import { NOTE, sayPartial } from './work.ts';
 import {
   artPlan,
   fakeCutout,
@@ -91,8 +91,8 @@ function router(o: { reader?: (call: Call, n: number) => Response | Promise<Resp
   return async (call: Call): Promise<Response> => {
     if (call.url === ANTHROPIC_URL) return o.reader ? o.reader(call, ++rn) : readerOk(themesPlan(3));
     if (call.url === OPENAI_URL) return o.painter ? o.painter(call, ++pn) : painterOk(await pic());
-    if (call.url.startsWith('https://api.anthropic.com/v1/models')) return respond({ data: [{ id: 'claude-opus-5-5' }], has_more: false });
-    if (call.url.startsWith('https://api.openai.com/v1/models')) return respond({ data: [{ id: 'gpt-6.3-astra' }] });
+    if (call.url.startsWith('https://api.anthropic.com/v1/models')) return respond({ data: [{ id: READER.model }], has_more: false });
+    if (call.url.startsWith('https://api.openai.com/v1/models')) return respond({ data: [{ id: PAINTER.model }] });
     return respond({}, 404);
   };
 }
@@ -116,8 +116,8 @@ const situationOf = (c: Call) => JSON.parse(userText(c).replace(REMINDER, ''));
 
 // ─────────────────────────────────────────────
 
-describe('練習用の役（mock）で、組員 → 進行役 → 組員', () => {
-  it('見た目・絵・絵の直し・おまかせ が、組員の画面にカードと絵で届く', { timeout: 40_000 }, async () => {
+describe('練習用の役（mock）で、メンバー → 進行役 → メンバー', () => {
+  it('見た目・絵・絵の直し・おまかせ が、メンバーの画面にカードと絵で届く', { timeout: 40_000 }, async () => {
     const { p } = await setup(null, { keys: ['mock', 'mock'], tuning: { readerTimeoutMs: 10_000, painterTimeoutMs: 10_000 } });
     const g = p.guests[0];
     await p.settle();
@@ -266,8 +266,8 @@ describe('受けつけ', () => {
     const fresh = p.guests[0].request('あたらしい', 'theme');
     const stale = p.guests[0].request('ふるい', 'theme');
     await p.settle();
-    p.host.updateRequest(fresh, { status: 'working', note: 'よみとっている' });
-    p.host.updateRequest(stale, { status: 'working', note: 'よみとっている' });
+    p.host.updateRequest(fresh, { status: 'working', note: NOTE.reading });
+    p.host.updateRequest(stale, { status: 'working', note: NOTE.reading });
     // 古いほうは、前のページが 4 分前に受けたことにする
     s.storage.setItem('sushi-studio.helper.resume.v1', JSON.stringify({ claimed: { [stale]: Date.now() - 4 * 60_000, [fresh]: Date.now() - 1000 }, resumed: {} }));
     await p.settle();
@@ -488,8 +488,8 @@ describe('見た目の案', () => {
     expect(last[0].text).toBe(READER_REVIEW);
     expect(last.filter((b) => b.type === 'image')).toHaveLength(3);
     expect(p.host.options.value[id].cards.map((c) => c.label)).toEqual(['直し0', '直し1', '直し2']);
-    expect(notes).toContain('3つ考えている');
-    expect(notes).toContain('たしかめている');
+    expect(notes).toContain(NOTE.thinking);
+    expect(notes).toContain(NOTE.checking);
   });
 
   it('見直しがこけた・こわれていたら、最初の答えを使う', async () => {
@@ -608,7 +608,7 @@ describe('絵', () => {
     const notes = watchNotes(p);
     const id = p.guests[0].request('まぐろ', 'participant:A');
     expect(await until(() => ended(p, id))).toBe(true);
-    expect(notes).toEqual(['よみとっている', 'かいている 0/3', 'かいている 1/3', 'かいている 2/3', 'かいている 3/3']);
+    expect(notes).toEqual([NOTE.reading, '描いています（0/3）', '描いています（1/3）', '描いています（2/3）', '描いています（3/3）']);
   });
 
   it('一部だけかけたら、かけた分だけ出して、やさしいひとこと', async () => {
@@ -787,13 +787,13 @@ describe('自己診断', () => {
       throw new TypeError('Failed to fetch');
     });
     const r = await helper.selfTest();
-    expect(r.reader).toMatchObject({ ok: false, detail: '鍵がちがう' });
-    expect(r.painter).toMatchObject({ ok: false, detail: 'つながらない' });
+    expect(r.reader).toMatchObject({ ok: false, detail: SELF_TEST_SAY.auth });
+    expect(r.painter).toMatchObject({ ok: false, detail: SELF_TEST_SAY.network });
     expect(helper.state.value).toBe('error');
     const { helper: h2 } = await setup(() => respond({ data: [{ id: 'other-model' }] }));
     const r2 = await h2.selfTest();
     expect(r2.reader.ok).toBe(false);
-    expect(r2.reader.detail).toBe('この鍵では、使う型が選べない');
+    expect(r2.reader.detail).toBe(SELF_TEST_SAY.noModel);
   });
   it('練習用（mock）', async () => {
     const { helper } = await setup(null, { keys: ['mock', 'mock'] });
@@ -803,7 +803,7 @@ describe('自己診断', () => {
   it('鍵が無ければ、呼ばずに「鍵が入っていない」', async () => {
     const { helper, f } = await setup(router({}), { keys: ['', 'x'] });
     const r = await helper.selfTest();
-    expect(r.reader).toMatchObject({ ok: false, detail: '鍵が入っていない' });
+    expect(r.reader).toMatchObject({ ok: false, detail: SELF_TEST_SAY.noKey });
     expect(f!.calls.every((c) => !c.url.includes('anthropic'))).toBe(true);
   });
 });

@@ -2,15 +2,16 @@ import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import type { Orientation } from '../../contracts/design.ts';
 import { Icon } from '../art/icons.tsx';
-import { Button, IconButton } from '../primitives/Button.tsx';
+import { Button } from '../primitives/Button.tsx';
 import { Tooltip } from '../primitives/overlay.tsx';
+import type { Side } from '../primitives/placement.ts';
 import { cx } from '../util.ts';
 import s from './stage.module.css';
 
 // ───────── Stage ─────────
 
 export interface StageProps {
-  /** ポスター（または編集の舞台）。灯りと紙目の上に置かれる */
+  /** ポスター（または編集の舞台） */
   children?: ComponentChildren;
   /** 上に重ねる道具（自分で場所を決めるもの）。ポインターはこれらだけが受ける */
   chrome?: ComponentChildren;
@@ -36,18 +37,51 @@ export interface StageProps {
   'data-testid'?: string;
 }
 
-/** お知らせを道具と同じ行に置くのに要る、左のあきの幅（px）。これより せまければ、道具の列の上に出す */
-const NOTICE_MIN_W = 300;
-const NOTICE_MAX_W = 560;
+/** お知らせを帯と同じ行に置くのに要る、右のあきの幅（px）。これより せまければ、帯のすぐ上に出す */
+const NOTICE_MIN_W = 220;
+const NOTICE_MAX_W = 520;
 
 /** 舞台の下の列のぶん空ける高さ（px）。列が無ければ 0 */
 export const STAGE_RESERVE_VAR = '--ui-stage-reserve-bottom';
 export const STAGE_RESERVE_EVENT = 'ui-stage-reserve';
+/** 舞台の上の 1 行の知らせのぶん空ける高さ（px）。知らせが無ければ 0 */
+export const STAGE_RESERVE_TOP_VAR = '--ui-stage-reserve-top';
 
-/** ポスターが置かれる台。ほぼ無彩色で、上からあたたかい灯り。紙の色を正しく見られるように、まわりは静か */
+/**
+ * ポスターが置かれる台。色を持たない灰（ポスターの色を正しく見るため）。影があるのはポスターと、浮いているものだけ。
+ * - 見え方の道具（StageControls）は、dock に入れても、舞台の右のふちの細い縦の帯になる。その幅だけ、ポスターの場所は右を空ける。
+ * - プレビューの帯（TryBar）は左下。下の列の高さは、帯があってもなくても同じ（帯が出てもポスターが動かない）。
+ * - お知らせ（notices）は、帯の右にあきがあれば同じ行、無ければ帯のすぐ上。帯が無ければ左下。
+ */
 export function Stage({ children, chrome, top, dock, notices, class: cls, ...rest }: StageProps) {
   const root = useRef<HTMLElement>(null);
   const dockEl = useRef<HTMLDivElement>(null);
+  const topEl = useRef<HTMLDivElement>(null);
+  const hasTop = !!top;
+  // 上のふちの 1 行（知らせ）は、ポスターにかぶせない: 出ているあいだは、その高さぶんを上に空ける
+  // （--ui-stage-reserve-top。編集の舞台は「全体表示」のとき、この分だけ上を空ける。消えたら 0 に戻す）
+  useLayoutEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    let last = -1;
+    const put = () => {
+      const t = topEl.current;
+      const h = t && t.offsetHeight > 0 ? Math.ceil(t.offsetTop + t.offsetHeight + 10) : 0;
+      if (h === last) return;
+      last = h;
+      el.style.setProperty(STAGE_RESERVE_TOP_VAR, `${h}px`);
+      el.dispatchEvent(new CustomEvent(STAGE_RESERVE_EVENT, { detail: { top: h } }));
+    };
+    put();
+    const t = topEl.current;
+    if (!t || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(put);
+    ro.observe(t);
+    return () => {
+      ro.disconnect();
+      put();
+    };
+  }, [hasTop]);
   const hasDock = !!dock || !!notices;
   useLayoutEffect(() => {
     const el = root.current;
@@ -60,29 +94,38 @@ export function Stage({ children, chrome, top, dock, notices, class: cls, ...res
       // 位置は、出てくる動き（transform）に左右されない値（offset*）で測る
       const tryEl = d.querySelector<HTMLElement>(':scope > [data-testid=try-bar]');
       const ctl = d.querySelector<HTMLElement>(':scope > [data-testid=stage-controls]');
-      const W = Math.max(0, d.clientWidth);
-      const H = d.clientHeight;
+      // 右のふちの縦の帯の下には置かない
+      const W = Math.max(0, d.clientWidth - (ctl ? ctl.offsetWidth : 0));
       let bottom = 0;
+      let left = 0;
       let w = W;
       if (tryEl) {
-        // ためし中の帯のすぐ上
-        bottom = Math.max(0, Math.round(H - tryEl.offsetTop + 8));
-      } else if (ctl) {
-        const free = Math.floor(W - ctl.offsetWidth - 8);
-        if (free >= NOTICE_MIN_W) w = free;
-        else bottom = Math.round(H - ctl.offsetTop + 8);
+        const free = Math.floor(W - tryEl.offsetWidth - 12);
+        if (free >= NOTICE_MIN_W) {
+          left = tryEl.offsetWidth + 12;
+          w = free;
+          bottom = Math.max(0, Math.round((tryEl.offsetHeight - 44) / 2));
+        } else bottom = Math.max(0, Math.round(tryEl.offsetHeight + 8));
       }
-      const key = `${bottom}|${Math.min(NOTICE_MAX_W, w)}`;
+      const key = `${bottom}|${left}|${Math.min(NOTICE_MAX_W, w)}`;
       if (key === lastNotice) return;
       lastNotice = key;
       d.style.setProperty('--ui-notice-bottom', `${bottom}px`);
+      d.style.setProperty('--ui-notice-left', `${left}px`);
       d.style.setProperty('--ui-notice-w', `${Math.min(NOTICE_MAX_W, w)}px`);
     };
     const put = () => {
       placeNotices();
-      // 列の上のふちから、舞台の下のふちまで（＋すき間 8px）。お知らせは数えない（出ても紙を動かさない）
+      // 下の列の高さ（帯の高さ＋ふちの余白）。帯がまだ無くても同じだけ空ける（帯が出ても紙を動かさない）。
+      // お知らせだけのとき（帯も道具も無い）は空けない
       const kids = d ? [...d.children].filter((c) => !(c as HTMLElement).hasAttribute('data-ui-notices')) : [];
-      const h = d && kids.length > 0 ? Math.ceil(el.getBoundingClientRect().bottom - d.getBoundingClientRect().top) + 8 : 0;
+      let h = 0;
+      if (d && kids.length > 0) {
+        const cs = getComputedStyle(d);
+        const band = parseFloat(cs.getPropertyValue('--ui-dock-h')) || 58;
+        const pad = parseFloat(cs.bottom) || 16;
+        h = Math.ceil(band + pad + 8);
+      }
       if (h === last) return;
       last = h;
       el.style.setProperty(STAGE_RESERVE_VAR, `${h}px`);
@@ -101,11 +144,14 @@ export function Stage({ children, chrome, top, dock, notices, class: cls, ...res
     };
   }, [hasDock]);
   return (
-    <section ref={root} class={cx(s.stage, cls)} aria-label="ポスター" data-ui-stage="" {...rest}>
-      <div class={s.grain} aria-hidden="true" />
+    <section ref={root} class={cx(s.stage, cls)} aria-label="ポスター" data-ui-stage="" data-guide="poster" {...rest}>
       <div class={s.layer}>{children}</div>
       {chrome && <div class={s.chrome}>{chrome}</div>}
-      {top && <div class={s.top}>{top}</div>}
+      {top && (
+        <div ref={topEl} class={s.top}>
+          {top}
+        </div>
+      )}
       {hasDock && (
         <div ref={dockEl} class={s.dock} data-ui-dock="">
           {dock}
@@ -122,9 +168,9 @@ export function Stage({ children, chrome, top, dock, notices, class: cls, ...res
 
 export interface StageSheetProps {
   orientation: Orientation;
-  /** ためし中（紙のまわりに点線） */
+  /** プレビュー中（紙のまわりにミントの輪） */
   trying?: boolean;
-  /** 値が変わるたびに、紙の上をひと筋の光が通る（みんなに当てたとき） */
+  /** 値が変わるたびに、紙がやわらかくうつり変わる（全員に反映したとき） */
   sweepKey?: string | number;
   /** ポスターの中身。.ui-poster-slot に入る（部品の CSS は届かない） */
   children?: ComponentChildren;
@@ -156,7 +202,7 @@ export interface StageControlsProps {
   onZoomIn: () => void;
   onZoomOut: () => void;
   onFit: () => void;
-  /** はなれて見ている距離（null = ふつう） */
+  /** 離れて見ている距離（null = ふつう） */
   distance: Distance | null;
   onDistance: (d: Distance | null) => void;
   canZoomIn?: boolean;
@@ -165,33 +211,45 @@ export interface StageControlsProps {
 }
 
 const DIST: { id: Distance; label: string; tip: string }[] = [
-  { id: '3', label: '3 m', tip: '会場の通路から見たくらい' },
-  { id: '1.5', label: '1.5 m', tip: 'ポスターの前に立ったくらい' },
+  { id: '3', label: '3m', tip: '会場の通路から見たときの大きさ' },
+  { id: '1.5', label: '1.5m', tip: 'ポスターの前に立ったときの大きさ' },
   { id: 'real', label: '実寸', tip: '印刷したときと同じ大きさ' },
 ];
 
-/** 右下の小さな道具: 小さく・大きく・ぜんぶ見る・はなれて見る */
+/** 舞台の右のふちの細い縦の帯: ＋・倍率・−・全体表示・離れて見る */
 export function StageControls({ zoom, onZoomIn, onZoomOut, onFit, distance, onDistance, canZoomIn = true, canZoomOut = true, class: cls }: StageControlsProps) {
   const pct = Math.round(zoom * 100);
+  const left: Side[] = ['left'];
   return (
-    <div class={cx(s.controls, cls)} data-testid="stage-controls">
-      <div class={s.pill} role="group" aria-label="見え方">
+    <div class={cx(s.controls, cls)} data-testid="stage-controls" data-guide="zoom">
+      <div class={s.rail} role="group" aria-label="表示の切り替え">
         {distance === null ? (
           <>
-            <IconButton icon="minus" label="小さく" onClick={onZoomOut} disabled={!canZoomOut} />
-            <Tooltip text="紙ぜんぶが見える大きさにする">
-              <button type="button" class={s.zoomText} onClick={onFit} aria-label={`いま ${pct}%。紙ぜんぶを見る`}>
+            <Tooltip text="拡大" prefer={left}>
+              <button type="button" class={s.railBtn} aria-label="拡大" onClick={onZoomIn} disabled={!canZoomIn}>
+                <Icon name="plus" size={20} stroke={2.6} />
+              </button>
+            </Tooltip>
+            <Tooltip text="用紙全体を表示" prefer={left}>
+              <button type="button" class={s.zoomText} onClick={onFit} aria-label={`現在${pct}%。用紙全体を表示`}>
                 {pct}%
               </button>
             </Tooltip>
-            <IconButton icon="plus" label="大きく" onClick={onZoomIn} disabled={!canZoomIn} />
-            <span class={s.vline} aria-hidden="true" />
-            <IconButton icon="fit" label="紙ぜんぶを見る" onClick={onFit} />
+            <Tooltip text="縮小" prefer={left}>
+              <button type="button" class={s.railBtn} aria-label="縮小" onClick={onZoomOut} disabled={!canZoomOut}>
+                <Icon name="minus" size={20} stroke={2.6} />
+              </button>
+            </Tooltip>
+            <span class={s.hline} aria-hidden="true" />
+            <button type="button" class={s.railTool} onClick={onFit} aria-label="用紙全体を表示">
+              <Icon name="fit" size={20} stroke={2.4} />
+              <span class={s.railLabel}>全体表示</span>
+            </button>
           </>
         ) : (
-          <div class={s.dist} role="radiogroup" aria-label="どこから見るか">
+          <div class={s.dist} role="radiogroup" aria-label="見る距離">
             {DIST.map((d) => (
-              <Tooltip text={d.tip}>
+              <Tooltip text={d.tip} prefer={left} key={d.id}>
                 <button type="button" role="radio" aria-checked={distance === d.id ? 'true' : 'false'} class={s.distBtn} onClick={() => onDistance(d.id)}>
                   {d.label}
                 </button>
@@ -199,17 +257,18 @@ export function StageControls({ zoom, onZoomIn, onZoomOut, onFit, distance, onDi
             ))}
           </div>
         )}
-        <span class={s.vline} aria-hidden="true" />
+        <span class={s.hline} aria-hidden="true" />
         <button
           type="button"
-          class={cx(s.farBtn, distance !== null && s.farOn)}
+          class={cx(s.railTool, distance !== null && s.farOn)}
           aria-pressed={distance !== null ? 'true' : 'false'}
-          aria-label={distance === null ? 'はなれて見る' : 'はなれて見るのをやめる'}
-          title={distance === null ? 'はなれて見る' : 'もどる'}
+          aria-label={distance === null ? '離れて見る' : '離れて見るのを終了'}
+          title={distance === null ? '離れて見る' : '戻る'}
           onClick={() => onDistance(distance === null ? '3' : null)}
+          data-guide="distance"
         >
-          <Icon name={distance === null ? 'far' : 'close'} size={20} />
-          <span class={s.farLabel}>{distance === null ? 'はなれて見る' : 'もどる'}</span>
+          <Icon name={distance === null ? 'eye' : 'close'} size={20} stroke={2.4} />
+          <span class={s.railLabel}>{distance === null ? '離れて見る' : '戻る'}</span>
         </button>
       </div>
     </div>
@@ -219,58 +278,125 @@ export function StageControls({ zoom, onZoomIn, onZoomOut, onFit, distance, onDi
 // ───────── TryBar ─────────
 
 export interface TryBarProps {
-  /** 何をためしているか（「ふんいき: のれん」） */
+  /** 何をプレビューしているか（「スタイル『ミント』」） */
   what?: string;
   onApply: () => void;
   onCancel: () => void;
-  /** 当てている途中 */
+  /** 反映している途中 */
   busy?: boolean;
-  /** 当てられない理由があるとき（しあげで鍵がかかっている など） */
+  /** 反映できない理由があるとき（ロック中 など） */
   applyDisabled?: boolean;
   /**
-   * ならびの前・次をためす（あれば左に〔‹〕〔›〕）。無い側は押せない見た目。at は位置（「3 / 11」。せまいと消える）
+   * 並びの前・次をプレビュー（あれば〔‹〕〔›〕）。無い側は押せない見た目。at は位置（「3/11」。せまいと消える）
    */
   step?: { prev?: () => void; next?: () => void; at?: string };
+  /**
+   * 「反映前と比べる」。押しているあいだ true、離したら false（キーボードは Space を押しているあいだ）。
+   * 無ければボタンを出さない
+   */
+  onCompare?: (down: boolean) => void;
+  /** いま比べている（ボタンを押した見た目にする） */
+  comparing?: boolean;
+  /**
+   * 主ボタンの名前（既定「全員に反映」）。投票で決まるもの（タイトル案・向き）のプレビューでは「この案に投票」「この案に決定」。
+   * 名前を替えたときは data-guide="apply-all" を付けない（「全員に反映」のヒントの相手にしない）
+   */
+  applyLabel?: string;
+  /** 主ボタンを、済んだ見た目（白いカプセル + ✓）にする（「投票済み」） */
+  applyDone?: boolean;
+  /** 主ボタンの説明（マウスを乗せたとき・読み上げ。「押すと取り消します」） */
+  applyHint?: string;
   class?: string;
 }
 
-/** 自分だけに見えているあいだ、舞台の上に出る帯 */
-export function TryBar({ what, onApply, onCancel, busy, applyDisabled, step, class: cls }: TryBarProps) {
+/**
+ * プレビュー中（自分だけに表示）のあいだ、舞台の左下に浮かぶカプセル（すりガラスの白）。
+ * 「プレビュー中（自分だけに表示）」「スタイル『ミント』」‹ 3/12 › 反映前と比べる・やめる・全員に反映
+ */
+export function TryBar({ what, onApply, onCancel, busy, applyDisabled, step, onCompare, comparing, applyLabel, applyDone, applyHint, class: cls }: TryBarProps) {
+  const holding = useRef(false);
+  const cmp = (down: boolean) => {
+    if (!onCompare || holding.current === down) return;
+    holding.current = down;
+    onCompare(down);
+  };
   return (
-    <div class={cx(s.try, step && s.tryStepped, cls)} role="region" aria-label="ためし中" data-testid="try-bar">
-      {step ? (
-        <span class={s.trySteps} role="group" aria-label="ほかのものをためす">
-          <button type="button" class={s.stepBtn} onClick={() => step.prev?.()} disabled={!step.prev} aria-label="前のものをためす" data-testid="try-prev">
-            <Icon name="chevronLeft" size={20} />
+    <div class={cx(s.try, step && s.tryStepped, cls)} role="region" aria-label="プレビュー中" data-testid="try-bar">
+      <span class={s.tryState}>
+        <span class={s.tryDot} aria-hidden="true" />
+        <span class={s.tryText}>
+          {/* 折り返すときは 2 つのかたまりの間だけ（3 行に崩れない） */}
+          <span class={s.tryMain}>
+            <span class={s.nw}>プレビュー中</span>
+            <span class={s.nw}>（自分だけに表示）</span>
+          </span>
+          {what && <span class={s.trySub}>{what}</span>}
+        </span>
+      </span>
+      {step && (
+        <span class={s.trySteps} role="group" aria-label="ほかの案をプレビュー">
+          <button type="button" class={s.stepBtn} onClick={() => step.prev?.()} disabled={!step.prev} aria-label="前の案をプレビュー" data-testid="try-prev">
+            <Icon name="chevronLeft" size={18} stroke={2.8} />
           </button>
           {step.at && (
             <span class={s.stepAt} data-testid="try-at">
               {step.at}
             </span>
           )}
-          <button type="button" class={s.stepBtn} onClick={() => step.next?.()} disabled={!step.next} aria-label="次のものをためす" data-testid="try-next">
-            <Icon name="chevronRight" size={20} />
+          <button type="button" class={s.stepBtn} onClick={() => step.next?.()} disabled={!step.next} aria-label="次の案をプレビュー" data-testid="try-next">
+            <Icon name="chevronRight" size={18} stroke={2.8} />
           </button>
         </span>
-      ) : (
-        <span class={s.tryIcon} aria-hidden="true">
-          <Icon name="eye" size={18} />
-        </span>
       )}
-      <span class={s.tryText}>
-        {/* 折り返すときは「。」のあとだけ（3 行に崩れない） */}
-        <span class={s.tryMain}>
-          <span class={s.nw}>ためし中。</span>
-          <span class={s.nw}>自分だけに見えている</span>
-        </span>
-        {what && <span class={s.trySub}>{what}</span>}
-      </span>
       <span class={s.tryActions}>
-        <Button variant="quiet" size="sm" onClick={onCancel} disabled={busy}>
+        {onCompare && (
+          <Tooltip text="押しているあいだ、反映前のポスターを表示します">
+            <button
+              type="button"
+              class={cx(s.compare, comparing && s.compareOn)}
+              aria-pressed={comparing ? 'true' : 'false'}
+              aria-label="反映前と比べる"
+              data-testid="try-compare"
+              onPointerDown={(e) => {
+                (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
+                cmp(true);
+              }}
+              onPointerUp={() => cmp(false)}
+              onPointerCancel={() => cmp(false)}
+              onLostPointerCapture={() => cmp(false)}
+              onBlur={() => cmp(false)}
+              onKeyDown={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') {
+                  e.preventDefault();
+                  if (!e.repeat) cmp(true);
+                }
+              }}
+              onKeyUp={(e) => {
+                if (e.key === ' ' || e.key === 'Enter') cmp(false);
+              }}
+            >
+              <Icon name="compare" size={18} stroke={2.4} />
+              <span class={s.compareLabel}>反映前と比べる</span>
+            </button>
+          </Tooltip>
+        )}
+        <Button variant="plain" size="sm" onClick={onCancel} disabled={busy} class={s.tryStop}>
           やめる
         </Button>
-        <Button variant="primary" size="sm" icon="people" onClick={onApply} busy={busy} disabled={applyDisabled}>
-          みんなに当てる
+        <Button
+          variant={applyDone ? 'plain' : 'primary'}
+          size="sm"
+          icon={applyDone ? 'check' : undefined}
+          onClick={onApply}
+          busy={busy}
+          disabled={applyDisabled}
+          class={s.tryApply}
+          title={applyHint}
+          aria-label={applyHint ? `${applyLabel ?? '全員に反映'}（${applyHint}）` : undefined}
+          data-guide={applyLabel ? undefined : 'apply-all'}
+          data-testid="try-apply"
+        >
+          {applyLabel ?? '全員に反映'}
         </Button>
       </span>
     </div>
@@ -299,7 +425,7 @@ function fmtCm(v: number): string {
   return (Math.round(Math.abs(v) * 10) / 10).toFixed(1);
 }
 
-/** 紙におさまっているか。はみ出していたら、どれだけかと、つぎの一手 */
+/** 用紙に収まっているか。はみ出していたら、どれだけかと、次のボタン */
 export function FitMeter({ overflowCm, tolerance = 0.5, orientation = 'landscape', fix, sub, class: cls }: FitMeterProps) {
   const state = overflowCm > tolerance ? 'over' : overflowCm < -tolerance ? 'room' : 'exact';
   // 小さな紙の中に、中身の高さを描く
@@ -307,11 +433,11 @@ export function FitMeter({ overflowCm, tolerance = 0.5, orientation = 'landscape
   const H = orientation === 'landscape' ? 32 : 44;
   const inner = H - 8;
   const level = state === 'over' ? 1.18 : state === 'exact' ? 1 : Math.max(0.45, 1 - Math.min(1, -overflowCm / 40) * 0.55);
-  const color = state === 'over' ? '#b4303f' : '#4a7a2a';
+  const color = state === 'over' ? '#e8557a' : '#19b394';
   return (
     <div class={cx(s.fit, cls)} data-state={state} role="status" aria-live="polite" data-testid="fit-meter">
       <svg class={s.gauge} width={W + 8} height={H + 10} viewBox={`-4 -8 ${W + 8} ${H + 10}`} aria-hidden="true">
-        <rect x="0" y="0" width={W} height={H} rx="2.5" fill="#fff" stroke="#2a2420" stroke-width="1.6" />
+        <rect x="0" y="0" width={W} height={H} rx="3.5" fill="#fff" stroke="#2a2f45" stroke-opacity=".22" stroke-width="1.6" />
         <rect class={s.gaugeFill} x="4" y={4} width={W - 8} height={inner} rx="1.5" fill={color} opacity="0.85" style={{ transform: `scaleY(${level})` }} />
         <path d={`M4 ${H * 0.36}h${W - 8}M4 ${H * 0.58}h${W - 14}`} stroke="#fff" stroke-width="1.6" opacity=".7" />
       </svg>
@@ -319,22 +445,22 @@ export function FitMeter({ overflowCm, tolerance = 0.5, orientation = 'landscape
         {state === 'over' ? (
           <>
             <span class={s.nw}>
-              あと<span class={s.num}>{fmtCm(overflowCm)}</span>cm&nbsp;
+              <span class={s.num}>{fmtCm(overflowCm)}</span>cm
             </span>
-            <span class={s.nw}>はみ出している</span>
+            <span class={s.nw}>はみ出しています</span>
           </>
         ) : state === 'exact' ? (
-          <span class={s.nw}>ぴったりおさまっている</span>
+          <span class={s.nw}>ぴったり収まっています</span>
         ) : (
-          <span class={s.nw}>おさまっている</span>
+          <span class={s.nw}>収まっています</span>
         )}
       </span>
       {(() => {
-        const text = sub ?? (state === 'over' ? '下の一手で、紙の中にもどせる' : state === 'exact' ? 'このまま印刷できる' : `あと ${fmtCm(overflowCm)} cm 余っている。文字を大きくできる`);
+        const text = sub ?? (state === 'over' ? '下のボタンで用紙に収められます' : state === 'exact' ? 'このまま印刷できます' : `あと${fmtCm(overflowCm)}cm余裕があります。文字を大きくできます`);
         return text ? <span class={s.fitSub}>{text}</span> : null;
       })()}
       {fix && (
-        <Button class={s.fitFix} variant={state === 'over' ? 'primary' : 'plain'} block busy={fix.busy} onClick={fix.onClick}>
+        <Button class={s.fitFix} data-guide="autofit" variant={state === 'over' ? 'primary' : 'plain'} block busy={fix.busy} onClick={fix.onClick}>
           {fix.label}
         </Button>
       )}

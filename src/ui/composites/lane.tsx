@@ -6,9 +6,9 @@ import { Avatar } from '../primitives/avatar.tsx';
 import { cx } from '../util.ts';
 import s from './lane.module.css';
 
-/** レーンからポスターや「ことばでたのむ」へ引っぱるときの dataTransfer の型 */
+/** イラスト一覧からポスターや「言葉でリクエスト」へドラッグするときの dataTransfer の型 */
 export const DRAG_ASSET = 'application/x-sushi-asset';
-/** 出てきた案（カード）を引きもどすときの型。値は "reqId:番号" */
+/** 出てきた案（カード）をドラッグで戻すときの型。値は "reqId:番号" */
 export const DRAG_OPTION = 'application/x-sushi-option';
 
 export interface LaneItem {
@@ -26,12 +26,12 @@ export interface LaneItem {
 
 export interface LaneProps {
   items: LaneItem[];
-  /** 押したとき（えらぶ → ポスターに置く） */
+  /** 押したとき（選ぶ → ポスターに置く） */
   onPick?: (id: string) => void;
-  /** 引っぱりはじめたとき（ポスターの上で受ける側が使う） */
+  /** ドラッグを始めたとき（ポスターの上で受ける側が使う） */
   onDragStart?: (id: string, e: DragEvent) => void;
   onAdd?: () => void;
-  /** 足すボタンのことば */
+  /** 追加ボタンの文字 */
   addLabel?: string;
   /** 新しく来たもの（すべって入ってくる） */
   freshIds?: string[];
@@ -41,14 +41,15 @@ export interface LaneProps {
 function DishPlate() {
   return (
     <svg class={s.dishPlate} viewBox="0 0 80 24" preserveAspectRatio="none" aria-hidden="true">
-      <ellipse cx="40" cy="12" rx="38" ry="10.5" fill="#fff" stroke="#2a2420" stroke-width="1.6" />
-      <ellipse cx="40" cy="11" rx="25" ry="5.5" fill="none" stroke="#e7dcc8" stroke-width="1.6" />
+      <ellipse cx="40" cy="14" rx="37" ry="9" fill="#dce4eb" />
+      <ellipse cx="40" cy="11.5" rx="37" ry="9" fill="#fff" />
+      <ellipse cx="40" cy="11.5" rx="24" ry="5" fill="#edf2f6" />
     </svg>
   );
 }
 
-/** レーン: 撮った絵がお皿に乗って流れてくる。引っぱってポスターへ */
-export function Lane({ items, onPick, onDragStart, onAdd, addLabel = '絵を足す', freshIds, class: cls }: LaneProps) {
+/** イラスト一覧: 撮った絵・描いた絵が、白いお皿に乗って並ぶ。ドラッグしてポスターへ */
+export function Lane({ items, onPick, onDragStart, onAdd, addLabel = 'イラストを追加', freshIds, class: cls }: LaneProps) {
   const [moving, setMoving] = useState(0);
   const prevCount = useRef(items.length);
   useEffect(() => {
@@ -56,18 +57,18 @@ export function Lane({ items, onPick, onDragStart, onAdd, addLabel = '絵を足�
     prevCount.current = items.length;
   }, [items.length]);
   return (
-    <div class={cx(s.lane, cls)} role="group" aria-label="レーン（絵の置き場）" data-testid="lane">
+    <div class={cx(s.lane, cls)} role="group" aria-label="イラスト一覧" data-testid="lane" data-guide="lane">
       <div class={cx(s.belt, moving > 0 && s.beltMove)} key={moving} aria-hidden="true" />
       <div class={s.track}>
         {onAdd && (
           <button type="button" class={cx(s.item, s.add)} onClick={onAdd}>
             <span class={s.addDish}>
-              <Icon name="camera" size={24} />
+              <Icon name="plus" size={24} stroke={2.6} />
             </span>
             <span class={s.label}>{addLabel}</span>
           </button>
         )}
-        {items.length === 0 && <span class={s.emptyNote}>スマホで紙の絵を撮ると、ここに流れてくる</span>}
+        {items.length === 0 && <span class={s.emptyNote}>まだイラストがありません。スマホで撮るか、言葉でリクエストしてみましょう</span>}
         {items.map((it) => (
           <button
             type="button"
@@ -76,7 +77,7 @@ export function Lane({ items, onPick, onDragStart, onAdd, addLabel = '絵を足�
             style={it.lockedBy ? { '--lock': SUSHI_COLORS[it.lockedBy].bg } : undefined}
             draggable={!it.lockedBy}
             data-asset-id={it.id}
-            aria-label={`${it.label}${it.placed ? '（置いてある）' : ''}`}
+            aria-label={`${it.label}${it.placed ? '（配置済み）' : ''}`}
             onClick={() => onPick?.(it.id)}
             onDragStart={(e) => {
               const dt = e.dataTransfer;

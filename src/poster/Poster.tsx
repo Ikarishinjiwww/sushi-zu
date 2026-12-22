@@ -5,7 +5,8 @@
  */
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { BlockId, ContentPack, FigureBlock, Rect, TextBlock as TBlock, TitleBlock } from '../contracts/content.ts';
-import { POSTER_PAD, POSTER_SIZE } from '../contracts/design.ts';
+import { POSTER_PAD, POSTER_SIZE, blockMinWidth, hasGround } from '../contracts/design.ts';
+import { packFor } from '../content/orientation.ts';
 import type { FontId } from '../contracts/design.ts';
 import { POSTER_DOM } from '../contracts/poster.ts';
 import type { PosterMetrics, PosterProps } from '../contracts/poster.ts';
@@ -15,7 +16,7 @@ import { Figure, figureScaleFor } from './Figure.tsx';
 import { fitPass, fitVerify } from './fit.ts';
 import type { FitStats } from './fit.ts';
 import { ensureFonts, FONTS } from './fonts.ts';
-import { blockWidths, gapFor, presentBlocks, pruneLayout, rLeaves } from './layout.ts';
+import { blockSides, blockWidths, gapFor, presentBlocks, pruneLayout, rLeaves } from './layout.ts';
 import type { RNode } from './layout.ts';
 import { measure } from './measure.ts';
 import { Paper } from './Paper.tsx';
@@ -96,13 +97,15 @@ function Node({ node, isRoot, parentIsRoot, grow }: { node: RNode; isRoot: boole
     const edgeTop = parentIsRoot && ctx.tree.children[0] === node;
     return <Block id={node.block} grow={grow} edgeTop={edgeTop} />;
   }
-  const gap = gapFor(node, isRoot, parentIsRoot, ctx.design.theme.density);
+  const ground = hasGround(ctx.theme);
+  const gap = gapFor(node, isRoot, parentIsRoot, ctx.design.theme.density, ground);
   const kids = node.children;
   const out: preact.ComponentChildren[] = [];
   const band = ctx.theme.titleBand;
   const innerW = POSTER_SIZE[ctx.design.orientation].w - POSTER_PAD.x * 2;
   kids.forEach((c, i) => {
-    if (isRoot && i > 0) {
+    // 台紙ありでは、横線を引かない（カードと台紙の色のちがいが区切りになる。線を足すと、すき間も 2 倍になる）
+    if (isRoot && i > 0 && !ground) {
       const prev = kids[i - 1];
       const afterTitle = prev.kind === 'leaf' && prev.block === 'title' && band === 'plain';
       const beforeRefs = contains(c, 'refs') && !(c.kind === 'leaf' && c.block === 'title');
@@ -173,7 +176,10 @@ function nextFrame(cb: () => void): () => void {
 }
 
 export function Poster(props: PosterProps) {
-  const { pack, design, assets, mode, onMetrics, uncounted, onSettled, settleToken = 0, transientLayout = false } = props as PosterInternalProps;
+  const { pack: packIn, design, assets, mode, onMetrics, uncounted, onSettled, settleToken = 0, transientLayout = false } = props as PosterInternalProps;
+  // 向きごとの差しかえ（内容包の byOrientation）を当てた、その向きで描く内容。差しかえが無ければ同じ参照のまま
+  const pack = packFor(packIn, design.orientation);
+  const minW = useMemo(() => ({ kekka: blockMinWidth('kekka', pack) }), [pack]);
   const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
   const rootRef = useRef<HTMLDivElement>(null);
   const size = POSTER_SIZE[design.orientation] ?? POSTER_SIZE.landscape;
@@ -184,7 +190,9 @@ export function Poster(props: PosterProps) {
   const tree = useMemo(() => pruneLayout(design.layout, presentBlocks(pack, design.flags)), [design.layout, pack, design.flags]);
   const widths = useMemo(() => blockWidths(tree, design.orientation, theme.density), [tree, design.orientation, theme.density]);
   const fig = pack.blocks.kekka;
-  const figScale = fig && widths.kekka ? figureScaleFor(fig, widths.kekka, theme, design.figure.maxScale).scale : 0;
+  const ground = hasGround(theme);
+  const sides = useMemo(() => blockSides(tree, theme.density, ground), [tree, theme.density, ground]);
+  const figScale = fig && widths.kekka ? figureScaleFor(fig, widths.kekka, theme, design.figure.maxScale, sides.kekka).scale : 0;
 
   // ── 書体（読めた組み合わせを覚える。テーマが変わった瞬間に「読めた」とは言わない）
   const fontKey = fontIds(design).join(',');
@@ -293,7 +301,7 @@ export function Poster(props: PosterProps) {
     const c = uncounted ? null : counter();
     // 境目を引いている途中で、はばだけが変わった: fit はやり直さず、測って知らせるだけ（離したときに fit する）
     if (transientLayout && fittedKey.current === shapeKey) {
-      const m = measure(root, size.h);
+      const m = measure(root, size.h, minW);
       setBlocksRect((prev) => (sameJson(prev, m.metrics.blocks) ? prev : m.metrics.blocks));
       setFrames((prev) => (sameJson(prev, m.frames) ? prev : m.frames));
       setSpill(Math.max(0, m.metrics.overflowY));
@@ -320,7 +328,7 @@ export function Poster(props: PosterProps) {
         c.last = stats;
         c.finished = c.passes;
       }
-      const m = measure(root, size.h);
+      const m = measure(root, size.h, minW);
       setBlocksRect((prev) => (sameJson(prev, m.metrics.blocks) ? prev : m.metrics.blocks));
       setFrames((prev) => (sameJson(prev, m.frames) ? prev : m.frames));
       setSpill(Math.max(0, m.metrics.overflowY));
@@ -363,8 +371,8 @@ export function Poster(props: PosterProps) {
   const vars = useMemo(() => themeVars(theme, scale), [theme, scale]);
   const attrs = themeAttrs(theme);
   const ctx = useMemo(
-    (): RenderCtx => ({ pack, design, theme, names, assets, mode, scale, widths, frames, tree }),
-    [pack, design, theme, names, assets, mode, scale, widths, frames, tree],
+    (): RenderCtx => ({ pack, design, theme, names, assets, mode, scale, widths, frames, tree, sides }),
+    [pack, design, theme, names, assets, mode, scale, widths, frames, tree, sides],
   );
 
   return (

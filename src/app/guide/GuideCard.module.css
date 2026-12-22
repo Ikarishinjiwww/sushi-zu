@@ -1,0 +1,38 @@
+/*
+ * 「いまやること」の代わりに出す 1 行（自分だけ、ほかのステップのパネルを開いているとき）。
+ * B2: 白い面と 1px の線。色は付けない（「いま」の色は、いまのステップのパネルにだけ）。
+ */
+.elsewhere {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-surface);
+}
+.elsewhereText {
+  /* 文は 1 行ずつ。ボタンは文の下に（せまいパネルで文が 1 字ずつ折れないように） */
+  flex: 1 1 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--ui-fs-13);
+  line-height: 1.45;
+  color: var(--ui-ink-2);
+}
+.elsewhereText b {
+  font-size: var(--ui-fs-14, 14px);
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.elsewhereBtn {
+  flex: none;
+}
+
+/* 「いまやること」の外わく（高さを測るため）。見た目は TaskCard のまま */
+.fit {
+  display: block;
+}

@@ -40,7 +40,14 @@ function pick<T>(mod: unknown, name: string, kind: 'function'): T | null {
   return typeof v === kind ? (v as T) : null;
 }
 
-export type EditorComponent = ComponentType<PosterEditorProps & { ref?: (h: unknown) => void }>;
+/** 選んだイラストのそばの帯に足すボタン（src/editor の StickerToolItem と同じ形。editor を読みこまずに使えるよう、ここにも置く） */
+export interface StickerTool {
+  id: string;
+  label: string;
+  icon?: import('../ui/index.ts').IconName;
+  onClick: () => void;
+}
+export type EditorComponent = ComponentType<PosterEditorProps & { ref?: (h: unknown) => void; stickerTools?: (stickerId: string) => readonly StickerTool[] }>;
 
 /** 編集の舞台（無い・読めないときは null） */
 export const loadEditor = once(async (): Promise<EditorComponent | null> => {

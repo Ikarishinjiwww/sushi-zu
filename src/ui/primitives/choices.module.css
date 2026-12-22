@@ -1,4 +1,4 @@
-/* ── Chip ── */
+/* ── Chip: 白いぷにっとしたカプセル。選ぶとミントの霧にへこむ ── */
 .chip {
   box-sizing: border-box;
   display: inline-flex;
@@ -6,14 +6,14 @@
   gap: 6px;
   min-height: 40px;
   max-width: 100%;
-  padding: 0 14px;
+  padding: 0 15px 2px;
   border: 0;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-press-soft);
   font: inherit;
   font-size: var(--ui-fs-13);
-  font-weight: 700;
+  font-weight: 500;
   color: var(--ui-ink);
   white-space: nowrap;
   cursor: pointer;
@@ -22,22 +22,23 @@
     background-color var(--ui-d-fast) var(--ui-ease),
     box-shadow var(--ui-d-fast) var(--ui-ease),
     color var(--ui-d-fast) var(--ui-ease),
-    transform var(--ui-d) var(--ui-spring);
+    transform var(--ui-d-fast) var(--ui-squish);
 }
 .chip:hover:not(:disabled) {
-  background: var(--ui-hinoki-100);
+  color: var(--ui-primary-ink);
 }
 .chip:active:not(:disabled) {
-  transform: scale(0.96);
+  transform: translateY(var(--ui-press-depth));
+  box-shadow: var(--ui-press-soft-down);
 }
 .chip:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--ui-line-2), var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
 }
 .chip[aria-pressed='true'] {
-  background: var(--ui-ai-100);
-  color: var(--ui-ai-700);
-  box-shadow: inset 0 0 0 2px var(--ui-ai-700);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint);
 }
 .chip:disabled {
   opacity: 0.5;
@@ -45,9 +46,8 @@
 }
 .chipSm {
   min-height: 40px;
-  padding: 0 12px;
+  padding: 0 13px 1px;
   font-size: var(--ui-fs-12);
-  font-weight: 500;
 }
 .chipLead {
   display: inline-flex;
@@ -64,46 +64,44 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
-  width: 64px;
-  padding: 5px 4px 5px;
+  gap: 5px;
+  width: 66px;
+  padding: 4px 3px 4px;
   border: 0;
-  border-radius: 14px;
+  border-radius: var(--ui-r-md);
   background: transparent;
   font: inherit;
   color: var(--ui-ink-2);
   cursor: pointer;
   touch-action: manipulation;
-  transition:
-    background-color var(--ui-d-fast) var(--ui-ease),
-    transform var(--ui-d) var(--ui-spring);
-}
-.tile:hover:not(:disabled) {
-  background: var(--ui-hinoki-100);
+  transition: transform var(--ui-d-fast) var(--ui-squish);
 }
 .tile:active:not(:disabled) {
   transform: scale(0.95);
 }
 .tile:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 1px;
 }
 .tileArt {
   box-sizing: border-box;
   position: relative;
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 42px;
-  border-radius: 10px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px var(--ui-line);
+  width: 58px;
+  height: 44px;
+  border-radius: var(--ui-r-sm);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-press-soft);
   overflow: hidden;
   transition: box-shadow var(--ui-d-fast) var(--ui-ease);
 }
+.tile:hover:not(:disabled) .tileArt {
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+}
 .tileCaption {
   max-width: 100%;
-  font-size: var(--ui-fs-12);
+  font-size: var(--ui-fs-11);
   font-weight: 700;
   line-height: 1.25;
   text-align: center;
@@ -112,50 +110,50 @@
   text-overflow: ellipsis;
 }
 .tile[aria-pressed='true'] {
-  color: var(--ui-ai-700);
+  color: var(--ui-primary-ink);
 }
 .tile[aria-pressed='true'] .tileArt {
-  box-shadow: inset 0 0 0 2.5px var(--ui-ai-700);
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ui-mint);
 }
 .tile:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-/* ── Badge ── */
+/* ── Badge: 小さな丸い札 ── */
 .badge {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
   gap: 4px;
   height: 22px;
-  padding: 0 8px;
-  border-radius: 6px;
+  padding: 0 9px 1px;
+  border-radius: var(--ui-r-pill);
   font-size: var(--ui-fs-11);
   font-weight: 700;
   line-height: 1;
-  letter-spacing: 0.06em;
   white-space: nowrap;
   flex: none;
 }
 .neutral {
-  background: var(--ui-shari-2);
+  background: var(--ui-mist);
   color: var(--ui-ink-2);
-  box-shadow: inset 0 0 0 1px var(--ui-line);
 }
 .info {
-  background: var(--ui-ai-100);
-  color: var(--ui-ai-700);
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
 }
 .ok {
-  background: var(--ui-wasabi-100);
-  color: var(--ui-wasabi);
+  background: var(--ui-mint-soft);
+  color: var(--ui-ink);
+  box-shadow: none;
 }
 .warn {
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
 }
-/* ── Swatch ── */
+
+/* ── Swatch: 色の粒。選ぶと白い輪＋ミントの輪 ── */
 .swatch {
   box-sizing: border-box;
   position: relative;
@@ -169,35 +167,39 @@
   background: transparent;
   cursor: pointer;
   flex: none;
-  transition: transform var(--ui-d) var(--ui-spring);
-}
-.swatch:hover:not(:disabled) {
-  transform: scale(1.06);
+  transition: transform var(--ui-d-fast) var(--ui-squish);
 }
 .swatch:active:not(:disabled) {
-  transform: scale(0.94);
+  transform: scale(0.92);
 }
 .swatch:focus-visible {
   outline: none;
 }
 .swatch:focus-visible .swatchDisc {
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
-    var(--ui-focus-ring);
+    inset 0 0 0 1px rgba(30, 32, 40, 0.12),
+    0 0 0 2px #fff,
+    0 0 0 4px var(--ui-sky);
 }
 .swatchDisc {
   box-sizing: border-box;
   width: 30px;
   height: 30px;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  /* 粒にも、ぷにっとした光と影 */
+  box-shadow: inset 0 0 0 1px rgba(30, 32, 40, 0.12);
   transition: box-shadow var(--ui-d-fast) var(--ui-ease);
 }
-.swatch[aria-checked='true'] .swatchDisc {
+.swatch[aria-checked='true'] .swatchDisc,
+.swatch[aria-pressed='true'] .swatchDisc {
   box-shadow:
-    inset 0 0 0 1px rgba(0, 0, 0, 0.14),
-    0 0 0 3px var(--ui-shari),
-    0 0 0 5px var(--ui-ai-700);
+    inset 0 0 0 1px rgba(30, 32, 40, 0.12),
+    0 0 0 2px #fff,
+    0 0 0 4px var(--ui-mint);
+}
+.swatch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .swatchCheck {
   position: absolute;
@@ -209,7 +211,7 @@
 .swatchRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
+  gap: 4px;
 }
 
 /* ── FontSampleCard ── */
@@ -221,32 +223,30 @@
   gap: 2px;
   width: 100%;
   min-height: 76px;
-  padding: 10px 12px 8px;
+  padding: 10px 14px 9px;
   border: 0;
-  border-radius: 14px;
-  background: #fff;
-  box-shadow: inset 0 0 0 1px var(--ui-line);
+  border-radius: var(--ui-r-md);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-press-soft);
   font: inherit;
   color: var(--ui-ink);
   text-align: left;
   cursor: pointer;
   transition:
     box-shadow var(--ui-d-fast) var(--ui-ease),
-    transform var(--ui-d) var(--ui-spring);
-}
-.font:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 1px var(--ui-line-2), var(--ui-shadow-2);
+    transform var(--ui-d-fast) var(--ui-squish);
 }
 .font:active:not(:disabled) {
-  transform: scale(0.98);
+  transform: translateY(var(--ui-press-depth));
+  box-shadow: var(--ui-press-soft-down);
 }
 .font:focus-visible {
-  outline: none;
-  box-shadow: inset 0 0 0 1px var(--ui-line-2), var(--ui-focus-ring);
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
 }
 .font[aria-pressed='true'] {
-  box-shadow: inset 0 0 0 2.5px var(--ui-ai-700);
-  background: var(--ui-ai-50);
+  background: var(--ui-mint-pale);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint);
 }
 .fontSample {
   font-size: 26px;
@@ -263,5 +263,5 @@
   color: var(--ui-ink-2);
 }
 .font[aria-pressed='true'] .fontName {
-  color: var(--ui-ai-700);
+  color: var(--ui-primary-ink);
 }

@@ -114,6 +114,25 @@ try {
   add('meta/mission = "hacked"', await attempt(() => m.set(at('meta/mission'), 'hacked')), 'DENY', 'ALLOW');
   add('meta/locked = "yes"', await attempt(() => m.set(at('meta/locked'), 'yes')), 'DENY', 'ALLOW');
   add('meta/missionEndsAt = "soon"', await attempt(() => m.set(at('meta/missionEndsAt'), 'soon')), 'DENY', 'ALLOW');
+  // 12/22 に増えた欄（meta/missionAt・meta/decided・artStyle/sampleId）
+  add('legit: meta/missionAt = 1766400000000', await attempt(() => m.set(at('meta/missionAt'), 1766400000000)), 'ALLOW', 'ALLOW');
+  add('meta/missionAt = "now"', await attempt(() => m.set(at('meta/missionAt'), 'now')), 'DENY', 'ALLOW');
+  add('legit: meta/decided = {title:"katari", orientation:"portrait"}', await attempt(() => m.set(at('meta/decided'), { title: 'katari', orientation: 'portrait' })), 'ALLOW', 'ALLOW');
+  add('legit: remove(meta/decided/title)', await attempt(() => m.remove(at('meta/decided/title'))), 'ALLOW', 'ALLOW');
+  add('legit: remove(meta/decided/orientation) (last child)', await attempt(() => m.remove(at('meta/decided/orientation'))), 'ALLOW', 'ALLOW');
+  add('meta/decided = "katari" (not an object)', await attempt(() => m.set(at('meta/decided'), 'katari')), 'DENY', 'ALLOW');
+  add('meta/decided/title = 33 chars', await attempt(() => m.set(at('meta/decided/title'), 'x'.repeat(33))), 'DENY', 'ALLOW');
+  add('meta/decided/title = 7 (number)', await attempt(() => m.set(at('meta/decided/title'), 7)), 'DENY', 'ALLOW');
+  add('meta/decided/orientation = "square"', await attempt(() => m.set(at('meta/decided/orientation'), 'square')), 'DENY', 'ALLOW');
+  add('meta/decided/color = "red" (unknown child)', await attempt(() => m.set(at('meta/decided/color'), 'red')), 'DENY', 'ALLOW');
+  add('legit: artStyle = {label, promptEn, sampleId:"watercolor", at}', await attempt(() => m.set(at('artStyle'), { label: '水彩', promptEn: 'watercolor', sampleId: 'watercolor', at: 1 })), 'ALLOW', 'ALLOW');
+  add('artStyle/sampleId = 33 chars', await attempt(() => m.set(at('artStyle/sampleId'), 'a'.repeat(33))), 'DENY', 'ALLOW');
+  add('artStyle/sampleId = {obj}', await attempt(() => m.set(at('artStyle/sampleId'), { a: 1 })), 'DENY', 'ALLOW');
+  // 12/22 夕: スマホをカメラとしてつなぐ（members/$uid/owner = つないだ相手の uid）
+  add('legit: members/x = {…, owner: "hostaaaaaaaaaaaa"} (a connected phone)', await attempt(() => m.set(at('members/camxaaaaaaaaaaaa'), { uid: 'camxaaaaaaaaaaaa', name: 'ホスト', avatar: 'maguro', device: 'phone', owner: 'hostaaaaaaaaaaaa', joinedAt: 1 })), 'ALLOW', 'ALLOW');
+  add('members/x/owner = 65 chars', await attempt(() => m.set(at('members/camxaaaaaaaaaaaa/owner'), 'o'.repeat(65))), 'DENY', 'ALLOW');
+  add('members/x/owner = 7 (number)', await attempt(() => m.set(at('members/camxaaaaaaaaaaaa/owner'), 7)), 'DENY', 'ALLOW');
+  add('members/x/owner = "" (empty)', await attempt(() => m.set(at('members/camxaaaaaaaaaaaa/owner'), '')), 'DENY', 'ALLOW');
   add('design/layout = 42 (number)', await attempt(() => m.set(at('design/layout'), 42)), 'DENY', 'ALLOW');
   add('design = "garbage"', await attempt(() => m.set(at('design'), 'garbage')), 'DENY', 'ALLOW');
   add('design/stickers = "garbage"', await attempt(() => m.set(at('design/stickers'), 'garbage')), 'DENY', 'ALLOW');

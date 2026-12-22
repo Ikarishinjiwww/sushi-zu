@@ -1,4 +1,7 @@
 import { useEffect, useMemo, useRef } from 'preact/hooks';
+import type { SushiAvatar } from '../../contracts/room.ts';
+import { Icon } from '../art/icons.tsx';
+import { Sushi } from '../art/sushi.tsx';
 import { cx } from '../util.ts';
 import s from './celebrate.module.css';
 
@@ -12,12 +15,14 @@ function rand(seed: number) {
   };
 }
 
-const BITS = [
-  { c: '#fffdf7', w: 7, h: 11, r: '50%', o: '0 0 0 1.2px #2a2420' }, // しゃり
-  { c: '#f4a7b9', w: 8, h: 8, r: '2px' }, // でんぶ
-  { c: '#24302b', w: 10, h: 6, r: '1px' }, // のり
-  { c: '#f6c843', w: 9, h: 9, r: '2px' }, // たまご
-  { c: '#c8344a', w: 7, h: 10, r: '3px' }, // まぐろ
+/** 紙ふぶき: 色はパレットの宝石（ミント・いちご・レモン・そら）。どれも丸い粒とカプセル */
+const BITS: { c: string; w: number; h: number; r: string; o?: string }[] = [
+  { c: '#19b394', w: 9, h: 9, r: '50%' },
+  { c: '#ff6f91', w: 7, h: 14, r: '99px' },
+  { c: '#ffd95a', w: 10, h: 10, r: '50%' },
+  { c: '#8ec9ff', w: 7, h: 13, r: '99px' },
+  { c: '#ffffff', w: 9, h: 9, r: '50%', o: '0 0 0 1.5px #dce4eb' },
+  { c: '#7edfc3', w: 6, h: 12, r: '99px' },
 ];
 
 /** 紙ふぶき。transform と opacity だけで動く */
@@ -50,15 +55,15 @@ export function Confetti({ count = 28, seed = 7 }: { count?: number; seed?: numb
 }
 
 export interface CelebrationProps {
-  /** decided = 決まった（題目など） / saved = のこした */
+  /** decided = 決まった（タイトルなど） / saved = 保存した */
   kind: 'decided' | 'saved';
-  /** 大きく出すことば（決まった題目など） */
+  /** 大きく出す文字（決まったタイトルなど） */
   text?: string;
-  /** 大きく出すことばを、この行で分けて出す（題目の改行をそのまま見せる）。あれば text より先に使う */
+  /** 大きく出す文字を、この行で分けて出す（タイトルの改行をそのまま見せる）。あれば text より先に使う */
   lines?: string[];
-  /** 上の小さなことば */
+  /** 上の小さな文字 */
   kicker?: string;
-  /** 下の小さなことば */
+  /** 下の小さな文字 */
   note?: string;
   /** 終わったら呼ぶ（2.7 秒後） */
   onDone?: () => void;
@@ -66,11 +71,13 @@ export interface CelebrationProps {
   fixed?: boolean;
   /** 止めておく（見本帳で見るため） */
   hold?: boolean;
+  /** 一緒によろこぶすし（既定 まぐろ・たまご・えび） */
+  sushi?: SushiAvatar[];
   class?: string;
 }
 
 /** うれしい瞬間。入力はじゃましない（押したものは下へ通る） */
-export function Celebration({ kind, text, lines, kicker, note, onDone, fixed, hold, class: cls }: CelebrationProps) {
+export function Celebration({ kind, text, lines, kicker, note, onDone, fixed, hold, sushi = ['maguro', 'tamago', 'ebi'], class: cls }: CelebrationProps) {
   const shown = lines && lines.some((l) => l.trim()) ? lines.filter((l) => l.trim()) : null;
   const done = useRef(onDone);
   done.current = onDone;
@@ -84,7 +91,12 @@ export function Celebration({ kind, text, lines, kicker, note, onDone, fixed, ho
     <div class={cx(s.layer, fixed && s.fixed, cls)} role="status" aria-live="polite" data-testid="celebration">
       {kind === 'decided' ? (
         <div class={s.card} style={holdStyle}>
-          <span class={s.kicker}>{kicker ?? '決まった'}</span>
+          <span class={s.friends} aria-hidden="true">
+            {sushi.slice(0, 3).map((k, i) => (
+              <Sushi key={i} kind={k} size={i === 1 ? 64 : 52} class={s.friend} />
+            ))}
+          </span>
+          <span class={s.kicker}>{kicker ?? '決まりました！'}</span>
           <p class={s.big}>
             {shown
               ? shown.map((l, i) => (
@@ -93,12 +105,13 @@ export function Celebration({ kind, text, lines, kicker, note, onDone, fixed, ho
                   </span>
                 ))
               : text}
-            <svg class={s.hanamaru} viewBox="0 0 200 100" preserveAspectRatio="none" aria-hidden="true">
+            {/* 手描きの線は、文字に重ねず、文字の下に引く（丸で囲むと、文字の角にかかって読みにくい） */}
+            <svg class={s.hanamaru} viewBox="0 0 200 16" preserveAspectRatio="none" aria-hidden="true">
               <path
                 pathLength={1}
-                d="M30 70C10 50 30 12 100 10c62-2 90 22 86 46-4 26-50 38-96 36C40 90 8 74 18 46c6-16 26-26 48-30"
+                d="M4 10C30 4 62 13 100 8s70-6 96 1"
                 fill="none"
-                stroke="#b4303f"
+                stroke="#19b394"
                 stroke-width="3"
                 stroke-linecap="round"
                 vector-effect="non-scaling-stroke"
@@ -110,7 +123,10 @@ export function Celebration({ kind, text, lines, kicker, note, onDone, fixed, ho
       ) : (
         <div class={s.stampWrap}>
           <div class={s.stamp} style={holdStyle}>
-            {text ?? 'のこした'}
+            <span class={s.stampCheck} aria-hidden="true">
+              <Icon name="check" size={30} stroke={3.4} />
+            </span>
+            <span class={s.stampText}>{text ?? '保存しました'}</span>
           </div>
           {note && (
             <span class={s.stampNote} style={holdStyle}>

@@ -83,17 +83,17 @@ describe('場所の名前', () => {
     expect(l['participant:A'].sub).toContain('A');
     expect(l['place:self'].label).toBe(DUMMY.blocks.kekka!.places.find((p) => p.id === 'self')!.name.join(''));
     expect(l['place:beyond'].label).toBe(DUMMY.blocks.kekka!.places.find((p) => p.id === 'beyond')!.name.join(''));
-    expect(l.group.label).toBe('グループの印');
+    expect(l.group.label).toBe('グループのアイコン');
   });
   it('図が無い・名前が無いときは「図の行 1〜3」、すし名が無ければ「A さん」', () => {
     const pack = { ...DUMMY, participants: { A: { letter: 'A', sushi: '' }, B: { letter: '', sushi: '' }, C: DUMMY.participants.C }, blocks: { title: DUMMY.blocks.title } } as ContentPack;
     const l = slotLabels(pack);
-    expect(l['place:self'].label).toBe('図の行 1');
-    expect(l['place:screen'].label).toBe('図の行 2');
-    expect(l['place:beyond'].label).toBe('図の行 3');
+    expect(l['place:self'].label).toBe('図の行1');
+    expect(l['place:screen'].label).toBe('図の行2');
+    expect(l['place:beyond'].label).toBe('図の行3');
     expect(l['participant:A'].label).toBe('Aさん');
     expect(l['participant:B'].label).toBe('Bさん');
-    expect(slotLabels(null).group.label).toBe('グループの印');
+    expect(slotLabels(null).group.label).toBe('グループのアイコン');
   });
 });
 
@@ -109,11 +109,12 @@ describe('使っているところ', () => {
   });
   it('けす前の文は、場所を名ざす', () => {
     const t = describeUses(usesOf(d, 'a1'), slotLabels(DUMMY))!;
-    expect(t).toContain('2 枚');
+    expect(t).toContain('ポスター上の2か所');
     expect(t).toContain(DUMMY.participants.A.sushi);
-    expect(t).toContain('グループの印');
+    expect(t).toContain('グループのアイコン');
+    expect(t).not.toContain('「グループのアイコン」のアイコン');
     expect(describeUses(usesOf(d, 'zz'), slotLabels(DUMMY))).toBeNull();
-    expect(describeUses(usesOf(d, 'a2'), slotLabels(DUMMY))).toContain('札');
+    expect(describeUses(usesOf(d, 'a2'), slotLabels(DUMMY))).toContain('のアイコン');
   });
 });
 

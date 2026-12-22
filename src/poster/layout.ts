@@ -49,10 +49,53 @@ export function pruneLayout(layout: LayoutNode, present: Set<BlockId>): RSplit {
   return { kind: 'split', id: r.kind === 'split' ? `${r.id}-root` : 'root', dir: 'col', children: [r], weights: [1] };
 }
 
-/** 枝の子どうしのすき間（px）。parent は枝の親（根なら null） */
-export function gapFor(split: RSplit, isRoot: boolean, parentIsRoot: boolean, density: number): number {
-  if (split.dir === 'col') return (isRoot ? GAP.rootY : GAP.innerY) * density;
+/**
+ * 台紙ありのときの、カードの寸法（px。density を掛ける前）。
+ *   padX・padY … カードのふちから文字までの余白
+ *   gutter     … カードとカードのあいだに見える台紙の幅（縦も横も同じにする）
+ * 縦のすき間は gutter + 2 × padY にする（カードは上下に padY だけ張り出す。文字の位置は張り出しの無いときと同じ）。
+ * 横のすき間は今までどおり（GAP.colX・innerX）。編集の側（src/editor/tree.ts）が同じ式で幅を出しているので、幅を変えない。
+ * そのぶん横は、となりのカードとのあいだで (すき間 − gutter) / 2 だけ張り出し、残りを内側の余白にする。
+ */
+export const GROUND_CARD = { padX: 32, padY: 26, gutter: 26 };
+
+/** 枝の子どうしのすき間（px）。parent は枝の親（根なら null）。ground = 台紙あり（縦のすき間だけ変わる） */
+export function gapFor(split: RSplit, isRoot: boolean, parentIsRoot: boolean, density: number, ground = false): number {
+  if (split.dir === 'col') {
+    if (ground) return (GROUND_CARD.gutter + 2 * GROUND_CARD.padY) * density;
+    return (isRoot ? GAP.rootY : GAP.innerY) * density;
+  }
   return (parentIsRoot ? GAP.colX : GAP.innerX) * density;
+}
+
+/** ブロックの四辺の、となりとのすき間（px）。null = 流れのふち（その先は紙の余白） */
+export interface Sides {
+  l: number | null;
+  r: number | null;
+  t: number | null;
+  b: number | null;
+}
+
+/** ブロックごとの四辺のすき間（台紙ありのカードの張り出しを決めるため。純粋な処理） */
+export function blockSides(root: RSplit, density: number, ground: boolean): Partial<Record<BlockId, Sides>> {
+  const out: Partial<Record<BlockId, Sides>> = {};
+  const walk = (n: RNode, s: Sides, isRoot: boolean, parentIsRoot: boolean) => {
+    if (n.kind === 'leaf') {
+      out[n.block] = s;
+      return;
+    }
+    const gap = gapFor(n, isRoot, parentIsRoot, density, ground);
+    const last = n.children.length - 1;
+    n.children.forEach((c, i) => {
+      const cs: Sides =
+        n.dir === 'row'
+          ? { l: i > 0 ? gap : s.l, r: i < last ? gap : s.r, t: s.t, b: s.b }
+          : { l: s.l, r: s.r, t: i > 0 ? gap : s.t, b: i < last ? gap : s.b };
+      walk(c, cs, false, isRoot);
+    });
+  };
+  walk(root, { l: null, r: null, t: null, b: null }, true, false);
+  return out;
 }
 
 /** ブロックごとの幅（px、ポスター座標）。CSS の flex（basis 0・grow = weight）と同じ式 */

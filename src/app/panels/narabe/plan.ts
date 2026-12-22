@@ -5,10 +5,10 @@
  * 測るのは、この端末の内容包で（どこにも送らない）。絵は高さに効かないので描かない。
  */
 import type { ContentPack } from '../../../contracts/content.ts';
-import type { DesignState } from '../../../contracts/design.ts';
+import type { DesignState, LayoutPreset } from '../../../contracts/design.ts';
 import type { PosterMetrics } from '../../../contracts/poster.ts';
 import type { RoomStore } from '../../../contracts/store.ts';
-import { LAYOUT_PRESETS } from '../../../presets/layouts.ts';
+import { presetByIdFor, presetsFor } from '../../../presets/layouts.ts';
 import { createFitPlanner, planKey, type FitApply, type FitPlan } from '../../../poster/fitplan.ts';
 import type { PosterProbeEx } from '../../../poster/probe.ts';
 import type { AppContextX } from '../../context.ts';
@@ -30,7 +30,7 @@ function plannerFor(probe: PosterProbeEx, pack: ContentPack): Planner {
           return null;
         }
       },
-      { presets: LAYOUT_PRESETS },
+      { presets: presetsFor(pack) },
     );
     byPack.set(pack, p);
   }
@@ -62,11 +62,24 @@ export function applyPlanKnobs(store: RoomStore, knobs: { typeScale: number; den
 }
 
 /** えらぶ道を当てる（どれも履歴 1 件。「もどす」1 回で前の形に返る） */
-export function applyOption(store: RoomStore, a: FitApply): void {
+export function applyOption(store: RoomStore, a: FitApply, pack?: ContentPack | null): void {
   if (a.kind === 'knobs') applyPlanKnobs(store, a.knobs);
   else if (a.kind === 'anata') store.setFlag('anata', false);
   else {
-    const p = LAYOUT_PRESETS.find((x) => x.id === a.presetId);
+    const p = presetByIdFor(pack, a.presetId);
     if (p) store.applyPreset({ ...p, type: { scale: a.typeScale }, figure: { maxScale: a.figureMaxScale } });
   }
+}
+
+/**
+ * 向きのレイアウトを、見こみの答え（文字・余白・図）ごと 1 回の書きこみで当てる（履歴 1 件。「元に戻す」1 回で全部戻る）。
+ * 余白は、店の applyPreset の 2 つ目の引数 { density } で同じ書きこみに入れる。
+ * density を渡さないときは、今までと同じ applyPreset(preset)。
+ */
+export function applyPresetWith(store: RoomStore, preset: LayoutPreset, density?: number): void {
+  if (density === undefined || !Number.isFinite(density)) {
+    store.applyPreset(preset);
+    return;
+  }
+  store.applyPreset(preset, { density });
 }

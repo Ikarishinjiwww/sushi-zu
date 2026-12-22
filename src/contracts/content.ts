@@ -16,6 +16,8 @@
  * - 配列で書いた行は「1要素を1行に収める」約束。収まらないときは描く側が少し縮める（design.ts の fit を見る）。
  */
 
+import type { LayoutNode, Orientation } from './design.ts';
+
 export type ParticipantKey = 'A' | 'B' | 'C';
 export const PARTICIPANT_KEYS: ParticipantKey[] = ['A', 'B', 'C'];
 export type Rich = string;
@@ -192,6 +194,17 @@ export interface FigureBlock {
 
 // ───────────── 内容包 ─────────────
 
+/**
+ * 向きごとの差しかえ（ContentPack.byOrientation の 1 つぶん）。
+ * その向きで描くときだけ、blocks の同じ id のものと入れかわる。null は「その向きでは描かない」（title は null にできない）。
+ * layout があれば、その向きでは道具の持っているならべ方より先に使う（文字・図の大きさの始まりの値も持てる）。
+ * 例: たて用に描き直した図（kekka）と、たて用のならべ方を入れておけば、向きを変えた瞬間に、図もならべ方も切りかわる。
+ */
+export interface OrientationOverride {
+  blocks?: { [K in BlockId]?: NonNullable<ContentPack['blocks'][K]> | null };
+  layout?: { layout: LayoutNode; type?: { scale: number }; figure?: { maxScale: number } };
+}
+
 export type BlockId = 'title' | 'kekka' | TextBlockId;
 export type Block = TitleBlock | TextBlock | FigureBlock;
 
@@ -217,6 +230,8 @@ export interface ContentPack {
     refs?: TextBlock;
     shaji?: TextBlock;
   };
+  /** 向きごとの差しかえ（無ければ、どちらの向きも blocks のまま。src/content/orientation.ts の packFor が当てる） */
+  byOrientation?: Partial<Record<Orientation, OrientationOverride>>;
 }
 
 export const BLOCK_IDS: BlockId[] = [
@@ -238,15 +253,15 @@ export const BLOCK_IDS: BlockId[] = [
  * 内容に固有のことばを入れない。
  */
 export const BLOCK_NAMES: Record<BlockId, string> = {
-  title: '題目',
+  title: 'タイトル',
   toi: '問い',
   houhou: '方法',
   kekka: '結果の図',
-  dokomade: '結果のまとめ 1',
-  chuumoku: '結果のまとめ 2',
+  dokomade: '結果のまとめ1',
+  chuumoku: '結果のまとめ2',
   kousatsu: '考察',
   genkai: '限界と課題',
-  anata: 'シールの欄',
+  anata: 'シール欄',
   refs: '引用文献',
   shaji: '謝辞',
 };

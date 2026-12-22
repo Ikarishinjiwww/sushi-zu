@@ -1,10 +1,12 @@
 /**
  * 招待リンク。すべて # の後ろ（サーバーには送られない）。
  *   #r=<部屋>&f=<base64url(JSON [apiKey, databaseURL, projectId])>&k=<base64url 32byte>&m=cam&h=<英数字 32 文字>
+ *   スマホをカメラとしてつなぐリンク（m=cam）には、つなぐ相手も入る: &o=<uid>&on=<名前>&oa=<アイコン>
  * こわれた部分は落とす（例外を投げない）。部屋が読めなければ null。
  * h=（進行役の合いことば）は進行役用のリンクにだけ入る。招待の URL（inviteUrl）には、渡されても絶対に入れない。
  */
-import { HOST_KEY_LEN, isRoomId } from '../contracts/room.ts';
+import { HOST_KEY_LEN, SUSHI_AVATARS, isRoomId } from '../contracts/room.ts';
+import type { SushiAvatar } from '../contracts/room.ts';
 import type { RoomLink } from '../contracts/store.ts';
 import type { FirebaseConfig } from '../contracts/sync.ts';
 import { b64urlToBytes, bytesToB64url, fromUtf8, utf8 } from './b64.ts';
@@ -91,7 +93,27 @@ export function parseLink(hash: string): RoomLink | null {
   };
   // 合いことばは、あるときだけ入れる（形がちがえば無いものとして読む）
   if (isHostKey(h)) link.host = h;
+  // つなぐ相手は、カメラのリンクのときだけ。3 つがそろって形が正しいときだけ（どれかおかしければ、ふつうの招待）
+  if (link.mode === 'cam') {
+    const owner = readOwner(params.get('o'), params.get('on'), params.get('oa'));
+    if (owner) link.owner = owner;
+  }
   return link;
+}
+
+const OWNER_UID_RE = /^[a-z][a-z0-9]{15}$/;
+/** 名前は 8 字まで。制御文字・前後の空白は落とす。空になれば null */
+function ownerName(v: string | null): string | null {
+  if (typeof v !== 'string') return null;
+  const t = [...v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim()].slice(0, 8).join('');
+  return t.length > 0 ? t : null;
+}
+function readOwner(o: string | null, on: string | null, oa: string | null): { uid: string; name: string; avatar: SushiAvatar } | null {
+  if (typeof o !== 'string' || !OWNER_UID_RE.test(o)) return null;
+  const name = ownerName(on);
+  if (!name) return null;
+  if (!(SUSHI_AVATARS as readonly string[]).includes(oa ?? '')) return null;
+  return { uid: o, name, avatar: oa as SushiAvatar };
 }
 
 export function encodeFirebase(cfg: FirebaseConfig): string {
@@ -104,6 +126,10 @@ export function formatLink(link: RoomLink): string {
   if (link.firebase) parts.push(`f=${encodeFirebase(link.firebase)}`);
   if (link.key && isKey(link.key)) parts.push(`k=${link.key}`);
   if (link.mode === 'cam') parts.push('m=cam');
+  if (link.mode === 'cam' && link.owner) {
+    const ow = readOwner(link.owner.uid, link.owner.name, link.owner.avatar);
+    if (ow) parts.push(`o=${ow.uid}`, `on=${encodeURIComponent(ow.name)}`, `oa=${ow.avatar}`);
+  }
   if (isHostKey(link.host)) parts.push(`h=${link.host}`);
   return parts.join('&');
 }
@@ -113,7 +139,7 @@ export const EXTERNAL_PARAM = 'openExternalBrowser';
 
 /**
  * 招待の URL（いまのページの # より前 + ?openExternalBrowser=1 + リンク）。
- * 組員に配るものなので、進行役の合いことば（h=）は入れない。アプリはこの ? の印を読まない。
+ * メンバーに配るものなので、進行役の合いことば（h=）は入れない。アプリはこの ? の印を読まない。
  */
 export function inviteUrl(link: RoomLink, href: string = typeof location !== 'undefined' ? location.href : ''): string {
   const i = href.indexOf('#');

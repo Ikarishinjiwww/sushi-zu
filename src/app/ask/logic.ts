@@ -7,6 +7,7 @@ import type { AskAbout } from '../../contracts/app.ts';
 import { FIGURE_SCALE, TYPE_SCALE, sanitizeTheme } from '../../contracts/design.ts';
 import type { ThemeTokens } from '../../contracts/design.ts';
 import { PART_NAMES } from '../../contracts/poster.ts';
+import { bodyMmText } from '../../poster/fitplan.ts';
 
 /** たのみごとの種類: ふんいき（見た目）か、絵か */
 export type TargetKind = 'theme' | 'picture';
@@ -46,12 +47,12 @@ export type RequestView =
   | { state: 'refused'; options: AiOptions };
 
 export const WORDS = {
-  queued: '受けつけた。順番を待っている',
-  working: '考えている',
-  paused: '進行役の画面が開くと、続きから進む',
-  error: 'うまくいかなかった。もう一度たのめる',
-  arriving: '案がとどくのを待っている',
-  refusedLead: 'それはここではできない。かわりに、こうできる',
+  queued: '受け付けました。順番を待っています',
+  working: '案を考えています…',
+  paused: 'ホストの画面が開くと、続きから再開します',
+  error: 'うまくいきませんでした。もう一度リクエストできます',
+  arriving: '案を受け取っています…',
+  refusedLead: 'その操作はここではできません。代わりにこんなことができます',
   omakase: 'おまかせ',
 } as const;
 
@@ -105,13 +106,13 @@ function short(label: string, n = 10): string {
 }
 
 export function cardAboutLabel(card: AiCard | undefined): string {
-  if (!card) return 'この案 について';
+  if (!card) return 'この案について';
   // 欄の中の札は せまいので、短く（どの案かは、欄の上の一覧で光る）
-  if (card.kind === 'image') return 'この絵 について';
-  return 'この案 について';
+  if (card.kind === 'image') return 'このイラストについて';
+  return 'この案について';
 }
 
-export const ASSET_ABOUT_LABEL = 'この絵 について';
+export const ASSET_ABOUT_LABEL = 'このイラストについて';
 
 /**
  * 引きもどされたもの → 何について言っているか。読めなければ null。
@@ -134,21 +135,22 @@ export function aboutFromDrop(kind: 'option' | 'asset', value: string, options: 
 
 /** 札に出す短い呼び名（欄の中で切れないように） */
 export const PART_SHORT: Record<keyof typeof PART_NAMES, string> = {
-  title: '題目',
+  title: 'タイトル',
   heading: '見出し',
-  label: 'ラベル',
+  label: '番号ラベル',
   body: '本文',
   voice: '語り',
-  panel: '囲み',
+  // 「ブロックの枠について」では欄の札に入りきらない
+  panel: 'ブロック',
   card: 'カード',
   relation: '線と矢印',
-  place: '行の札',
-  paper: '紙と色',
+  place: '行ラベル',
+  paper: '配色',
 };
 
 /** 部分を指さしたときの札 */
 export function partAbout(part: keyof typeof PART_NAMES): AskAbout {
-  return { part, label: `${PART_SHORT[part] ?? PART_NAMES[part]} について` };
+  return { part, label: `${PART_SHORT[part] ?? PART_NAMES[part]}について` };
 }
 
 /**
@@ -188,24 +190,57 @@ export function lookFromCard(card: AiCard | undefined, base: ThemeTokens): Look 
 }
 
 /**
- * ためし中の帯に出すことば。帯は舞台の右下の道具とならぶので、20 字くらいまでにする
+ * プレビューの帯に出す言葉。帯の文字の欄は 16 字ぶん（半角は半分）なので、それに収める
  * （くわしいこと — どれだけはみ出すか — は、パネルの目もりが言う）。
+ *
+ * 文字サイズは「いま反映されている大きさ（from）」とくらべて、本文の mm で言う（仕上げのチェックと同じ物差し）。
+ * 「◯段階」とは言わない（メンバーには段階が何か分からない）。
  */
-export const TRIAL_LABEL_MAX = 21;
-export function lookTrialLabel(name: string, lowered: number, fits: boolean | null, checking = false): string {
-  const n = `「${short(name || '案', 8)}」`;
-  if (checking) return `${n}大きさをはかっている`;
-  if (fits === false) return `${n}小さくしてもはみ出す`;
-  if (lowered > 0) return `${n}文字を${lowered}段小さく`;
-  return `ふんいき${n}`;
+export const TRIAL_LABEL_MAX = 16;
+
+/** 同じ大きさとみなす差（0.05 きざみの値どうしをくらべる） */
+const SAME = 1e-6;
+
+/** 「文字10.6→10.1mm」。同じなら null */
+function sizeDelta(from: number, to: number): string | null {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || Math.abs(from - to) < SAME) return null;
+  const a = bodyMmText(from);
+  const b = bodyMmText(to);
+  return a === b ? null : `文字${a}→${b}mm`;
 }
 
-export function presetTrialLabel(name: string, lowered: number, fits: boolean | null, checking = false): string {
-  const n = short(name || 'ならべ方', 10);
-  if (checking) return `${n}・はかっている`;
-  if (fits === false) return `${n}・小さくしてもはみ出す`;
-  if (lowered > 0) return `${n}・文字を${lowered}段小さく`;
-  return `ならべ方「${n}」`;
+/** 何を替えるプレビューか（帯の言葉と、反映したときの履歴が言い分ける） */
+export type LookWhat = 'style' | 'color' | 'font';
+const WHAT_WORD: Record<LookWhat, string> = { style: 'スタイル', color: '色', font: 'フォント' };
+
+export function lookTrialLabel(name: string, from: number, to: number, fits: boolean | null, checking = false, what: LookWhat = 'style'): string {
+  // 名前のあとに何か添えるときは、名前を 5 字までにして場所をあける
+  const brief = `「${short(name || '案', 5)}」`;
+  if (checking) return `${brief}・サイズを確認中`;
+  // 文字をいちばん小さくしても入りきらない（「はみ出します」だけでは、何をすればよいか分からない）
+  if (fits === false) return `${brief}は入りきりません`;
+  const d = sizeDelta(from, to);
+  if (d) return `${brief}・${d}`;
+  return `${WHAT_WORD[what] ?? WHAT_WORD.style}「${short(name || '案', 8)}」`;
+}
+
+export function presetTrialLabel(name: string, from: number, to: number, fits: boolean | null, checking = false): string {
+  const brief = short(name || 'レイアウト', 6);
+  if (checking) return `${brief}・サイズを確認中`;
+  if (fits === false) return `${brief}は入りきりません`;
+  const d = sizeDelta(from, to);
+  // 記号の並びに見えないよう、文字の大きさはかっこに入れて添える（「縦・図が中央（文字10.6→9.0mm）」）
+  if (d) return `${brief}（${d}）`;
+  return `レイアウト「${short(name || 'レイアウト', 8)}」`;
+}
+
+/** 反映したときのお知らせ（いま反映されている大きさ from → 反映する大きさ to）。同じなら null */
+export function sizeChangeText(from: number, to: number): string | null {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || Math.abs(from - to) < SAME) return null;
+  const a = bodyMmText(from);
+  const b = bodyMmText(to);
+  if (a === b) return null;
+  return to < from ? `用紙に収まるように、文字サイズを小さくしました（${a}→${b}mm）` : `用紙に余裕があるので、文字サイズを大きくしました（${a}→${b}mm）`;
 }
 
 /** 下げた段の数（0.05 きざみ） */

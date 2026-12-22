@@ -46,7 +46,7 @@ export function ProjectControls({
     setLine(null);
     try {
       const r = await saveProject(store, onProgress);
-      setLine(r.ok ? { text: r.assets > 0 ? `絵 ${r.assets} 枚といっしょに、ファイルにのこした` : 'ファイルにのこした', ok: true } : { text: r.reason, ok: false });
+      setLine(r.ok ? { text: r.assets > 0 ? `イラスト${r.assets}個を含めて、ファイルに書き出しました` : 'ファイルに書き出しました', ok: true } : { text: r.reason, ok: false });
     } finally {
       busy.current = false;
       setPhase('idle');
@@ -78,7 +78,7 @@ export function ProjectControls({
         ctx.toast({ text: openedText(r), tone: 'good', ttl: 5000 });
       } else setLine({ text: r.reason, ok: false });
     } catch {
-      setLine({ text: '開けなかった。もう一度ためして', ok: false });
+      setLine({ text: '開けませんでした。もう一度お試しください', ok: false });
     } finally {
       busy.current = false;
       setPhase('idle');
@@ -89,12 +89,12 @@ export function ProjectControls({
   const progText =
     phase === 'saving'
       ? prog && prog.total > 0
-        ? `絵を集めている ${prog.done} / ${prog.total}`
-        : '作品をまとめている'
+        ? `イラストを準備中（${prog.done}/${prog.total}）`
+        : 'ファイルを作成中'
       : phase === 'opening'
         ? prog && prog.total > 0
-          ? `絵を入れている ${prog.done} / ${prog.total}`
-          : '開いている'
+          ? `イラストを読み込み中（${prog.done}/${prog.total}）`
+          : '読み込んでいます'
         : null;
 
   return (
@@ -102,20 +102,20 @@ export function ProjectControls({
       {linkClass ? (
         <div class={p.row}>
           <button type="button" class={linkClass} onClick={() => void save()} disabled={phase !== 'idle'} data-testid={`${testid}-save`}>
-            作品をファイルにのこす
+            ファイルに書き出す
           </button>
           <span aria-hidden="true">・</span>
           <button type="button" class={linkClass} onClick={picker.open} disabled={phase !== 'idle' || !store.canEdit.value} data-testid={`${testid}-open`}>
-            ファイルからひらく
+            ファイルから読み込む
           </button>
         </div>
       ) : (
       <div class={p.row}>
         <Button size={size} variant="plain" icon="download" busy={phase === 'saving'} disabled={phase !== 'idle'} onClick={() => void save()} data-testid={`${testid}-save`}>
-          作品をファイルにのこす
+          ファイルに書き出す
         </Button>
         <Button size={size} variant="quiet" icon="sheet" busy={phase === 'opening'} disabled={phase !== 'idle' || !store.canEdit.value} onClick={picker.open} data-testid={`${testid}-open`}>
-          ファイルからひらく
+          ファイルから読み込む
         </Button>
       </div>
       )}
@@ -128,21 +128,21 @@ export function ProjectControls({
           {line.text}
         </p>
       ) : linkClass ? null : (
-        <p class={p.line}>絵もいっしょに 1 つのファイルになる。部屋が無くても、このファイルで開ける</p>
+        <p class={p.line}>イラストも含めて、1つのファイルに書き出します</p>
       )}
       {picker.el}
       <Dialog
         open={pending !== null}
         onClose={() => setPending(null)}
-        title="ファイルからひらく？"
-        text="ポスターが、ファイルの形になる。いまの形は「読みこむ前の形」としてのこるので、しあげの「のこした形」からもどせる"
+        title="ファイルから読み込みますか？"
+        text="ポスターがファイルの内容に置き換わります。今のデザインは「読み込む前のデザイン」として保存されるので、仕上げの「保存」から復元できます"
         actions={
           <>
             <Button variant="quiet" onClick={() => setPending(null)}>
-              やめる
+              キャンセル
             </Button>
             <Button variant="primary" icon="sheet" onClick={() => void open()} data-testid={`${testid}-confirm`}>
-              ひらく
+              読み込む
             </Button>
           </>
         }

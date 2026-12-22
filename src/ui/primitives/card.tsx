@@ -27,11 +27,11 @@ export function LikeButton({ liked, count, onToggle, of, class: cls }: LikeButto
       type="button"
       class={cx(s.like, cls)}
       aria-pressed={liked ? 'true' : 'false'}
-      aria-label={`${of ? `${of}に` : ''}いいね（${count}）`}
+      aria-label={`${of ? `${of}に` : ''}♡をつける（${count}）`}
       onClick={onToggle}
     >
       <span class={s.heart} key={liked ? `on${burstKey.current}` : 'off'}>
-        <Icon name={liked ? 'heartFill' : 'heart'} size={20} />
+        <Icon name={liked ? 'heartFill' : 'heart'} size={16} stroke={2.6} />
         {liked && burstKey.current > 0 &&
           [0, 60, 120, 180, 240, 300].map((a) => <span class={s.burst} style={{ '--a': `${a}deg` }} aria-hidden="true" />)}
       </span>

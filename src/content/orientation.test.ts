@@ -1,0 +1,165 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import type { ContentPack } from '../contracts/content.ts';
+import { BLOCK_MIN_W, blockMinWidth } from '../contracts/design.ts';
+import { LAYOUT_PRESETS, PACK_PRESET_ID, packPreset, presetByIdFor, presetFor, presetsFor } from '../presets/layouts.ts';
+import { hasOrientationOverride, packFor } from './orientation.ts';
+import { PACK_BYTES_MAX, validatePack } from './validate.ts';
+
+const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8'));
+const DUMMY = read('../../public/packs/dummy.json');
+const TATE = read('../../e2e/fixtures/tate-pack.json');
+const clone = (v: unknown) => JSON.parse(JSON.stringify(v));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Any = any;
+
+function valid(p: unknown): ContentPack {
+  const r = validatePack(p);
+  if (!r.ok) throw new Error(r.reason);
+  return r.pack;
+}
+
+describe('validatePack: 向きごとの差しかえ（byOrientation）', () => {
+  it('古い内容包（差しかえなし）は、今までどおり', () => {
+    const p = valid(clone(DUMMY));
+    expect(p.byOrientation).toBeUndefined();
+    expect(p).toEqual(DUMMY);
+  });
+
+  it('試験用の内容包（たての図とならべ方）は、そのまま通る', () => {
+    const p = valid(clone(TATE));
+    expect(p.byOrientation?.portrait?.blocks?.kekka?.size.w).toBe(TATE.byOrientation.portrait.blocks.kekka.size.w);
+    expect(p.byOrientation?.portrait?.layout?.type?.scale).toBe(1);
+    expect(p).toEqual(TATE);
+  });
+
+  type Mut = [string, (p: Any) => void, RegExp];
+  const muts: Mut[] = [
+    ['知らない向き', (p) => (p.byOrientation.naname = {}), /byOrientation のキー/],
+    ['知らない欄', (p) => (p.byOrientation.portrait.extra = 1), /使えない欄/],
+    ['差しかえの図がこわれている', (p) => (p.byOrientation.portrait.blocks.kekka.size.w = 'x'), /byOrientation\.portrait\.blocks\.kekka\.size\.w/],
+    ['差しかえの文が長すぎる', (p) => (p.byOrientation.portrait.blocks.toi = { ...clone(DUMMY.blocks.toi), label: 'あ'.repeat(81) }), /byOrientation\.portrait\.blocks\.toi\.label/],
+    ['差しかえの id がちがう', (p) => (p.byOrientation.portrait.blocks.toi = clone(DUMMY.blocks.houhou)), /toi\.id/],
+    ['タイトルを null', (p) => (p.byOrientation.portrait.blocks.title = null), /null にできません/],
+    ['知らないブロック', (p) => (p.byOrientation.portrait.blocks.zzz = null), /使えないブロック/],
+    ['ならべ方に同じブロックが 2 回', (p) => { const l = p.byOrientation.portrait.layout.layout; l.children.push({ block: 'toi' }); l.weights.push(1); }, /2 回/],
+    ['ならべ方にブロックが足りない', (p) => { const l = p.byOrientation.portrait.layout.layout; l.children.pop(); l.weights.pop(); }, /refs」がありません|shaji」がありません/],
+    ['ならべ方の外側が row', (p) => (p.byOrientation.portrait.layout.layout.dir = 'row'), /いちばん外側/],
+    ['幅の比の数がちがう', (p) => p.byOrientation.portrait.layout.layout.children[1].weights.push(1), /weights/],
+    ['枝の id が重複', (p) => (p.byOrientation.portrait.layout.layout.children[3].id = 'top'), /重複/],
+    ['文字の倍率が範囲の外', (p) => (p.byOrientation.portrait.layout.type.scale = 0.5), /type\.scale/],
+    ['図の倍率が範囲の外', (p) => (p.byOrientation.portrait.layout.figure.maxScale = 3), /figure\.maxScale/],
+  ];
+  for (const [name, mut, re] of muts) {
+    it(`読み込まない: ${name}`, () => {
+      const p = clone(TATE);
+      mut(p);
+      const r = validatePack(p);
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.reason).toMatch(re);
+    });
+  }
+
+  it('その向きで描かないブロック（null）は、ならべ方に無くてよい', () => {
+    const p = clone(TATE);
+    p.byOrientation.portrait.blocks.anata = null;
+    const right = p.byOrientation.portrait.layout.layout.children[4].children[1];
+    p.byOrientation.portrait.layout.layout.children[4].children[1] = right.children[0];
+    expect(validatePack(p).ok).toBe(true);
+  });
+
+  it('大きさの上限は 1.5MB（2 つぶん入る）', () => {
+    expect(PACK_BYTES_MAX).toBe(1_500_000);
+    const p = clone(TATE);
+    p.byOrientation.landscape = { blocks: { kekka: clone(TATE.byOrientation.portrait.blocks.kekka) } };
+    expect(validatePack(p).ok).toBe(true);
+  });
+});
+
+describe('packFor（その向きで描く内容）', () => {
+  it('差しかえが無ければ、同じ参照', () => {
+    const p = valid(clone(DUMMY));
+    expect(packFor(p, 'portrait')).toBe(p);
+    expect(packFor(p, 'landscape')).toBe(p);
+    expect(hasOrientationOverride(p, 'portrait')).toBe(false);
+  });
+
+  it('その向きだけ入れかわる。同じ内容包・同じ向きには同じ参照', () => {
+    const p = valid(clone(TATE));
+    const t = packFor(p, 'portrait');
+    expect(t).not.toBe(p);
+    expect(t.blocks.kekka?.size.w).toBe(TATE.byOrientation.portrait.blocks.kekka.size.w);
+    expect(t.blocks.toi).toBe(p.blocks.toi);
+    expect(t.byOrientation).toBeUndefined();
+    expect(packFor(p, 'portrait')).toBe(t);
+    expect(packFor(p, 'landscape')).toBe(p);
+    expect(packFor(p, 'landscape').blocks.kekka?.size.w).toBe(2380);
+    expect(hasOrientationOverride(p, 'portrait')).toBe(true);
+    expect(hasOrientationOverride(p, 'landscape')).toBe(false);
+  });
+
+  it('null は、その向きでは描かない（タイトルは消えない）', () => {
+    const raw = clone(TATE);
+    raw.byOrientation.portrait.blocks.anata = null;
+    const p = { ...raw, byOrientation: { portrait: { blocks: { anata: null, title: null } } } } as ContentPack;
+    const t = packFor(p, 'portrait');
+    expect(t.blocks.anata).toBeUndefined();
+    expect(t.blocks.title).toBeTruthy();
+  });
+
+  it('こわれた入力でも例外を投げない', () => {
+    expect(() => packFor(null as unknown as ContentPack, 'portrait')).not.toThrow();
+    expect(() => packFor({ ...DUMMY, byOrientation: { portrait: { blocks: 5 } } } as Any, 'portrait')).not.toThrow();
+  });
+});
+
+describe('presetFor（その向きで当てるならべ方）', () => {
+  it('内容包が持っていなければ、道具のその向きの最初の 1 つ', () => {
+    const p = valid(clone(DUMMY));
+    expect(presetFor(p, 'portrait')).toBe(LAYOUT_PRESETS.find((x) => x.orientation === 'portrait'));
+    expect(presetFor(p, 'landscape')).toBe(LAYOUT_PRESETS.find((x) => x.orientation === 'landscape'));
+    expect(presetFor(null, 'portrait').orientation).toBe('portrait');
+    expect(presetsFor(p)).toEqual(LAYOUT_PRESETS);
+  });
+
+  it('内容包が持っていれば、それ（id pack-tate、文字・図の始まりの値も）', () => {
+    const p = valid(clone(TATE));
+    const pp = presetFor(p, 'portrait');
+    expect(pp.id).toBe(PACK_PRESET_ID.portrait);
+    expect(pp.orientation).toBe('portrait');
+    expect(pp.type?.scale).toBe(1);
+    expect(pp.figure?.maxScale).toBe(1);
+    expect(JSON.stringify(pp.layout)).toContain('"genkai"');
+    expect(packPreset(p, 'portrait')).toBe(pp);
+    expect(presetFor(p, 'landscape').id).toBe('yoko-3dan');
+    // 一覧では、その向きの先頭
+    const list = presetsFor(p);
+    expect(list.find((x) => x.orientation === 'portrait')).toBe(pp);
+    expect(presetByIdFor(p, 'pack-tate')).toBe(pp);
+    expect(presetByIdFor(p, 'tate-zu-chuo')?.id).toBe('tate-zu-chuo');
+  });
+});
+
+describe('blockMinWidth（図の幅の下限は、内容包の図の幅から）', () => {
+  it('今のダミーでは、決め打ちの値と同じ', () => {
+    expect(blockMinWidth('kekka', DUMMY)).toBe(BLOCK_MIN_W.kekka);
+    expect(blockMinWidth('toi', DUMMY)).toBe(BLOCK_MIN_W.toi);
+    expect(blockMinWidth('kekka', null)).toBe(BLOCK_MIN_W.kekka);
+  });
+  it('たて用の図では、その図の幅 × 0.95', () => {
+    const t = packFor(valid(clone(TATE)), 'portrait');
+    expect(blockMinWidth('kekka', t)).toBe(Math.round(t.blocks.kekka!.size.w * 0.95));
+  });
+});
+
+describe('配るときの封（sealed）でも、差しかえが残る', () => {
+  it('封をして開くと、同じ内容包（byOrientation ごと）', async () => {
+    const { newKey, openPack, sealPack } = await import('../store/seal.ts');
+    const p = valid(clone(TATE));
+    const key = newKey();
+    const opened = await openPack(await sealPack(p, key), key);
+    expect(opened).toEqual(p);
+    expect(packFor(opened!, 'portrait').blocks.kekka?.size.w).toBe(p.byOrientation!.portrait!.blocks!.kekka!.size.w);
+  });
+});

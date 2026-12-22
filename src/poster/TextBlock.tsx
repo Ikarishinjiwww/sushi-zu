@@ -2,13 +2,21 @@
  * 文字のブロック（問い・方法・まとめ・考察・限界・シールの欄・引用文献・謝辞）。
  */
 import { useContext } from 'preact/hooks';
-import type { ParticipantKey, Rich, TextBlock as TBlock, TextItem } from '../contracts/content.ts';
+import type { BlockId, ParticipantKey, Rich, TextBlock as TBlock, TextItem } from '../contracts/content.ts';
+import { hasGround } from '../contracts/design.ts';
 import { Ctx } from './ctx.ts';
 import type { RenderCtx } from './ctx.ts';
 import { Frame } from './Frame.tsx';
 import { FitLine, Marker, R } from './Rich.tsx';
 import { parseRich, whoText } from './rich.ts';
-import { panelInset } from './theme.ts';
+import { cardBleed, panelInset } from './theme.ts';
+
+/**
+ * 横にならべた列（cols）の 1 列の幅の下限（px、文字の倍率 1 のとき）。これより狭くなる幅では、はじめから縦に積む
+ * （図のとなりの細い列など。行が 1 行に入るかどうかにかかわらず、細い列を 2 つ並べると読みにくいので）。
+ * よこ向きの今のならべ方（まとめの欄の列は 600px 以上）では効かない。
+ */
+export const COLS_MIN_W = 480;
 
 const arr = <T,>(v: T[] | undefined | null): T[] => (Array.isArray(v) ? v : []);
 
@@ -123,7 +131,7 @@ function Item({ it, idx }: { it: TextItem; idx: number }) {
       );
     case 'cols':
       return (
-        <div class="p-cols" data-part="body" data-minbody="small" data-stack="">
+        <div class="p-cols" data-part="body" data-minbody="small" data-stack="" data-stack-min={String(Math.round(COLS_MIN_W * ctx.scale))}>
           {arr(it.cols).map((c, i) => (
             <div class="p-col" key={i} data-fg="">
               {c?.label ? (
@@ -195,12 +203,15 @@ export function panelFrame(ctx: RenderCtx, frameId: string, main: boolean, optio
   const t = ctx.theme;
   const rough = t.shape.stroke === 'rough';
   const panel = t.panel;
+  // 台紙あり: 引用文献・謝辞もふくめ、どのブロックもカード（面は var(--card)）
+  const ground = hasGround(t);
   const strokeOn = panel === 'box' || optional;
-  const fill = panel === 'fill' ? 'var(--soft)' : panel === 'box' ? 'var(--paper)' : undefined;
+  const fill = ground ? 'var(--card)' : panel === 'fill' ? 'var(--soft)' : panel === 'box' ? 'var(--paper)' : undefined;
   const border = panel === 'box' ? t.shape.line : optional ? 3 : 0;
-  if (!rough || !main || (!strokeOn && !fill)) return { frameAttr: undefined, node: null, border };
+  if (!rough || !(main || ground) || (!strokeOn && !fill)) return { frameAttr: undefined, node: null, border };
   const fr = ctx.frames[frameId];
-  const radius = panel === 'box' || panel === 'fill' ? Math.round(t.shape.radius * 1.35) : Math.min(Math.round(t.shape.radius * 1.35), 24);
+  const radius = ground || panel === 'box' || panel === 'fill' ? Math.round(t.shape.radius * 1.35) : Math.min(Math.round(t.shape.radius * 1.35), 24);
+  const shadow = fill ? panelShadowSpec(t.panelShadow) : null;
   return {
     frameAttr: frameId,
     border,
@@ -216,8 +227,34 @@ export function panelFrame(ctx: RenderCtx, frameId: string, main: boolean, optio
         stroke={strokeOn}
         dash={optional ? [16, 14] : null}
         cls="p-panel-frame"
+        shadow={shadow}
       />
     ) : null,
+  };
+}
+
+/** 面の影（ずらす量と色）。CSS の box-shadow と、手がき風の SVG の影で同じ値を使う */
+export function panelShadowSpec(kind: 'none' | 'hard' | 'soft'): { dx: number; dy: number; color: string } | null {
+  if (kind === 'hard') return { dx: 12, dy: 12, color: 'var(--shadow-hard)' };
+  if (kind === 'soft') return { dx: 10, dy: 12, color: 'var(--panel-shadow-soft)' };
+  return null;
+}
+
+/**
+ * ブロックの内側の余白と、外へ張り出す量（style の padding・margin）。
+ * 台紙なし: 今までどおり（面のある囲みだけ、上下左右に同じだけ張り出す）。
+ * 台紙あり: どのブロックもカード。となりのカードとのすき間がそろうように、辺ごとに張り出しを決める。
+ */
+export function blockBox(ctx: RenderCtx, id: BlockId, optional: boolean, card: boolean): { padding?: string; margin?: string } {
+  const inset = panelInset(ctx.theme, optional);
+  if (hasGround(ctx.theme)) {
+    const b = cardBleed(ctx.theme, ctx.sides?.[id]);
+    return { padding: `${inset.y}px ${inset.x}px`, margin: `${-b.t}px ${-b.r}px ${-b.b}px ${-b.l}px` };
+  }
+  if (!card) return {};
+  return {
+    padding: inset.x || inset.y ? `${inset.y}px ${inset.x}px` : undefined,
+    margin: inset.bleedX || inset.bleedY ? `${-inset.bleedY}px ${-inset.bleedX}px` : undefined,
   };
 }
 
@@ -228,7 +265,7 @@ export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
   const optional = !!block.optional;
   const kind = id === 'refs' || id === 'shaji' ? 'foot' : 'main';
   const pf = panelFrame(ctx, `panel-${id}`, kind === 'main', optional);
-  const inset = panelInset(ctx.theme, optional);
+  const box = blockBox(ctx, id, optional, kind === 'main');
   return (
     <section
       data-block={id}
@@ -238,8 +275,8 @@ export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
       data-part="panel"
       data-frame={pf.frameAttr}
       style={{
-        padding: kind === 'main' && (inset.x || inset.y) ? `${inset.y}px ${inset.x}px` : undefined,
-        margin: kind === 'main' && (inset.bleedX || inset.bleedY) ? `${-inset.bleedY}px ${-inset.bleedX}px` : undefined,
+        padding: box.padding,
+        margin: box.margin,
         flexGrow: grow != null ? String(grow) : undefined,
         '--pb': pf.border ? `${pf.border}px` : undefined,
       }}

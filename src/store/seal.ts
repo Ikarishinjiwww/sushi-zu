@@ -71,7 +71,7 @@ async function gunzip(data: Uint8Array): Promise<Uint8Array | null> {
 /** 封をする。鍵がおかしいときは例外（呼ぶ側のまちがい） */
 export async function sealPack(pack: ContentPack, key: string): Promise<SealedPack> {
   const k = await importKey(key);
-  if (!k) throw new Error('鍵の形がちがう。');
+  if (!k) throw new Error('キーの形式が正しくありません。');
   const plain = utf8(JSON.stringify(pack));
   // 印 0（そのまま）。どの端末でも開けるように、圧縮しない
   const framed = new Uint8Array(plain.length + 1);

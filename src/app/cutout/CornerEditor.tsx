@@ -189,7 +189,7 @@ export function CornerEditor({ imgW, imgH, display, corners, onChange, attention
     <div ref={box} class={s.corners} data-attention={attention ? 'true' : undefined} data-testid="corner-editor" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
       {k > 0 && (
         <>
-          <canvas ref={photo} class={s.photo} style={{ left: `${ox}px`, top: `${oy}px`, width: `${fit.w}px`, height: `${fit.h}px` }} aria-label="撮った写真" role="img" />
+          <canvas ref={photo} class={s.photo} style={{ left: `${ox}px`, top: `${oy}px`, width: `${fit.w}px`, height: `${fit.h}px` }} aria-label="撮影した写真" role="img" />
           <svg class={s.quad} width={size.w} height={size.h} aria-hidden="true">
             <path d={shade} fill-rule="evenodd" class={s.shade} />
             <polygon points={poly} class={s.quadLine} />
@@ -201,7 +201,7 @@ export function CornerEditor({ imgW, imgH, display, corners, onChange, attention
               class={s.handle}
               data-active={drag?.i === i ? 'true' : undefined}
               style={{ transform: `translate(${p.x}px, ${p.y}px)` }}
-              aria-label={`紙の${NAMES[i]}のすみ（矢印キーで動く）`}
+              aria-label={`紙の${NAMES[i]}の角（矢印キーで移動）`}
               onPointerDown={onDown(i)}
               onKeyDown={onKey(i)}
               data-testid={`corner-${i}`}

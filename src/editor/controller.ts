@@ -15,6 +15,7 @@ import type { DesignState, LayoutNode, Sticker } from '../contracts/design.ts';
 import { POSTER_PARTS } from '../contracts/poster.ts';
 import type { PickedPart, PosterEditorHandle, PosterEditorProps, PosterMetrics, PosterPart } from '../contracts/poster.ts';
 import { motionReduced } from '../ui/index.ts';
+import { packFor } from '../content/orientation.ts';
 import { distToSeg, edgeSeg, inRect, pickZone } from './hit.ts';
 import type { Seg, SRect, Zone } from './hit.ts';
 import {
@@ -285,7 +286,15 @@ export function createController(getProps: () => PosterEditorProps) {
     const d = renderDesign.peek();
     const m = metrics.peek();
     const present = m ? new Set(Object.keys(m.blocks) as BlockId[]) : null;
-    return { orientation: d.orientation, density: d.theme.density, present };
+    // 図の幅の下限は、その向きで描く内容包で決まる（読めなければ決め打ちの値のまま）
+    let pack: TreeEnv['pack'] = null;
+    try {
+      const p = props().pack?.peek();
+      pack = p ? packFor(p, d.orientation) : null;
+    } catch {
+      pack = null;
+    }
+    return { orientation: d.orientation, density: d.theme.density, present, pack };
   };
   const layoutKey = () => JSON.stringify(store().design.peek().layout);
 
@@ -318,7 +327,7 @@ export function createController(getProps: () => PosterEditorProps) {
     const over = autoFit.stale ? 0 : (metrics.peek()?.overflowY ?? 0);
     const extra = fitExtra(over, sheet.peek().h);
     autoFit.fitted(extra);
-    putView(fitView(size, sheet.peek(), extra, { bottom: stageReserve() }));
+    putView(fitView(size, sheet.peek(), extra, { bottom: stageReserve(), top: stageReserve('top') }));
   }
   /** 自分で動かしていないあいだ、はみ出しが変わったら収めなおす係（./autofit.ts） */
   const autoFit = createAutoFit({
@@ -333,11 +342,14 @@ export function createController(getProps: () => PosterEditorProps) {
     setTimer: (fn, ms) => setTimeout(fn, ms),
     clearTimer: (t) => clearTimeout(t as ReturnType<typeof setTimeout>),
   });
-  /** 舞台の下のふちに浮いている道具の高さ（台が CSS 変数 --ui-stage-reserve-bottom で知らせる。無ければ 0） */
-  function stageReserve(): number {
+  /**
+   * 舞台の下のふちに浮いている道具の高さ（台が CSS 変数 --ui-stage-reserve-bottom で知らせる。無ければ 0）。
+   * 'top' は、上のふちの 1 行の知らせ（ホスト不在・接続切れ・ロック中など）の高さ（--ui-stage-reserve-top。紙にかぶせないため）
+   */
+  function stageReserve(side: 'top' | 'bottom' = 'bottom'): number {
     if (!el) return 0;
     try {
-      const v = parseFloat(getComputedStyle(el).getPropertyValue('--ui-stage-reserve-bottom'));
+      const v = parseFloat(getComputedStyle(el).getPropertyValue(`--ui-stage-reserve-${side}`));
       return Number.isFinite(v) && v > 0 ? v : 0;
     } catch {
       return 0;
@@ -378,7 +390,7 @@ export function createController(getProps: () => PosterEditorProps) {
     }, ms);
   }
   function nameOf(uid: string): string {
-    return memberOf(uid)?.name || 'だれか';
+    return memberOf(uid)?.name || 'ほかのメンバー';
   }
   /**
    * つかめなかったときの一言。持っているのが自分の uid なら、同じ人の別の窓（タブ）が持っている（store の lockOwner の約束）。
@@ -387,7 +399,7 @@ export function createController(getProps: () => PosterEditorProps) {
   function busySay(owner: string | null, verb: string, at?: { x: number; y: number }): void {
     const mine = !!owner && owner === store().uid;
     say({
-      text: !owner ? 'いまは動かせない' : mine ? 'ほかの窓で使っている。その窓で離すと動かせる' : `${nameOf(owner)} が${verb}`,
+      text: !owner ? 'いまは動かせません' : mine ? '別のウィンドウで操作中です。そのウィンドウで離すと動かせます' : `${nameOf(owner)}さんが${verb}です`,
       ...(at ?? {}),
       avatarUid: owner && !mine ? owner : undefined,
       tone: 'warn',
@@ -772,7 +784,7 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     if (!take('layout')) {
       const owner = store().lockOwner('layout');
-      busySay(owner, 'ならべかえ中', { x: g.x0, y: g.y0 });
+      busySay(owner, '並べ替え中', { x: g.x0, y: g.y0 });
       gesture = { k: 'none' };
       return;
     }
@@ -1030,7 +1042,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (g.timer) clearTimeout(g.timer);
     if (!take('layout')) {
       const owner = store().lockOwner('layout');
-      busySay(owner, 'ならべかえ中', { x: g.x0, y: g.y0 });
+      busySay(owner, '並べ替え中', { x: g.x0, y: g.y0 });
       gesture = { k: 'none' };
       return;
     }
@@ -1087,7 +1099,7 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     if (!take(sid)) {
       const owner = store().lockOwner(sid);
-      busySay(owner, 'うごかし中', { x: g.x0, y: g.y0 });
+      busySay(owner, '移動中', { x: g.x0, y: g.y0 });
       gesture = { k: 'none' };
       return;
     }
@@ -1169,7 +1181,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (!nudging || nudging.sid !== sid) {
       if (!take(sid)) {
         const owner = store().lockOwner(sid);
-        busySay(owner, 'うごかし中');
+        busySay(owner, '移動中');
         return;
       }
       nudging = { sid, anchor: s.anchor };
@@ -1204,7 +1216,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (!s) return;
     const owner = st.lockOwner(sid);
     if (owner) {
-      busySay(owner, 'うごかし中');
+      busySay(owner, '移動中');
       return;
     }
     if (nudging?.sid === sid) {
@@ -1218,9 +1230,9 @@ export function createController(getProps: () => PosterEditorProps) {
     const back = { assetId: s.assetId, anchor: s.anchor, x: s.x, y: s.y, w: s.w, rot: s.rot, layer: s.layer };
     say(
       {
-        text: '絵をはずした',
+        text: 'イラストを外しました',
         action: {
-          label: 'もどす',
+          label: '元に戻す',
           run: () => {
             const id = store().addSticker(back);
             notice.value = null;
@@ -1239,7 +1251,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (!s) return;
     if (!take(sid)) {
       const owner = store().lockOwner(sid);
-      busySay(owner, 'うごかし中');
+      busySay(owner, '移動中');
       return;
     }
     store().updateSticker(sid, { layer: s.layer === 'front' ? 'back' : 'front' });
@@ -1398,7 +1410,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (what.kind === 'sticker') {
       const owner = store().lockOwner(what.sid);
       if (owner) {
-        busySay(owner, 'うごかし中', { x: l.x, y: l.y });
+        busySay(owner, '移動中', { x: l.x, y: l.y });
         gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'empty' }, timer: null, armed: false };
         return;
       }
@@ -1406,7 +1418,7 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     if ((what.kind === 'block' || what.kind === 'grip' || what.kind === 'divider') && layoutOwner.peek()) {
       const owner = layoutOwner.peek()!;
-      say({ text: `${nameOf(owner)} がならべかえ中`, x: l.x, y: l.y, avatarUid: owner, tone: 'warn' });
+      say({ text: `${nameOf(owner)}さんが並べ替え中です`, x: l.x, y: l.y, avatarUid: owner, tone: 'warn' });
       gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'empty' }, timer: null, armed: false };
       return;
     }
@@ -1740,7 +1752,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (id) {
       if (tool.peek() === 'stickers') select(id);
     } else if (Object.keys(store().design.peek().stickers).length >= 60) {
-      say({ text: '絵はこれ以上置けない（60 まで）', tone: 'warn' });
+      say({ text: 'イラストは60個までです', tone: 'warn' });
     }
     return id;
   }

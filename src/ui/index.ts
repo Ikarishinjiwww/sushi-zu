@@ -11,7 +11,7 @@ export { cx, formatClock, motionReduced } from './util.ts';
 
 // 絵
 export { Icon, type IconName, type IconProps } from './art/icons.tsx';
-export { Sushi, SUSHI_COLORS, type SushiProps } from './art/sushi.tsx';
+export { Sushi, SushiSvg, sushiSrc, SUSHI_COLORS, type SushiProps } from './art/sushi.tsx';
 
 // 基本の部品
 export { Button, IconButton, type ButtonProps, type IconButtonProps } from './primitives/Button.tsx';
@@ -42,6 +42,9 @@ export type { AskBoxProps, AskStatus, AskAttachment, OptionCardsProps, OptionVie
 export { Celebration, Confetti, type CelebrationProps } from './composites/celebrate.tsx';
 
 // 画面（見本のデータで組んだ、静かな組み立て）
-export { LandingScreen, JoinScreen, NAME_MAX, type LandingScreenProps, type JoinScreenProps } from './screens/entry.tsx';
+export { LandingScreen, JoinScreen, NAME_MAX, PromiseText, type LandingScreenProps, type JoinScreenProps } from './screens/entry.tsx';
 export { PhoneHome, PhoneAdjust, PhoneSent, PhoneBar, PhoneSection, type PhoneHomeProps, type PhoneAdjustProps, type CutMode } from './screens/phone.tsx';
 export { LobbyPanel, DaimokuPanel, NarabePanel, FuniPanel, SushiPanel, ShiagePanel, HostDrawer, type HostDrawerProps } from './screens/panels.tsx';
+
+// 案内（いまやること・最初の 1 回だけのヒント・ステップのカード・使い方・みんなの♡・タッチの棚・向きの見こみ・授業前の準備）
+export * from './guide/index.ts';

@@ -18,7 +18,7 @@ describe('画面に出る文字の安全弁（通しで見つかったこと: �
     p.themes[2].label = 'ＡＩ';
     (p as { say: string }).say = '生成した案を 3 つ';
     const c = checkPlan(JSON.stringify(p))!;
-    expect(c.plan.themes.map((t) => t.label)).toEqual(['きなりと藍', '案 2', '案 3']);
+    expect(c.plan.themes.map((t) => t.label)).toEqual(['きなりと藍', '案2', '案3']);
     expect(c.plan.themes[0].hint).toBe('きなりの地で、やわらかく');
     expect(c.plan.themes[1].hint).toBe('');
     expect(c.plan.say).toBe('');
@@ -26,11 +26,11 @@ describe('画面に出る文字の安全弁（通しで見つかったこと: �
   it('絵の名前・ふでの名前・えらぶ道も。描き役への英語の注文にはさわらない', () => {
     const p = artPlan([job({ label: 'AIの絵', styleLabel: '生成アート', subject: 'AI generated model, kinari paper' })]);
     const c = checkPlan(JSON.stringify(p))!;
-    expect(c.plan.art[0]!.label).toBe('絵 1');
+    expect(c.plan.art[0]!.label).toBe('イラスト1');
     expect(c.plan.art[0]!.styleLabel).toBe('');
     expect(c.plan.art[0]!.subject).toBe('AI generated model, kinari paper');
     const ch = checkPlan(JSON.stringify({ kind: 'choices', say: 'どちら?', choices: [{ label: 'モデル風', hint: 'AI', followText: 'もっと明るく' }, { label: '生成りで', hint: '', followText: 'きなり' }] }))!;
-    expect(ch.plan.choices.map((x) => [x.label, x.hint])).toEqual([['案 1', ''], ['きなりで', '']]);
+    expect(ch.plan.choices.map((x) => [x.label, x.hint])).toEqual([['案1', ''], ['きなりで', '']]);
     expect(ch.plan.choices[0]!.followText).toBe('もっと明るく');
   });
 });

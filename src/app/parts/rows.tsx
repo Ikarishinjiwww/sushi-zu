@@ -4,22 +4,26 @@
  * 画面に出すことばは、やさしい呼び名だけ（値の名前は出さない）。
  */
 import type { ComponentChildren } from 'preact';
-import { BODY_FONT_IDS, FONT_IDS, TYPE_SCALE, contrast } from '../../contracts/design.ts';
+import { BODY_FONT_IDS, FONT_GROUPS, FONT_IDS, TYPE_SCALE, contrast, onColor, sameHex, sanitizeTheme } from '../../contracts/design.ts';
 import type { FontId, ThemeTokens } from '../../contracts/design.ts';
 import { PART_TOKENS } from '../../contracts/poster.ts';
 import type { PosterPart } from '../../contracts/poster.ts';
 import { FONTS } from '../../poster/index.ts';
 import { SWATCHES } from '../../presets/themes.ts';
+import { deepMerge } from './draft.ts';
 import type { ThemePatch } from './draft.ts';
+import { mixHex } from '../../poster/theme.ts';
 import {
   AlignArt,
   CardFillArt,
   CardShadowArt,
   DensityArt,
   FontArt,
+  GroundArt,
   HeadingArt,
   LabelArt,
   PanelArt,
+  PanelShadowArt,
   PatternArt,
   RadiusArt,
   StrengthArt,
@@ -27,6 +31,7 @@ import {
   StrokeWeightArt,
   StrongArt,
   TitleBandArt,
+  TitleStyleArt,
   VoiceArt,
 } from './art.tsx';
 
@@ -41,8 +46,16 @@ export interface Tile {
   patch: ThemePatch;
 }
 
+/** 書体の組（FONT_GROUPS の 5 つ）。画面には組の呼び名と、組の中の書体（書体そのものの名前 + 見本の字）を出す */
+export interface FontGroupView {
+  id: FontGroupId;
+  label: string;
+  fonts: Tile[];
+}
+
 export type Row =
   | { kind: 'tiles'; id: string; label: string; tiles: Tile[] }
+  | { kind: 'fonts'; id: string; label: string; groups: FontGroupView[]; current: FontId }
   | { kind: 'colors'; id: string; label: string; roles: PaletteRole[] }
   | { kind: 'size'; id: string; label: string };
 
@@ -57,35 +70,50 @@ export interface RowEnv {
   titleSample: string;
 }
 
-// ───── やさしい呼び名 ─────
+// ───── 画面に出す名前 ─────
 
-export const FONT_NAMES: Record<FontId, string> = {
-  'noto-sans': 'すっきり',
-  'zen-kaku': 'きりっと',
-  'zen-maru': 'まるい',
-  'biz-udp': 'はっきり',
-  'mplus-rounded': 'ころころ',
-  shippori: '明朝',
-  'zen-old-mincho': '古風',
-  klee: 'えんぴつ',
-  yusei: 'マジック',
-  dela: 'ずっしり',
-  'kaisei-decol': 'かざり',
-  mochiy: 'ぽってり',
+export type FontGroupId = (typeof FONT_GROUPS)[number]['id'];
+
+/** 書体の組の呼び名（Canva などと同じ、ふつうの分け方の名前） */
+export const FONT_GROUP_NAMES: Record<FontGroupId, string> = {
+  gothic: 'ゴシック',
+  round: '丸ゴシック',
+  mincho: '明朝',
+  hand: '手書き',
+  display: 'デザイン',
 };
 
+/** その書体が入っている組（どこにも無ければ、最初の組） */
+export function fontGroupOf(f: FontId): FontGroupId {
+  return (FONT_GROUPS.find((g) => g.fonts.includes(f)) ?? FONT_GROUPS[0]!).id;
+}
+
+/** 書体の名前は、書体そのものの名前（Canva や Google スライドと同じ見せ方。愛称は付けない）。見本の字は横に出る */
+export const FONT_NAMES = Object.fromEntries(Object.entries(FONTS).map(([id, f]) => [id, f.family])) as Record<FontId, string>;
+
 export const ROLE_NAMES: Record<PaletteRole, string> = {
-  paper: '紙',
+  paper: '背景',
   ink: '文字',
-  accent: '目立つ色',
+  accent: 'アクセント',
   mark: 'マーカー',
-  soft: 'うすい面',
-  line: '細い線',
+  soft: '薄い色',
+  line: '線',
+  ground: '台紙',
+  ground2: 'グラデーションの色',
 };
 
 /** その色の役に出す色の一覧（いまの色が一覧に無ければ先頭に足す） */
 export function swatchesFor(role: PaletteRole, current: string): string[] {
-  const list: readonly string[] = role === 'paper' ? SWATCHES.paper : role === 'ink' ? SWATCHES.ink : role === 'accent' || role === 'line' ? SWATCHES.accent : SWATCHES.mark;
+  const list: readonly string[] =
+    role === 'paper'
+      ? SWATCHES.paper
+      : role === 'ink'
+        ? SWATCHES.ink
+        : role === 'accent' || role === 'line'
+          ? SWATCHES.accent
+          : role === 'ground'
+            ? [...SWATCHES.accent, '#12172b', '#0f380f', '#ffd43b']
+            : SWATCHES.mark;
   const cur = current.toLowerCase();
   return list.some((c) => c.toLowerCase() === cur) ? [...list] : [current, ...list];
 }
@@ -101,14 +129,14 @@ export function colorName(hex: string): string {
   const min = Math.min(r, g, b);
   const l = (max + min) / 2;
   const s = max === min ? 0 : l > 0.5 ? (max - min) / (2 - max - min) : (max - min) / (max + min);
-  if (s < 0.18 || max - min < 0.06) return l > 0.9 ? 'しろ' : l < 0.15 ? 'くろ' : l > 0.75 ? 'うすいはいいろ' : 'はいいろ';
+  if (s < 0.18 || max - min < 0.06) return l > 0.9 ? '白' : l < 0.15 ? '黒' : l > 0.75 ? '薄いグレー' : 'グレー';
   let h = 0;
   if (max === r) h = ((g - b) / (max - min)) % 6;
   else if (max === g) h = (b - r) / (max - min) + 2;
   else h = (r - g) / (max - min) + 4;
   h = (h * 60 + 360) % 360;
-  const pre = l > 0.82 ? 'うすい' : l < 0.3 ? 'こい' : '';
-  const name = h < 15 || h >= 345 ? 'あか' : h < 40 ? (l < 0.45 ? 'ちゃいろ' : 'だいだい') : h < 65 ? 'きいろ' : h < 160 ? 'みどり' : h < 195 ? 'あおみどり' : h < 255 ? 'あお' : h < 290 ? 'むらさき' : 'ピンク';
+  const pre = l > 0.82 ? '薄い' : l < 0.3 ? '濃い' : '';
+  const name = h < 15 || h >= 345 ? '赤' : h < 40 ? (l < 0.45 ? '茶色' : 'オレンジ') : h < 65 ? '黄色' : h < 160 ? '緑' : h < 195 ? '青緑' : h < 255 ? '青' : h < 290 ? '紫' : 'ピンク';
   return pre + name;
 }
 
@@ -128,6 +156,13 @@ export function readableFor(role: PaletteRole, color: string, t: ThemeTokens): b
       case 'mark':
       case 'soft':
         return contrast(color, p.ink) >= 7;
+      // 台紙: 台紙の上の文字（紙の色か文字の色）が読めて、紙と見分けがつくこと（sanitizeTheme と同じ決まり）
+      case 'ground': {
+        if (sameHex(color, p.paper)) return true;
+        return contrast(color, onColor(color, p.paper, p.ink)) >= 4.5 && contrast(color, p.paper) >= 1.1;
+      }
+      case 'ground2':
+        return sameHex(p.ground, p.paper) ? contrast(color, p.ink) >= 7 : contrast(color, onColor(p.ground, p.paper, p.ink)) >= 4.5;
     }
   } catch {
     return true;
@@ -137,30 +172,30 @@ export function readableFor(role: PaletteRole, color: string, t: ThemeTokens): b
 // ───── 段を作る ─────
 
 const RADII = [
-  { v: 0, caption: 'かく' },
-  { v: 8, caption: 'すこし' },
-  { v: 20, caption: 'まるい' },
-  { v: 36, caption: 'とても' },
+  { v: 0, caption: 'なし' },
+  { v: 8, caption: '小' },
+  { v: 20, caption: '中' },
+  { v: 36, caption: '大' },
 ];
 const DENSITIES = [
-  { v: 0.92, caption: 'つめる' },
-  { v: 1, caption: 'ふつう' },
-  { v: 1.08, caption: 'ゆったり' },
+  { v: 0.92, caption: '狭め' },
+  { v: 1, caption: '標準' },
+  { v: 1.08, caption: '広め' },
 ];
 const LINE_W = [
   { v: 2, caption: '細い' },
-  { v: 3, caption: 'ふつう' },
+  { v: 3, caption: '標準' },
   { v: 5, caption: '太い' },
 ];
 const STRONG_W = [
   { v: 6, caption: '細い' },
-  { v: 9, caption: 'ふつう' },
+  { v: 9, caption: '標準' },
   { v: 13, caption: '太い' },
 ];
 const STRENGTH = [
-  { v: 0.25, caption: 'うすい' },
-  { v: 0.5, caption: 'ふつう' },
-  { v: 0.85, caption: 'こい' },
+  { v: 0.25, caption: '薄い' },
+  { v: 0.5, caption: '標準' },
+  { v: 0.85, caption: '濃い' },
 ];
 
 /** いまの値にいちばん近い段 */
@@ -175,18 +210,27 @@ function steps(id: string, label: string, list: { v: number; caption: string }[]
   return { kind: 'tiles', id, label, tiles: list.map((x, i) => ({ id: `${id}:${x.v}`, caption: x.caption, art: art(x.v), selected: i === sel, patch: patch(x.v) })) };
 }
 
+/**
+ * 書体の段: FONT_GROUPS の組に分ける（ids に無い書体・空の組は出さない）。
+ * FONT_GROUPS に入っていない書体が ids にあれば、最後の組に足す（選べない書体を作らない）。
+ */
 function fontRow(id: string, label: string, ids: readonly FontId[], cur: FontId, sample: string, p: ThemeTokens['palette'], weight: number, patch: (f: FontId) => ThemePatch): Row {
-  return {
-    kind: 'tiles',
-    id,
-    label,
-    tiles: ids.map((f) => ({ id: `${id}:${f}`, caption: FONT_NAMES[f], art: <FontArt font={f} sample={sample} weight={weight} p={p} />, selected: f === cur, patch: patch(f) })),
-  };
+  const allowed = new Set(ids);
+  const placed = new Set<FontId>();
+  const tile = (f: FontId): Tile => ({ id: `${id}:${f}`, caption: FONT_NAMES[f], art: <FontArt font={f} sample={sample} weight={weight} p={p} />, selected: f === cur, patch: patch(f) });
+  const groups: FontGroupView[] = FONT_GROUPS.map((g) => {
+    const fonts = g.fonts.filter((f) => allowed.has(f) && !placed.has(f));
+    fonts.forEach((f) => placed.add(f));
+    return { id: g.id, label: FONT_GROUP_NAMES[g.id], fonts: fonts.map(tile) };
+  });
+  const rest = ids.filter((f) => !placed.has(f));
+  if (rest.length > 0) groups[groups.length - 1]!.fonts.push(...rest.map(tile));
+  return { kind: 'fonts', id, label, groups: groups.filter((g) => g.fonts.length > 0), current: cur };
 }
 
 const WEIGHTS = [
-  { v: 400, caption: 'ふつう' },
-  { v: 700, caption: '太い' },
+  { v: 400, caption: '標準' },
+  { v: 700, caption: '太字' },
   { v: 900, caption: '極太' },
 ];
 
@@ -230,6 +274,50 @@ function pages(...list: (Row | null)[][]): Page[] {
     .map((rows) => ({ label: rows.map((r) => r.label).join('・'), rows }));
 }
 
+/** patch を当てて sanitizeTheme を通したテーマ（選んだら必ず読める、を確かめるため） */
+function tryPatch(t: ThemeTokens, patch: ThemePatch): ThemeTokens {
+  return sanitizeTheme(deepMerge(t, patch), t);
+}
+
+/**
+ * 台紙の候補（いまの色から作る）。なし・目立つ色・こい色・マーカーの色・うすい面の色。
+ * sanitizeTheme を通しても台紙として残るもの（台紙の上の文字が読める・紙と見分けがつく）だけを出す。
+ */
+export function groundChoices(t: ThemeTokens): { id: string; caption: string; ground: string }[] {
+  const p = t.palette;
+  const deep = mixHex(p.accent, '#0b0d14', 0.42);
+  const cands = [
+    { id: 'none', caption: 'なし', ground: p.paper },
+    { id: 'accent', caption: 'アクセント', ground: p.accent },
+    { id: 'deep', caption: '濃い色', ground: deep },
+    { id: 'mark', caption: 'マーカー', ground: p.mark },
+    { id: 'soft', caption: '薄い色', ground: p.soft },
+  ];
+  const out: { id: string; caption: string; ground: string }[] = [];
+  for (const c of cands) {
+    const got = tryPatch(t, { palette: { ground: c.ground } }).palette.ground;
+    if (!sameHex(got, c.ground)) continue;
+    if (c.id !== 'none' && sameHex(got, p.paper)) continue;
+    if (out.some((o) => sameHex(o.ground, got))) continue;
+    out.push(c);
+  }
+  return out;
+}
+
+/** グラデーションの行き先（いまの値が使えなければ、マーカー・うすい面・目立つ色を薄めた色の順に、読めるものを選ぶ） */
+export function gradientTarget(t: ThemeTokens): string | null {
+  const p = t.palette;
+  const start = sameHex(p.ground, p.paper) ? p.paper : p.ground;
+  // 最後は、出発の色を紙の色・文字の色へ少し寄せた色（しろくろの黒い台紙など、色が 1 つしかないとき）
+  const cands = [p.ground2, p.mark, p.soft, mixHex(p.accent, start, 0.3), mixHex(p.accent, start, 0.5), mixHex(p.paper, start, 0.3), mixHex(p.ink, start, 0.3)];
+  for (const c of cands) {
+    if (sameHex(c, start)) continue;
+    const got = tryPatch(t, { palette: { ground2: c } }).palette.ground2;
+    if (sameHex(got, c)) return c;
+  }
+  return null;
+}
+
 /** その部分の選択肢（ページに分けたもの） */
 export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
   const t = env.theme;
@@ -239,35 +327,49 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
     case 'title': {
       const sample = env.titleSample || 'すしーず';
       return pages(
-        [fontRow('title-font', '書体', FONT_IDS, t.fonts.title, sample, p, t.titleWeight, (f) => ({ fonts: { title: f } })), weightRow(t, sample)],
+        [fontRow('title-font', 'フォント', FONT_IDS, t.fonts.title, sample, p, t.titleWeight, (f) => ({ fonts: { title: f } })), weightRow(t, sample)],
         [
+          {
+            kind: 'tiles',
+            id: 'title-style',
+            label: '文字の飾り',
+            tiles: (['plain', 'marker', 'shadow', 'outline'] as const).map((k) => ({
+              id: `title-style:${k}`,
+              caption: { plain: 'なし', marker: 'マーカー', shadow: '影', outline: 'ふちどり' }[k],
+              art: <TitleStyleArt style={k} p={p} />,
+              selected: t.titleStyle === k,
+              patch: { titleStyle: k },
+            })),
+          },
           {
             kind: 'tiles',
             id: 'band',
             label: '帯',
-            tiles: (['plain', 'filled', 'boxed'] as const).map((b) => ({ id: `band:${b}`, caption: { plain: 'なし', filled: '色の帯', boxed: '枠' }[b], art: <TitleBandArt band={b} p={p} />, selected: t.titleBand === b, patch: { titleBand: b } })),
+            tiles: (['plain', 'filled', 'boxed'] as const).map((b) => ({ id: `band:${b}`, caption: { plain: 'なし', filled: '色の帯', boxed: '枠線' }[b], art: <TitleBandArt band={b} p={p} />, selected: t.titleBand === b, patch: { titleBand: b } })),
           },
+        ],
+        [
           {
             kind: 'tiles',
             id: 'align',
-            label: 'そろえ方',
-            tiles: (['left', 'center'] as const).map((a) => ({ id: `align:${a}`, caption: a === 'left' ? '左' : 'まんなか', art: <AlignArt align={a} p={p} />, selected: t.titleAlign === a, patch: { titleAlign: a } })),
+            label: '文字揃え',
+            tiles: (['left', 'center'] as const).map((a) => ({ id: `align:${a}`, caption: a === 'left' ? '左揃え' : '中央揃え', art: <AlignArt align={a} p={p} />, selected: t.titleAlign === a, patch: { titleAlign: a } })),
           },
+          colorsRow('title'),
         ],
-        [colorsRow('title')],
       );
     }
     case 'heading':
       return pages(
         [
-          fontRow('heading-font', '書体', FONT_IDS, t.fonts.heading, '見出し', p, 700, (f) => ({ fonts: { heading: f } })),
+          fontRow('heading-font', 'フォント', FONT_IDS, t.fonts.heading, '見出し', p, 700, (f) => ({ fonts: { heading: f } })),
           {
             kind: 'tiles',
             id: 'heading',
             label: '飾り',
-            tiles: (['plain', 'underline', 'band', 'tab', 'marker'] as const).map((k) => ({
+            tiles: (['plain', 'underline', 'band', 'tab', 'marker', 'bar'] as const).map((k) => ({
               id: `heading:${k}`,
-              caption: { plain: 'なし', underline: '下線', band: '帯', tab: 'つまみ', marker: 'マーカー' }[k],
+              caption: { plain: 'なし', underline: '下線', band: '帯', tab: 'タブ', marker: 'マーカー', bar: '上に短い線' }[k],
               art: <HeadingArt kind={k} p={p} />,
               selected: t.heading === k,
               patch: { heading: k },
@@ -282,23 +384,23 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
           kind: 'tiles',
           id: 'label',
           label: '形',
-          tiles: (['plain', 'pill', 'number'] as const).map((k) => ({ id: `label:${k}`, caption: { plain: 'そのまま', pill: 'まる', number: '番号' }[k], art: <LabelArt kind={k} p={p} />, selected: t.label === k, patch: { label: k } })),
+          tiles: (['plain', 'pill', 'number'] as const).map((k) => ({ id: `label:${k}`, caption: { plain: 'なし', pill: '丸', number: '番号' }[k], art: <LabelArt kind={k} p={p} />, selected: t.label === k, patch: { label: k } })),
         },
         colorsRow('label'),
       ]);
     case 'body':
-      return pages([fontRow('body-font', '書体', BODY_FONT_IDS, t.fonts.body, 'あア字', p, 400, (f) => ({ fonts: { body: f } })), { kind: 'size', id: 'size', label: '大きさ' }], [colorsRow('body')]);
+      return pages([fontRow('body-font', 'フォント', BODY_FONT_IDS, t.fonts.body, 'あア字', p, 400, (f) => ({ fonts: { body: f } })), { kind: 'size', id: 'size', label: 'サイズ' }], [colorsRow('body')]);
     case 'voice':
       return pages(
         [
-          fontRow('voice-font', '書体', FONT_IDS, t.fonts.voice, '語り', p, 400, (f) => ({ fonts: { voice: f } })),
+          fontRow('voice-font', 'フォント', FONT_IDS, t.fonts.voice, '語り', p, 400, (f) => ({ fonts: { voice: f } })),
           {
             kind: 'tiles',
             id: 'voice',
-            label: '見せ方',
+            label: '装飾',
             tiles: (['plain', 'bubble', 'marker', 'tape'] as const).map((k) => ({
               id: `voice:${k}`,
-              caption: { plain: 'そのまま', bubble: 'ふきだし', marker: 'マーカー', tape: 'テープ' }[k],
+              caption: { plain: 'なし', bubble: '吹き出し', marker: 'マーカー', tape: 'テープ' }[k],
               art: <VoiceArt kind={k} p={p} />,
               selected: t.voice === k,
               patch: { voice: k },
@@ -313,18 +415,33 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
           {
             kind: 'tiles',
             id: 'panel',
-            label: '囲み',
+            label: '枠と塗り',
             tiles: (['open', 'line', 'box', 'fill'] as const).map((k) => ({
               id: `panel:${k}`,
-              caption: { open: 'なし', line: '上に線', box: '枠', fill: '色の面' }[k],
+              caption: { open: 'なし', line: '上線', box: '枠', fill: '塗り' }[k],
               art: <PanelArt kind={k} p={p} radius={r} />,
               selected: t.panel === k,
               patch: { panel: k },
             })),
           },
-          steps('radius', '角', RADII, r, (v) => <RadiusArt r={v} p={p} />, (v) => ({ shape: { radius: v } })),
+          steps('radius', '角の丸み', RADII, r, (v) => <RadiusArt r={v} p={p} />, (v) => ({ shape: { radius: v } })),
         ],
-        [steps('density', 'すき間', DENSITIES, t.density, (v) => <DensityArt d={v} p={p} />, (v) => ({ density: v })), colorsRow('panel')],
+        [
+          {
+            kind: 'tiles',
+            id: 'panel-shadow',
+            label: 'カードの影',
+            tiles: (['none', 'hard', 'soft'] as const).map((k) => ({
+              id: `panel-shadow:${k}`,
+              caption: { none: 'なし', hard: 'くっきり', soft: 'ふんわり' }[k],
+              art: <PanelShadowArt shadow={k} p={p} radius={r} />,
+              selected: t.panelShadow === k,
+              patch: { panelShadow: k },
+            })),
+          },
+          steps('density', '余白', DENSITIES, t.density, (v) => <DensityArt d={v} p={p} />, (v) => ({ density: v })),
+        ],
+        [colorsRow('panel')],
       );
     case 'card':
       return pages(
@@ -332,10 +449,10 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
           {
             kind: 'tiles',
             id: 'card-fill',
-            label: '地',
+            label: '塗り',
             tiles: (['paper', 'soft', 'none'] as const).map((k) => ({
               id: `card-fill:${k}`,
-              caption: { paper: '紙の色', soft: 'うすい色', none: 'なし' }[k],
+              caption: { paper: '背景色', soft: '薄い色', none: 'なし' }[k],
               art: <CardFillArt fill={k} p={p} radius={r} />,
               selected: t.card.fill === k,
               patch: { card: { fill: k } },
@@ -356,7 +473,7 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
         ],
         [
           steps('line', '線', LINE_W, t.shape.line, (v) => <StrokeWeightArt w={v} p={p} />, (v) => ({ shape: { line: v } })),
-          steps('strong', '目立つ枠', STRONG_W, t.shape.strong, (v) => <StrongArt w={v / 2.2} p={p} radius={r} />, (v) => ({ shape: { strong: v } })),
+          steps('strong', '強調の枠', STRONG_W, t.shape.strong, (v) => <StrongArt w={v / 2.2} p={p} radius={r} />, (v) => ({ shape: { strong: v } })),
         ],
         [colorsRow('card')],
       );
@@ -367,10 +484,10 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
           {
             kind: 'tiles',
             id: 'stroke',
-            label: '線の味',
+            label: '線の種類',
             tiles: (['solid', 'rough'] as const).map((k) => ({
               id: `stroke:${k}`,
-              caption: k === 'solid' ? 'まっすぐ' : '手がき',
+              caption: k === 'solid' ? '直線' : '手書き風',
               art: <StrokeStyleArt rough={k === 'rough'} p={p} w={Math.max(1.6, t.shape.line * 0.8)} />,
               selected: t.shape.stroke === k,
               patch: { shape: { stroke: k } },
@@ -381,30 +498,57 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
       );
     case 'place':
       return pages([colorsRow('place')]);
-    case 'paper':
+    case 'paper': {
+      const grounds = groundChoices(t);
+      const g2 = gradientTarget(t);
+      const kinds = (['plain', 'grid', 'dots', 'stripe', 'washi', 'gradient'] as const).filter((k) => k !== 'gradient' || g2 !== null);
       return pages(
         [
-          { kind: 'colors', id: 'paper-color', label: '紙の色', roles: ['paper'] },
+          { kind: 'colors', id: 'paper-color', label: '背景色', roles: ['paper'] },
           {
             kind: 'tiles',
-            id: 'pattern',
-            label: 'もよう',
-            tiles: (['plain', 'grid', 'dots', 'stripe', 'washi'] as const).map((k) => ({
-              id: `pattern:${k}`,
-              caption: { plain: 'なし', grid: '方眼', dots: '点', stripe: 'しま', washi: '和紙' }[k],
-              art: <PatternArt kind={k} strength={Math.max(0.5, t.background.strength)} p={p} />,
-              selected: t.background.kind === k,
-              patch: { background: { kind: k, strength: k !== 'plain' && t.background.strength < 0.1 ? 0.5 : t.background.strength } },
+            id: 'ground',
+            label: '台紙',
+            tiles: grounds.map((g) => ({
+              id: `ground:${g.id}`,
+              caption: g.caption,
+              art: <GroundArt ground={g.id === 'none' ? null : g.ground} p={p} />,
+              selected: sameHex(p.ground, g.ground),
+              // 台紙をやめるときは、グラデーションの行き先も紙の側で読めるか sanitizeTheme が見直す
+              patch: { palette: { ground: g.ground } },
             })),
           },
         ],
         [
+          {
+            kind: 'tiles',
+            id: 'pattern',
+            label: '模様',
+            tiles: kinds.map((k) => ({
+              id: `pattern:${k}`,
+              caption: { plain: 'なし', grid: '方眼', dots: 'ドット', stripe: 'ストライプ', washi: '和紙', gradient: 'グラデーション' }[k],
+              art: <PatternArt kind={k} strength={Math.max(0.5, t.background.strength)} p={k === 'gradient' && g2 ? { ...p, ground: sameHex(p.ground, p.paper) ? p.paper : p.ground, ground2: g2 } : p} />,
+              selected: t.background.kind === k,
+              patch:
+                k === 'gradient' && g2
+                  ? { background: { kind: k, strength: t.background.kind === 'gradient' ? t.background.strength : 1 }, palette: { ground2: g2 } }
+                  : { background: { kind: k, strength: k !== 'plain' && t.background.strength < 0.1 ? 0.5 : t.background.strength } },
+            })),
+          },
           t.background.kind === 'plain'
             ? null
-            : steps('strength', 'もようのこさ', STRENGTH, t.background.strength, (v) => <StrengthArt strength={v} kind={t.background.kind} p={p} />, (v) => ({ background: { strength: v } })),
-          colorsRow('paper', ['paper']),
+            : steps(
+                'strength',
+                t.background.kind === 'gradient' ? 'グラデーションの強さ' : '模様の濃さ',
+                STRENGTH,
+                t.background.strength,
+                (v) => <StrengthArt strength={v} kind={t.background.kind} p={p} />,
+                (v) => ({ background: { strength: v } }),
+              ),
         ],
+        [colorsRow('paper', ['paper'])],
       );
+    }
   }
 }
 

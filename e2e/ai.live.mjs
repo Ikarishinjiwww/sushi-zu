@@ -4,13 +4,21 @@
  * /home/claude/sushi-private/keys.env があるときだけ動く（ANTHROPIC_API_KEY=… / OPENAI_API_KEY=…）。
  * 鍵は Node で読んで、確認ページの伏せ字の欄に打ちこむだけ。表示しない・書き出さない・URL に入れない。
  * 結果（ふんいきの値と、絵を紙の色と紺に重ねたもの）を shots/ai/ に置き、かかった時間を出す。
+ *
+ *   node e2e/ai.live.mjs --only=aiart（--only=finish で (c) だけ）
+ * 描き役まわりの直しの確かめ（12/22）。結果は shots/aiart/ に置く:
+ *   描き役を直接 1 回ずつ: (a) 見本を参照にした COMPANION（えび）(b) ルームの絵（透明つき）を参照にした EDIT（線を太く）
+ *   (c) 写真の下書き + 見本を参照にした FINISH。それぞれ、門番の値（ふちの透明度の平均）・絵の呼び出しの数・秒。
+ *   読みとり役から通して 2 回: 「まぐろのイラストがほしい」（タッチなし → NEW 3 つ、group が 3 つともちがう）、
+ *   タッチ「ねんど」を選んだあとの「えびとたまご」（COMPANION 2 つ、styleLabel が「ねんど」）。
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { check, chromium, done, withServer } from './lib.mjs';
 
-const PORT = 5186;
+const PORT = Number(process.env.E2E_PORT || 5186);
 const KEYS = '/home/claude/sushi-private/keys.env';
 const OUT = new URL('../shots/ai/', import.meta.url).pathname;
+const OUT_ART = new URL('../shots/aiart/', import.meta.url).pathname;
 const HOST = 'aaaaaaaaaaaaaaaa';
 
 if (!existsSync(KEYS)) {
@@ -31,6 +39,7 @@ if (!anthropicKey || !openaiKey) {
   process.exit(1);
 }
 mkdirSync(OUT, { recursive: true });
+mkdirSync(OUT_ART, { recursive: true });
 
 const S = (page) => page.evaluate(() => window.__aiDemo.state());
 async function until(page, fn, arg, timeout) {
@@ -95,7 +104,237 @@ async function composite(page, assetId, paper) {
   );
 }
 
-const save = (name, dataUrl) => writeFileSync(OUT + name, Buffer.from(dataUrl.split(',')[1], 'base64'));
+const save = (name, dataUrl, dir = OUT) => writeFileSync(dir + name, Buffer.from(dataUrl.split(',')[1], 'base64'));
+
+/**
+ * 描き役を、ページの中で直接 1 回呼ぶ（アプリと同じ painterBody・flattenRef・門番を使う）。
+ * 鍵はページの中の設定から読み、外へは返さない。返すのは数字と絵だけ。
+ */
+async function paintOnce(page, job, refSpecs) {
+  return page.evaluate(
+    async ([j, specs]) => {
+      const svc = await import('/src/ai/services.ts');
+      const { flattenRef } = await import('/src/ai/flatten.ts');
+      const { inspectPng } = await import('/src/ai/gate.ts');
+      const { loadSampleRef } = await import('/src/ai/styles.ts');
+      const { base64ToBytes } = await import('/src/ai/png.ts');
+      const refs = [];
+      const refsMeta = [];
+      for (const sp of specs) {
+        const raw = sp.sample ? await loadSampleRef(sp.sample) : sp.data;
+        const flat = raw ? await flattenRef(raw) : null;
+        if (!flat) return { error: `参照が読めない: ${sp.sample ?? 'data'}` };
+        refs.push(flat);
+        refsMeta.push(flat.slice(5, flat.indexOf(';')));
+      }
+      const key = window.__aiDemo.helper.settings.value.openaiKey;
+      const t0 = performance.now();
+      const res = await fetch(svc.OPENAI_URL, { method: 'POST', headers: svc.painterHeaders(key), body: JSON.stringify(svc.painterBody(j, refs)) });
+      const json = await res.json().catch(() => null);
+      const sec = Math.round((performance.now() - t0) / 100) / 10;
+      if (!res.ok) return { error: `HTTP ${res.status} ${json?.error?.code ?? json?.error?.type ?? ''}`, sec };
+      const calls = svc.painterCalls(json);
+      let b64;
+      try {
+        b64 = svc.painterImage(json);
+      } catch (e) {
+        return { error: `絵が無い: ${e?.message}`, sec, calls: calls.length };
+      }
+      const m = await inspectPng(base64ToBytes(b64));
+      return {
+        sec,
+        calls: calls.length,
+        statuses: calls.map((c) => c.status),
+        refs: refsMeta,
+        measure: m ? Object.fromEntries(Object.entries(m.measure).map(([k, v]) => [k, Math.round(v * 1000) / 1000])) : null,
+        lo: m?.lo ?? null,
+        verdict1: m ? m.verdict : 'unreadable',
+        png: `data:image/png;base64,${b64}`,
+      };
+    },
+    [job, refSpecs],
+  );
+}
+
+/** 写真の下書き（机の上の紙に、鉛筆でえびのにぎりの線画。JPEG） */
+async function sketchPhoto(page) {
+  return page.evaluate(() => {
+    const W = 1200;
+    const H = 900;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d');
+    g.fillStyle = '#4b3a2a';
+    g.fillRect(0, 0, W, H);
+    g.save();
+    g.translate(W / 2, H / 2);
+    g.rotate(-0.04);
+    g.shadowColor = 'rgba(0,0,0,0.4)';
+    g.shadowBlur = 30;
+    g.fillStyle = '#f3f0e8';
+    g.fillRect(-520, -390, 1040, 780);
+    g.shadowColor = 'transparent';
+    g.strokeStyle = '#2a2a30';
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.lineWidth = 6;
+    // しゃり
+    g.beginPath();
+    g.ellipse(0, 90, 300, 120, 0, 0, Math.PI * 2);
+    g.stroke();
+    // えび（体と、ひろげた尾）
+    g.beginPath();
+    g.moveTo(-320, 20);
+    g.bezierCurveTo(-200, -170, 180, -170, 300, -20);
+    g.bezierCurveTo(180, 60, -200, 60, -320, 20);
+    g.stroke();
+    g.beginPath();
+    g.moveTo(300, -20);
+    g.lineTo(400, -120);
+    g.lineTo(420, 20);
+    g.closePath();
+    g.stroke();
+    g.lineWidth = 4;
+    for (let i = -3; i <= 3; i += 1) {
+      g.beginPath();
+      g.moveTo(i * 70, -110);
+      g.quadraticCurveTo(i * 70 + 20, -40, i * 70, 30);
+      g.stroke();
+    }
+    // 顔（下書きの持ち味）
+    g.beginPath();
+    g.arc(-60, 130, 8, 0, Math.PI * 2);
+    g.arc(60, 130, 8, 0, Math.PI * 2);
+    g.fillStyle = '#2a2a30';
+    g.fill();
+    g.beginPath();
+    g.arc(0, 150, 26, 0.2, Math.PI - 0.2);
+    g.stroke();
+    g.restore();
+    return c.toDataURL('image/jpeg', 0.9);
+  });
+}
+
+/** 読みとり役の返事（最初のもの）から、案を取り出す */
+function planFrom(texts) {
+  for (const t of texts) {
+    try {
+      const p = JSON.parse(t);
+      if (p && p.kind) return p;
+    } catch {
+      /* 次 */
+    }
+  }
+  return null;
+}
+
+async function finishOnce(page, ART_REPERTOIRE, report) {
+  // (c) 写真の下書き + 見本を参照にした FINISH
+  const photo = await sketchPhoto(page);
+  save('c-input-photo.jpg', photo, OUT_ART);
+  const watercolor = ART_REPERTOIRE.find((r) => r.id === 'watercolor');
+  const c = await paintOnce(
+    page,
+    { label: 'えび', job: 'FINISH', subject: 'the pencil sketch in the first reference: a shrimp nigiri with a fanned tail and a small smiling face on the rice. Keep their idea, pose, proportions and the face.', styleLabel: watercolor.label, style: watercolor.style, colors: '#f07c4a shrimp, #f4efe6 rice', notes: '' },
+    [{ data: photo }, { sample: 'watercolor' }],
+  );
+  report('c-finish-photo', c);
+  check('(c) FINISH: 1 回で門番を通る（ok か cleaned。描き直しなし）', !c.error && ['ok', 'cleaned'].includes(c.verdict1), c.error ?? `${c.verdict1} ${JSON.stringify(c.measure)}`);
+  check('(c) FINISH: 絵の呼び出しは 1 回', c.calls === 1, String(c.calls));
+
+}
+
+async function aiartChecks(page, readerTexts, onlyFinish = false) {
+  const { ART_REPERTOIRE } = await page.evaluate(async () => {
+    const m = await import('/src/ai/prompts.ts');
+    return { ART_REPERTOIRE: m.ART_REPERTOIRE.map((r) => ({ id: r.id, label: r.label, group: r.group, style: r.style })) };
+  });
+  const clay = ART_REPERTOIRE.find((r) => r.id === 'clay');
+  const results = {};
+  const report = (name, r) => {
+    results[name] = r.error ? { error: r.error, sec: r.sec ?? null } : { sec: r.sec, calls: r.calls, statuses: r.statuses, refs: r.refs, measure: r.measure, lo: r.lo, verdict1: r.verdict1 };
+    console.log(`  … ${name}: ${JSON.stringify(results[name])}`);
+    if (r.png) save(`${name}.png`, r.png, OUT_ART);
+  };
+
+  if (onlyFinish) {
+    await finishOnce(page, ART_REPERTOIRE, report);
+    writeFileSync(OUT_ART + 'results-finish.json', JSON.stringify(results, null, 2));
+    return;
+  }
+  // (a) 見本を参照にした COMPANION（えび）
+  const a = await paintOnce(
+    page,
+    { label: 'えび', job: 'COMPANION', subject: 'one piece of shrimp (ebi) nigiri sushi, the tail fanned out, seen from a low three-quarter angle', styleLabel: clay.label, style: clay.style, colors: '#f07c4a shrimp orange, #ffffff stripes, #f4efe6 rice', notes: '' },
+    [{ sample: 'clay' }],
+  );
+  report('a-companion-sample', a);
+  check('(a) COMPANION: 1 回で門番を通る（ok か cleaned）', !a.error && ['ok', 'cleaned'].includes(a.verdict1), a.error ?? `${a.verdict1} ${JSON.stringify(a.measure)}`);
+  check('(a) COMPANION: 絵の呼び出しは 1 回', a.calls === 1, String(a.calls));
+
+  // (b) ルームの絵（(a) の絵 = 透明つき）を参照にした EDIT（線を太く）
+  if (a.png) {
+    const b = await paintOnce(
+      page,
+      { label: 'えび', job: 'EDIT', subject: 'the shrimp nigiri in the reference. Change: make every outline and contour line clearly thicker and darker. Keep the subject, pose, colours, style and size on the canvas exactly.', styleLabel: clay.label, style: clay.style, colors: '', notes: '' },
+      [{ data: a.png }],
+    );
+    report('b-edit-room', b);
+    check('(b) EDIT: 1 回で門番を通る（ok か cleaned）', !b.error && ['ok', 'cleaned'].includes(b.verdict1), b.error ?? `${b.verdict1} ${JSON.stringify(b.measure)}`);
+    check('(b) EDIT: 絵の呼び出しは 1 回', b.calls === 1, String(b.calls));
+  }
+
+  await finishOnce(page, ART_REPERTOIRE, report);
+
+  // ───── 読みとり役から通して ─────
+  const gatesFrom = (n) => page.evaluate((k) => window.__aiDemo.gates.slice(k).map((g) => ({ job: g.job, attempt: g.attempt, verdict: g.verdict, used: g.used, lo: g.lo ?? null, opaqueBand: g.measure?.opaqueBand ?? null, hazeP50: g.measure?.hazeP50 ?? null, rim: g.measure?.rim ?? null })), n);
+  await page.evaluate(() => window.__aiDemo.store.setArtStyle(null));
+  await new Promise((r) => setTimeout(r, 300));
+  let g0 = await page.evaluate(() => window.__aiDemo.gates.length);
+  let t0 = readerTexts.length;
+  const maguro = await askAndWait(page, 'まぐろのイラストがほしい', 'participant:A', null, '読みとり（まぐろ・タッチなし）');
+  const plan1 = planFrom(readerTexts.slice(t0));
+  const jobs1 = plan1?.art ?? [];
+  const groups1 = jobs1.map((j) => ART_REPERTOIRE.find((r) => r.label === j.styleLabel)?.group ?? `?${j.styleLabel}`);
+  console.log(`    jobs: ${JSON.stringify(jobs1.map((j) => [j.job, j.styleLabel]))} groups: ${JSON.stringify(groups1)}`);
+  const gates1 = await gatesFrom(g0);
+  console.log(`    門番: ${JSON.stringify(gates1)}`);
+  results.readerMaguro = { sec: maguro.sec, status: maguro.req?.status, jobs: jobs1.map((j) => [j.job, j.styleLabel]), groups: groups1, gates: gates1 };
+  check('読みとり（まぐろ）: NEW が 3 つ', jobs1.length === 3 && jobs1.every((j) => j.job === 'NEW'), JSON.stringify(jobs1.map((j) => j.job)));
+  check('読みとり（まぐろ）: group が 3 つともちがう（どれも棚のタッチ名）', new Set(groups1).size === 3 && groups1.every((x) => !x.startsWith('?')), JSON.stringify(groups1));
+  check('読みとり（まぐろ）: done', maguro.req?.status === 'done', maguro.req?.error);
+  let i = 0;
+  for (const card of (maguro.options?.cards ?? []).filter((x) => x.kind === 'image')) {
+    const r = await composite(page, card.assetId, '#ffffff');
+    save(`maguro-${++i}.png`, r.png, OUT_ART);
+  }
+
+  await page.evaluate(async () => {
+    const m = await import('/src/ai/styles.ts');
+    window.__aiDemo.store.setArtStyle(m.styleFromSample('clay'));
+  });
+  await new Promise((r) => setTimeout(r, 300));
+  g0 = await page.evaluate(() => window.__aiDemo.gates.length);
+  t0 = readerTexts.length;
+  const ebi = await askAndWait(page, 'えびとたまご', 'sticker', null, '読みとり（えびとたまご・ねんど）');
+  const plan2 = planFrom(readerTexts.slice(t0));
+  const jobs2 = plan2?.art ?? [];
+  const gates2 = await gatesFrom(g0);
+  console.log(`    jobs: ${JSON.stringify(jobs2.map((j) => [j.job, j.styleLabel, j.label]))}`);
+  console.log(`    門番: ${JSON.stringify(gates2)}`);
+  results.readerEbiTamago = { sec: ebi.sec, status: ebi.req?.status, jobs: jobs2.map((j) => [j.job, j.styleLabel, j.label]), gates: gates2 };
+  check('読みとり（えびとたまご）: COMPANION が 2 つ', jobs2.length === 2 && jobs2.every((j) => j.job === 'COMPANION'), JSON.stringify(jobs2.map((j) => j.job)));
+  check('読みとり（えびとたまご）: styleLabel が「ねんど」', jobs2.length > 0 && jobs2.every((j) => j.styleLabel === 'ねんど'), JSON.stringify(jobs2.map((j) => j.styleLabel)));
+  check('読みとり（えびとたまご）: done', ebi.req?.status === 'done', ebi.req?.error);
+  i = 0;
+  for (const card of (ebi.options?.cards ?? []).filter((x) => x.kind === 'image')) {
+    const r = await composite(page, card.assetId, '#ffffff');
+    save(`ebitamago-${++i}.png`, r.png, OUT_ART);
+  }
+  writeFileSync(OUT_ART + 'results.json', JSON.stringify(results, null, 2));
+}
+
 
 await withServer(PORT, async (base) => {
   // 外へは、この環境の決まった出口を通る
@@ -137,6 +376,18 @@ await withServer(PORT, async (base) => {
       const e = readerCalls.find((x) => x.req === r);
       if (e) e.end = Date.now();
     });
+    // 読みとり役の答えの文（JSON の案）だけを覚える
+    const readerTexts = [];
+    page.on('response', async (res) => {
+      try {
+        if (res.url() !== 'https://api.anthropic.com/v1/messages' || res.request().method() !== 'POST') return;
+        const j = await res.json();
+        const t = (j.content ?? []).filter((b) => b.type === 'text').map((b) => b.text).join('');
+        if (t) readerTexts.push(t);
+      } catch {
+        /* 読めなければ覚えない */
+      }
+    });
     await page.goto(`${base}/demo/ai.html?as=${HOST}`);
     await until(page, () => window.__aiDemo && window.__aiDemo.state().isHost, null, 15000);
     await page.fill('[data-k=anthropicKey]', anthropicKey);
@@ -146,6 +397,13 @@ await withServer(PORT, async (base) => {
 
     // ───── (a) 見た目（本物の probe: いまのポスターの絵・はみ出し・見直し） ─────
     const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7) ?? null;
+    if (only === 'aiart' || only === 'finish') {
+      await aiartChecks(page, readerTexts, only === 'finish');
+      const text = await page.evaluate(() => document.body.innerText);
+      check('画面に鍵が出ていない', !text.includes(anthropicKey.slice(0, 20)) && !text.includes(openaiKey.slice(0, 20)));
+      check('ページのエラー・コンソールのエラーが 0 件', errors.length === 0, errors.join('\n'));
+      return;
+    }
     if (only !== 'edit') {
     const look = await askAndWait(page, 'もっとあったかい感じにして', 'theme', null, '見た目');
     timings.lookTotal = look.sec;

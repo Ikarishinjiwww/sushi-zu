@@ -1,6 +1,310 @@
-/* 進行役の道具で、この直しの波で足したもの（app.module.css の .host* と同じ見た目の言葉で） */
+/*
+ * ホストメニュー。B2 の言葉: 白い面と 1px の細い線。影は使わない（引き出しそのものが浮いている）。
+ * 色がつくのは、ミント（できた・いまのステップ）と、注意の黄だけ。
+ */
 
-/* 鍵を逆の欄に入れたときの、小さな問いかけ */
+/* ───── 授業前の準備 ───── */
+.prep {
+  margin: 0 0 4px;
+}
+/* 部品の見出し（授業前の準備）を、下の「授業中に使うもの」「設定」と同じ大きさにそろえる */
+.prep h3 {
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head, 500);
+  font-size: var(--ui-fs-18);
+  letter-spacing: var(--ui-tracking-display);
+  color: var(--ui-ink);
+}
+/* 準備の続き（キーの欄）。準備の表のすぐ下に、細い線でつなぐ */
+.prepMore {
+  margin: 10px 0 0;
+  padding: 14px 16px 6px;
+  border-radius: var(--ui-r-md);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  scroll-margin-top: 12px;
+}
+.prepMore .section {
+  padding: 0;
+  border: 0;
+}
+
+/* ───── 大きなまとまり ───── */
+.group {
+  margin-top: 26px;
+}
+.groupTitle {
+  margin: 0;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head, 500);
+  font-size: var(--ui-fs-18);
+  letter-spacing: var(--ui-tracking-display);
+  line-height: 1.3;
+  color: var(--ui-ink);
+}
+.group > .groupTitle {
+  margin-bottom: 6px;
+}
+
+/* まとまりの中の 1 つ */
+.section {
+  padding: 14px 0 16px;
+  scroll-margin-top: 12px;
+}
+.section + .section {
+  border-top: 1px solid var(--ui-hair);
+}
+.sectionHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 8px;
+}
+.sectionTitle {
+  flex: 1;
+  margin: 0;
+  font-size: var(--ui-fs-15);
+  font-weight: 700;
+  letter-spacing: var(--ui-tracking);
+  color: var(--ui-ink);
+}
+
+/* ───── ステップ ───── */
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 2px 0 6px;
+  border-radius: 10px;
+}
+.step[data-now='true'] {
+  background: var(--ui-mint-pale);
+}
+.stepNo {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink-4);
+  color: var(--ui-ink-3);
+  font-family: var(--ui-font-num);
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+}
+.step[data-done='true'] .stepNo {
+  background: var(--ui-mint);
+  box-shadow: none;
+  color: #fff;
+}
+.step[data-now='true'] .stepNo {
+  box-shadow: inset 0 0 0 2px var(--ui-mint);
+  color: var(--ui-primary-ink);
+}
+.stepName {
+  flex: 1;
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.step[data-done='true'] .stepName {
+  color: var(--ui-ink-3);
+  font-weight: 500;
+}
+.nowTag {
+  margin-right: 8px;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-primary-ink);
+}
+
+/* ───── タイマー ───── */
+.timer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--ui-r-md);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+}
+.timerIcon {
+  display: inline-flex;
+  color: var(--ui-ink-3);
+}
+.timerText {
+  font-family: var(--ui-font-num);
+  font-size: var(--ui-fs-18);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-ink);
+  white-space: nowrap;
+}
+.timer[data-stopped='true'] .timerText {
+  font-family: var(--ui-font);
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  color: var(--ui-ink-3);
+}
+/* 超過しても赤くしない・点滅させない（設計 2 章） */
+.timer[data-over='true'] .timerText {
+  font-family: var(--ui-font);
+  font-size: var(--ui-fs-14);
+  color: var(--ui-ink-2);
+}
+.timerFoot {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+.lock {
+  margin-top: 10px;
+}
+.grow {
+  flex: 1;
+}
+
+/* ───── メンバー ───── */
+.conn {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.6;
+  color: var(--ui-ink-2);
+}
+.qrBox {
+  display: grid;
+  place-items: center;
+  padding: 4px 0 8px;
+}
+
+/* ───── 設定（ふだんは閉じておく） ───── */
+.settings {
+  margin-top: 22px;
+  border-top: 1px solid var(--ui-hair);
+}
+.settingsHead {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 64px;
+  padding: 12px 4px;
+  cursor: pointer;
+  border-radius: var(--ui-r-md);
+}
+.settingsHead:hover .chev {
+  color: var(--ui-ink);
+}
+.settingsHead:focus-visible {
+  box-shadow: var(--ui-focus-ring);
+}
+.settingsText {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.settingsSub {
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-3);
+}
+.chev {
+  flex: none;
+  color: var(--ui-ink-3);
+  transition: transform var(--ui-d) var(--ui-ease);
+}
+.settings[data-open='true'] .chev {
+  transform: rotate(180deg);
+}
+.settingsBody {
+  padding-bottom: 8px;
+}
+.settingsBody > * + * {
+  border-top: 1px solid var(--ui-hair);
+}
+.settingsBody > .stamp {
+  border-top: 0;
+}
+
+/* ───── 小さな部品 ───── */
+.after {
+  margin-top: 12px;
+}
+.note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: var(--ui-fs-12);
+  line-height: 1.6;
+  color: var(--ui-ink-3);
+}
+.line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 8px;
+  font-size: var(--ui-fs-13);
+  line-height: 1.6;
+  color: var(--ui-ink-2);
+}
+.mono {
+  font-family: ui-monospace, 'SFMono-Regular', Consolas, monospace;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+.gap {
+  height: 12px;
+}
+.testList {
+  margin: 6px 0 10px;
+  padding: 0;
+  list-style: none;
+  font-size: var(--ui-fs-13);
+  line-height: 1.6;
+}
+.testList > li {
+  position: relative;
+  padding-left: 18px;
+}
+.testList > li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 0.6em;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-danger);
+}
+.testList > li[data-ok='true']::before {
+  background: var(--ui-mint);
+}
+
+/* キーを逆の欄に入れたときの、小さな問いかけ */
 .keySwap {
   display: flex;
   align-items: center;
@@ -9,8 +313,8 @@
   margin: 2px 0 10px;
   padding: 8px 8px 8px 12px;
   border-radius: 12px;
-  background: var(--ui-tamago-100);
-  color: var(--ui-tamago-ink);
+  background: var(--ui-warn-mist);
+  color: var(--ui-warn);
   font-size: var(--ui-fs-13);
   font-weight: 700;
 }
@@ -18,29 +322,21 @@
   flex: 1 1 160px;
 }
 
-/* 引きつぎをたずねるときの、小さな添え書き */
-.note {
-  margin: 0;
-  font-size: var(--ui-fs-12);
-  line-height: 1.6;
-  color: var(--ui-ink-3);
-}
-
-/* 部屋のまもり: 結果の札 */
+/* セキュリティの確認: 結果 */
 .rules {
   margin-top: 10px;
   padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--ui-shari-2);
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
   font-size: var(--ui-fs-13);
   line-height: 1.6;
 }
 .rules[data-state='good'] {
-  background: var(--ui-wasabi-100);
+  background: var(--ui-ok-mist);
 }
 .rules[data-state='old'],
 .rules[data-state='wrong'] {
-  background: var(--ui-tamago-100);
+  background: var(--ui-warn-mist);
 }
 .rulesText {
   margin: 0 0 6px;
@@ -49,12 +345,12 @@
 }
 .rules[data-state='good'] .rulesText {
   margin: 0;
-  color: var(--ui-wasabi);
+  color: var(--ui-ok);
 }
 .rulesFailed {
   margin: 0 0 6px;
   font-size: var(--ui-fs-12);
-  color: var(--ui-maguro);
+  color: var(--ui-danger);
 }
 .rulesHow {
   margin: 6px 0 0;
@@ -62,12 +358,63 @@
   color: var(--ui-ink-2);
 }
 
-/* 版の印: 引き出しのいちばん下に、小さく静かに */
+/* 引きつぎをたずねるときの、小さな添え書き */
+.claimNote {
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.6;
+  color: var(--ui-ink-3);
+}
+
+/* 版の印: いちばん下に、小さく静かに */
 .stamp {
-  margin: 20px 0 4px;
+  margin: 16px 0 4px;
   text-align: center;
-  font-size: var(--ui-fs-12, 12px);
-  color: var(--ui-ink-3, #8a8178);
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
+}
+
+/* 「メンバーにも表示する」（任意）: 準備の表のすぐ下に、細い線で区切って */
+.share {
+  padding: 10px 0 12px 36px;
+  border-bottom: 1px solid var(--ui-hair);
+}
+
+/* 授業中（ステップ2から）の「授業前の準備」: たたんだ 1 行。赤い数で目立たせない */
+.prepFold {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  text-align: left;
+  cursor: pointer;
+}
+.prepFold:hover {
+  color: var(--ui-ink);
+}
+.prepFold:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
+  border-radius: var(--ui-r-sm);
+}
+.prepFold[aria-expanded='true'] .chev {
+  transform: rotate(180deg);
+}
+.prepCalm[hidden] {
+  display: none;
+}
+/* 開いたときは、部品の見出し（「授業前の準備 あとN件」）を出さない。上のたたんだ行が見出しの代わり */
+.prepCalm > section > div:first-child {
+  display: none;
 }

@@ -59,7 +59,7 @@ export async function saveProject(store: RoomStore, onProgress?: Progress): Prom
     file = await store.exportProject(onProgress);
   } catch (e) {
     console.warn('[project] 書き出せなかった', e);
-    return { ok: false, reason: '絵を集められなかった。もう一度ためして' };
+    return { ok: false, reason: 'イラストを準備できませんでした。もう一度お試しください' };
   }
   const name = `sushi-poster-${stamp()}.json`;
   let blob: Blob;
@@ -67,27 +67,27 @@ export async function saveProject(store: RoomStore, onProgress?: Progress): Prom
     blob = projectBlob(file);
   } catch (e) {
     console.warn('[project] まとめられなかった', e);
-    return { ok: false, reason: 'ファイルにまとめられなかった。もう一度ためして' };
+    return { ok: false, reason: 'ファイルを作成できませんでした。もう一度お試しください' };
   }
-  if (!downloadBlob(name, blob)) return { ok: false, reason: 'ファイルを保存できなかった。もう一度ためして' };
+  if (!downloadBlob(name, blob)) return { ok: false, reason: 'ファイルを書き出せませんでした。もう一度お試しください' };
   return { ok: true, assets: Array.isArray(file.assets) ? file.assets.length : 0, name };
 }
 
 /** ファイルを読んで、形だけ確かめる（中身の検査は importProject） */
 export async function readProjectFile(f: Blob): Promise<{ ok: true; data: unknown } | { ok: false; reason: string }> {
-  if (!f || typeof f.size !== 'number') return { ok: false, reason: 'ファイルを読めなかった' };
-  if (f.size > PROJECT_MAX_BYTES) return { ok: false, reason: 'ファイルが大きすぎる。のこした作品のファイル（.json）を選んで' };
+  if (!f || typeof f.size !== 'number') return { ok: false, reason: 'ファイルを読み込めませんでした' };
+  if (f.size > PROJECT_MAX_BYTES) return { ok: false, reason: 'ファイルが大きすぎます。書き出したファイル（.json）を選んでください' };
   try {
     const data = JSON.parse(await f.text()) as unknown;
-    if (!data || typeof data !== 'object') return { ok: false, reason: '作品のファイルとして読めなかった。のこした .json を選んで' };
+    if (!data || typeof data !== 'object') return { ok: false, reason: 'このファイルは読み込めません。書き出したファイル（.json）を選んでください' };
     return { ok: true, data };
   } catch {
-    return { ok: false, reason: '作品のファイルとして読めなかった。のこした .json を選んで' };
+    return { ok: false, reason: 'このファイルは読み込めません。書き出したファイル（.json）を選んでください' };
   }
 }
 
 /** 結果のことば（「絵 12 枚といっしょに開いた」など） */
 export function openedText(r: { assets: number; skipped: number }): string {
-  const main = r.assets > 0 ? `絵 ${r.assets} 枚といっしょに開いた` : '開いた';
-  return r.skipped > 0 ? `${main}。入らなかった絵が ${r.skipped} 枚ある` : main;
+  const main = r.assets > 0 ? `イラスト${r.assets}個を含めて読み込みました` : '読み込みました';
+  return r.skipped > 0 ? `${main}。読み込めなかったイラストが${r.skipped}個あります` : main;
 }

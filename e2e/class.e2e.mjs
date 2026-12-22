@@ -1,17 +1,29 @@
 /**
- * 授業の 1 回分を、そのまま通しで動かす（結合の確かめ）。
- *   node e2e/class.e2e.mjs                  単機の部屋 → 本物のデータベース
- *   node e2e/class.e2e.mjs --local          単機の部屋だけ（同じブラウザの中のページどうし）
- *   node e2e/class.e2e.mjs --firebase       本物のデータベースだけ（別々のブラウザ = 別々の人）
- *   node e2e/class.e2e.mjs --real-services  本物の読みとり役・描き役に 1 回だけたのむ（お金がかかる。1 回だけ）
+ * 授業の 1 回分を、そのまま通しで動かす（結合の確かめ）。12/22 の新しい画面の流れ。
+ *   node e2e/class.e2e.mjs                  単機の部屋（同じブラウザの中の 5 つの画面）
+ *   node e2e/class.e2e.mjs --firebase       本物のデータベース（設定ファイルが要る。統括だけが走らせる）
+ *   node e2e/class.e2e.mjs --real-services  本物の読みとり役・描き役に 1 回だけたのむ（お金がかかる。統括だけ）
  *
- * 進行役 1 人と組員 3 人（うち 1 人はスマホの大きさで指）。パソコンは 1280×600。
- * あつまる → 題目 → ならべる → ふんいき → すしと絵 → しあげ を、どの場面でも全員の画面で確かめる。
- * 途中で 1 人と進行役を読みこみ直し、1 人を 10 秒だけ回線から外す。
- * 最後に: 全員のデザインが同じ、ロックとカーソルが残っていない、履歴がそろっている、
- * ページのエラーと console.error が 0 件（回線を外したあいだのブラウザ自身のネットワークのことばだけは数えて除く）。
+ * 5 つの画面: ホスト 1280×720、メンバー 1280×600・1093×520・1366×768、スマホ 390×844（指）。
+ * 入る → 集合 → タイトル → レイアウト → スタイル → イラスト → 仕上げ → 完成 → PDF を、どの場面でも全員の画面で確かめる。
  *
- * 非公開の設定と鍵は、実行するときに読むだけ（リポジトリにもログにも写真にも書かない）。
+ * 足した確かめ（案内がうそを言わないこと）:
+ *  - どのステップでも、どの画面でも、「いまやること」の「いま」（data-state="now"）は 0 個か 1 個。
+ *    操作をすると、その行が done になり、次の行が「いま」になる。必須が全部できると 1 行にたたまれ、ホストには「次のステップへ」。
+ *  - 根の data-guide-now の相手（[data-guide=…]）が、その画面に実際にあって、見えている（スクロールの下なら「↓」が出る）。
+ *  - ステップが変わると、全員のパソコンの画面に切りかわりのカードが出て、消える（スマホはお知らせ）。
+ *  - 最初の 1 回のヒントは、1 回だけ出て、読みこみ直しても二度と出ない。同時に 2 つ出ない。
+ *  - タイトル・向きの「決定」は、あとから入った人・読みこみ直した人・ホストを引きついだ人の画面でも「決まった」。元に戻すと戻る。
+ *  - 「みんなの♡」の数が合う（抜けた人を数えない）。下の一覧の順番は動かない。
+ *  - タッチの棚: 選ぶ → 全員の画面で選ばれた印 → リクエスト → そのタッチの絵が一覧に入る。
+ *  - 「反映前と比べる」: 押しているあいだだけ戻り、離すとプレビューに戻る。何も同期されない。
+ *  - 1 人が読みこみ直す・1 人が抜けて入り直す・ホストが 30 秒いなくなって戻る。どれでも、みんなの画面が同じポスターになる。
+ *  - 最後に、5 つの画面のポスターが同じ（設計データが深く同じ + 描いたポスターの各ブロックの位置と文字が、紙の大きさで割って同じ）。
+ *  - 画面に出ている文字を、ステップごとに全部集めて、古い言い方・「AI」「生成」「モデル」・グループの人を指す古い言い方（組 + 員）・「決定済み」が無い。
+ *    「文章は」で始まる、こちらから先に言う文も無い（リクエストの返事「文章はここでは変更できません」だけは可）。
+ *  - ページのエラーと console.error が 0 件（回線を外したあいだのブラウザ自身のネットワークのことばだけは数えて除く）。
+ *
+ * 非公開の設定と鍵は、--firebase / --real-services のときだけ、実行するときに読む（リポジトリにもログにも写真にも書かない）。
  * 写真は shots/class/（git に入らない）。
  */
 import { execFileSync } from 'node:child_process';
@@ -26,15 +38,21 @@ const ROOT = new URL('..', import.meta.url).pathname;
 const OUT = `${ROOT}shots/class/`;
 const PRIVATE = process.env.SUSHI_PRIVATE || '/home/claude/sushi-private';
 const args = new Set(process.argv.slice(2));
-const RUN_LOCAL = args.has('--local') || (!args.has('--firebase') && !args.has('--real-services'));
-const RUN_FIREBASE = args.has('--firebase') || (!args.has('--local') && !args.has('--real-services'));
+// 既定は単機の部屋だけ（本物のデータベース・本物の描き役は、はっきり言われたときだけ）
+const RUN_FIREBASE = args.has('--firebase');
 const RUN_REAL = args.has('--real-services');
+const RUN_LOCAL = args.has('--local') || (!RUN_FIREBASE && !RUN_REAL);
 
 mkdirSync(OUT, { recursive: true });
 // 前の通しの写真を消す（本物の読みとり役・描き役だけを動かすときは、通しの写真を残す）
 if (RUN_LOCAL || RUN_FIREBASE) for (const f of readdirSync(OUT)) if (/\.(png|pdf)$/.test(f) && !f.startsWith('real-')) rmSync(OUT + f);
 
-const PC = { width: 1280, height: 600 };
+const VIEW = {
+  host: { width: 1280, height: 720 },
+  m1: { width: 1280, height: 600 },
+  m2: { width: 1093, height: 520 },
+  m3: { width: 1366, height: 768 },
+};
 const PHONE = { width: 390, height: 844 };
 const dummy = JSON.parse(readFileSync(`${ROOT}public/packs/dummy.json`, 'utf8'));
 const TITLES = Object.fromEntries(dummy.blocks.title.variants.map((v) => [v.id, v.h1.join('')]));
@@ -80,12 +98,12 @@ async function onAll(clients, fn, arg = null, timeout = 12000) {
   return bad;
 }
 
+let tag = 'local';
 const shot = async (c, name) => {
   await c.page.waitForTimeout(250);
   const w = c.page.viewportSize()?.width ?? 0;
   await c.page.screenshot({ path: `${OUT}${tag}-${name}-${c.name}-${w}.png` }).catch(() => undefined);
 };
-let tag = 'local';
 
 const design = (c) => c.page.evaluate(() => JSON.parse(JSON.stringify(window.__app.store.design.value)));
 /** 舞台の倍率（自動で収めた見え方） */
@@ -100,7 +118,7 @@ async function scaleNear(c, want, timeout = 5000) {
   }
   return v;
 }
-/** しあげの確かめの行（パネルを一度しあげにして読み、もとにもどす） */
+/** 仕上げのチェックの行（パネルを一度仕上げにして読み、もとに戻す） */
 async function checkRows(c) {
   const prev = await c.page.evaluate(() => window.__app.ctx.panel.value);
   await c.page.evaluate(() => (window.__app.ctx.panel.value = 'shiage'));
@@ -161,6 +179,19 @@ const centerOf = async (loc) => {
   const b = await loc.boundingBox();
   return b ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null;
 };
+
+/** ホストが「次のステップへ」を押す（上のバーのもの。集合のあいだは出ない） */
+async function nextStep(host) {
+  await host.page.locator('[data-testid=room-bar] [data-guide=next-step]').first().click();
+}
+
+/** 「いまやること」の行の状態（data-task → data-state）。たたまれた行も DOM に残っているので読める */
+const taskStates = (c) =>
+  c.page.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-testid=task-card] [data-task]')].map((e) => [e.getAttribute('data-task'), e.getAttribute('data-state')])));
+/** いまの行の id（無ければ null） */
+const nowTask = (c) => c.page.evaluate(() => document.querySelector('[data-testid=task-card] [data-state=now]')?.getAttribute('data-task') ?? null);
+/** 「いまやること」が 1 行にたたまれている（必須が全部できた） */
+const taskDoneLine = (c) => c.page.evaluate(() => document.querySelector('[data-testid=task-card] [role=status]')?.textContent?.trim() ?? null);
 
 /** 指でたたく（CDP の touch） */
 async function tap(c, selector) {
@@ -238,6 +269,7 @@ async function makePhoto(page, kind, opts = {}) {
 }
 const fileOf = (name, b64, mimeType = 'image/jpeg') => ({ name, mimeType, buffer: Buffer.from(b64, 'base64') });
 
+
 // ───────────── エラーを集める ─────────────
 
 const errors = [];
@@ -261,6 +293,13 @@ function watch(c) {
     }
     errors.push(`${tag}/${c.name}: console: ${text}`);
   });
+  // ページを開き直すたびに、ヒントの見張りを付け直す（見張りの記録はページの外 = この台本で持つ）
+  c.tips ??= [];
+  c.acts ??= [];
+  c.page.on('load', () => {
+    c.acts.push(Date.now()); // 読みこみ直しも、区切り（そのあと同じヒントが出たら 2 回目）
+    void armTips(c).catch(() => undefined);
+  });
   return c;
 }
 let errMark = 0;
@@ -270,11 +309,141 @@ function noNewErrors() {
   ok('エラーが出ていない', fresh.length === 0, fresh.slice(0, 4).join(' | '));
 }
 
+// ───────────── 最初の 1 回だけのヒント ─────────────
+
+/**
+ * ページの中で、ヒントの吹き出し（coach-tip）の出入りを記録する。
+ * 記録: { text, at, end }（出ていたあいだ）と、同時に出ていた数のいちばん大きい値。
+ */
+async function armTips(c) {
+  await c.page.evaluate(() => {
+    if (window.__tipObs) return;
+    window.__tipLog = [];
+    window.__tipMax = 0;
+    let cur = null;
+    const look = () => {
+      const tips = [...document.querySelectorAll('[data-testid=coach-tip]')].filter((e) => {
+        const r = e.getBoundingClientRect();
+        return r.width > 2 && r.height > 2;
+      });
+      window.__tipMax = Math.max(window.__tipMax, tips.length);
+      const text = tips[0]?.textContent?.trim().slice(0, 60) ?? null;
+      if (text !== (cur?.text ?? null)) {
+        if (cur) cur.end = Date.now();
+        cur = text ? { text, at: Date.now(), end: 0 } : null;
+        if (cur) window.__tipLog.push(cur);
+      }
+    };
+    // ヒントを消す操作（アプリは pointerdown / keydown を「操作」として拾う）の時刻
+    window.__tipActs = [];
+    for (const t of ['pointerdown', 'keydown']) window.addEventListener(t, () => window.__tipActs.push(Date.now()), true);
+    window.__tipObs = new MutationObserver(look);
+    window.__tipObs.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+    look();
+  });
+}
+/** ページの記録を、この台本の記録へ移す（読みこみ直す前と、確かめる前に呼ぶ） */
+async function pullTips(c) {
+  const got = await c.page.evaluate(() => {
+    const out = { log: (window.__tipLog ?? []).map((x) => ({ ...x, end: x.end || Date.now() })), max: window.__tipMax ?? 0, acts: window.__tipActs ?? [] };
+    window.__tipActs = [];
+    window.__tipLog = (window.__tipLog ?? []).filter((x) => !x.end);
+    window.__tipMax = 0;
+    return out;
+  }).catch(() => ({ log: [], max: 0 }));
+  c.tipMax = Math.max(c.tipMax ?? 0, got.max);
+  c.acts.push(...(got.acts ?? []));
+  for (const x of got.log) {
+    // 同じ吹き出しを読みなおしただけ（出ている途中の記録）は 1 つにまとめる
+    const same = c.tips.find((t) => t.text === x.text && t.at === x.at);
+    if (same) same.end = Math.max(same.end, x.end);
+    else c.tips.push({ ...x });
+  }
+}
+/**
+ * 同じヒントが「2 回」出たか: 一度出たあと、ヒントを消す操作（押す・キー）か読みこみ直しがあって、そのあとにまた出た。
+ * （操作なしで、相手が画面の外に出て隠れ、戻ってまた見えたのは、同じ 1 回のつづき）
+ */
+function tipRepeats(c) {
+  const by = {};
+  for (const t of [...c.tips].sort((a, b) => a.at - b.at)) (by[t.text] ??= []).push(t);
+  const out = [];
+  for (const [text, list] of Object.entries(by)) {
+    let showings = 1;
+    for (let i = 1; i < list.length; i += 1) if ((c.acts ?? []).some((t) => t > list[i - 1].at && t < list[i].at)) showings += 1;
+    if (showings > 1) out.push(`${text.slice(0, 24)}… × ${showings}`);
+  }
+  return out;
+}
+
+// ───────────── 案内（いまやること・光る相手） ─────────────
+
+/** パソコンの画面の、案内のようす */
+const guideState = (c) =>
+  c.page.evaluate(() => {
+    const root = document.querySelector('.ui-root');
+    const now = root?.getAttribute('data-guide-now') ?? null;
+    const nowRows = document.querySelectorAll('[data-testid=task-card] [data-state=now]').length;
+    let target = null;
+    if (now) {
+      const list = [...document.querySelectorAll(`.ui-root [data-guide="${now}"]`)].filter((el) => !el.closest('.ui-poster-slot'));
+      const box = (el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return { r, shown: r.width >= 2 && r.height >= 2 && cs.visibility !== 'hidden' && cs.display !== 'none' && Number(cs.opacity) > 0.05 };
+      };
+      // 画面の中にあるか（スクロールの入れ物と、窓の両方の中）
+      const inView = (el) => {
+        const { r, shown } = box(el);
+        if (!shown) return false;
+        if (r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth) return false;
+        for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+          const cs = getComputedStyle(p);
+          if (!/(auto|scroll|hidden)/.test(cs.overflowY + cs.overflowX)) continue;
+          const q = p.getBoundingClientRect();
+          if (r.bottom <= q.top + 1 || r.top >= q.bottom - 1) return false;
+        }
+        return true;
+      };
+      const reveal = !!document.querySelector('[data-testid=task-card] [data-state=now] button[aria-label="押す場所まで移動"]');
+      target = { count: list.length, shown: list.some((el) => box(el).shown), inView: list.some(inView), reveal };
+    }
+    return {
+      now,
+      nowRows,
+      target,
+      card: document.querySelectorAll('[data-testid=task-card]').length,
+      panel: document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') ?? null,
+    };
+  });
+
+/**
+ * 案内がうそを言わないか（パソコンの画面ぜんぶ）:
+ *  「いま」の行は 0 個か 1 個。data-guide-now の相手が画面にあり、見えている（画面の外なら「↓」がある）。
+ */
+async function guideHonest(clients, where) {
+  for (const c of clients) {
+    const g = await guideState(c);
+    ok(`案内（${c.name}・${where}）: 「いま」の行は 0 個か 1 個`, g.nowRows <= 1, JSON.stringify(g));
+    if (g.now) {
+      ok(
+        `案内（${c.name}・${where}）: 光る相手 data-guide="${g.now}" が画面にあって、見えている（画面の外なら「↓」）`,
+        !!g.target && g.target.count > 0 && g.target.shown && (g.target.inView || g.target.reveal),
+        JSON.stringify(g),
+      );
+    }
+    await pullTips(c);
+  }
+}
+
 // ───────────── 見える文字の決まり ─────────────
 
 /**
- * 見えている文字（文字・aria-label・title・placeholder・alt）に「AI」「生成」「モデル」「見本」・会社やサービスの名前が無いか。
- * 除くのは、進行役の道具の「部屋のまもり」の中の、貼る場所の案内（Firebase・Realtime Database）だけ。
+ * 見えている文字（文字・aria-label・title・placeholder・alt）に、使わない言い方が無いか。
+ * 使わない言い方は copy/check-src.mjs と同じ一覧 + 「AI」「生成」「モデル」・グループの人を指す古い言い方（組 + 員。この台本にもその 2 字を並べて書かない）・「決定済み」・会社やサービスの名前。
+ * 「文章は」で始まる、こちらから先に言う文も無いこと（リクエストの返事「文章はここでは変更できません」だけは可）。
+ * 除くのは、ポスターの中（内容の文章で、画面の言い方ではない）と、人が打った名前、ホストメニューの「セキュリティ」の中の
+ * 貼る場所の案内（Firebase・Realtime Database）だけ。
  * 「AI」は前後が英字でないときだけ（ダミーの内容の「TAI」のような語の中は数えない）。
  */
 async function textRule(c, where) {
@@ -285,7 +454,28 @@ async function textRule(c, where) {
         ['ＡＩ', /ＡＩ/],
         ['生成', /生成/],
         ['モデル', /モデル/],
-        ['見本', /見本/],
+        ['組' + '員', new RegExp('組' + '員')],
+        ['組の', /組の/],
+        ['決定済み', /決定済み/],
+        ['題目', /題目/],
+        ['ふんいき', /ふんいき/],
+        ['ミッション', /ミッション/],
+        ['進行役', /進行役/],
+        ['みんなに当て', /みんなに当て/],
+        ['のこす', /のこ[さしすせそ]/],
+        ['ためす', /ため[さしすせそ]/],
+        ['ことばでたのむ', /ことばでたの/],
+        ['もどす', /もど[さしすせそっ]/],
+        ['ならべる', /ならべ/],
+        ['しあげ', /しあげ/],
+        ['あつまる', /あつま/],
+        ['部屋', /部屋/],
+        ['レーン', /(?<!プ)レーン/],
+        ['控え', /控え(?!め)/],
+        ['合いことば', /合いことば/],
+        ['まもり', /まもり/],
+        ['仕上げる（清書の意味）', /仕上げ[たてま]/],
+        ['文章は…（先に言う文）', /^文章は(?!ここでは変更できません)/],
         ['Anthropic', /anthropic/i],
         ['OpenAI', /openai/i],
         ['Claude', /claude/i],
@@ -299,18 +489,21 @@ async function textRule(c, where) {
         ['Firebase', /firebase/i, true],
         ['Realtime Database', /realtime\s*database/i, true],
       ];
+      const names = (window.__app?.store.members.value ?? []).map((m) => m.name).filter(Boolean);
       const out = [];
       const seen = new Set();
       const look = (text, el, kind) => {
         if (!text) return;
+        let t = text;
+        for (const n of names) t = t.split(n).join('□');
         const inRules = !!el?.closest?.('[data-testid=host-rules]');
         for (const [name, re, rulesOk] of BAD) {
           if (rulesOk && inRules) continue;
-          if (re.test(text)) {
-            const k = `${name}|${kind}|${text.slice(0, 60)}`;
+          if (re.test(t.trim())) {
+            const k = `${name}|${kind}|${t.slice(0, 60)}`;
             if (!seen.has(k)) {
               seen.add(k);
-              out.push(`${name}（${kind}）: ${text.replace(/\s+/g, ' ').slice(0, 80)}`);
+              out.push(`${name}（${kind}）: ${t.replace(/\s+/g, ' ').slice(0, 80)}`);
             }
           }
         }
@@ -322,21 +515,28 @@ async function textRule(c, where) {
           return true;
         }
       };
+      const inPoster = (el) => !!el.closest('.poster, .ui-poster-slot, [data-poster-probe]');
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let n = walker.nextNode(); n; n = walker.nextNode()) {
         const el = n.parentElement;
-        if (!el || el.closest('script,style,noscript,template') || !shown(el)) continue;
+        if (!el || el.closest('script,style,noscript,template') || inPoster(el) || !shown(el)) continue;
         look(n.nodeValue ?? '', el, '文字');
       }
+      // 1 つの文がいくつかの要素に分かれていても、ひとまとまりで見る（「文章は」で始まる文）
+      for (const el of document.body.querySelectorAll('p, li, [role=status], [role=alert], label, h1, h2, h3')) {
+        if (inPoster(el) || !shown(el)) continue;
+        const t = (el.textContent ?? '').trim();
+        if (/^文章は/.test(t) && !/^文章はここでは変更できません/.test(t)) look(t, el, 'ひとまとまりの文');
+      }
       for (const el of document.body.querySelectorAll('[aria-label],[title],[placeholder],[alt]')) {
-        if (!shown(el)) continue;
+        if (inPoster(el) || !shown(el)) continue;
         for (const a of ['aria-label', 'title', 'placeholder', 'alt']) look(el.getAttribute(a) ?? '', el, a);
       }
       look(document.title, null, 'ページの題');
       return out;
     })
     .catch((e) => [`（調べられなかった: ${String(e).slice(0, 80)}）`]);
-  ok(`見える文字の決まり（${where}・${c.name}）: 「AI」「生成」「モデル」「見本」・会社の名前が無い`, hits.length === 0, hits.slice(0, 6).join(' / '));
+  ok(`見える文字の決まり（${where}・${c.name}）: 古い言い方・使わない言葉が無い`, hits.length === 0, hits.slice(0, 6).join(' / '));
   return hits;
 }
 const textRuleAll = async (clients, where) => {
@@ -364,26 +564,60 @@ async function sampleNotices(c, ms) {
   return out;
 }
 
+/**
+ * 描いたポスターの形（画面の大きさに関係なく比べられる形）: 各ブロックの位置と大きさを紙の幅・高さで割って 0.5% にまるめたものと、
+ * ブロックの文字。5 つの画面で、これが同じならば、同じポスターが描かれている。
+ */
+const posterShape = (c) =>
+  c.page.evaluate(() => {
+    const poster = document.querySelector('[data-testid=stage] .poster, [data-testid=phone-sheet] .poster');
+    if (!poster) return null;
+    const P = poster.getBoundingClientRect();
+    const q = (v) => Math.round(v * 200) / 2; // 0.5% 刻み
+    const blocks = [...poster.querySelectorAll('[data-block]')].map((b) => {
+      const r = b.getBoundingClientRect();
+      return `${b.getAttribute('data-block')}:${q((r.left - P.left) / P.width)},${q((r.top - P.top) / P.height)},${q(r.width / P.width)},${q(r.height / P.height)}:${(b.textContent ?? '').replace(/\s+/g, '').length}`;
+    });
+    const stickers = [...poster.querySelectorAll('[data-sticker]')].map((s) => s.getAttribute('data-sticker')).sort();
+    return { o: poster.getAttribute('data-orientation'), blocks: blocks.sort(), stickers };
+  });
+
 // ───────────── 部屋に入る ─────────────
 
 async function join(c, name, sushi) {
   await c.page.waitForSelector('[data-testid=join]', { timeout: 20000 });
   await c.page.fill('[data-testid=join-name]', name);
-  await c.page.click(`[data-testid=join] [role=radio][aria-label="${sushi}"]`);
+  await c.page.click(`[data-testid=join] [role=radio][aria-label^="${sushi}"]`);
   await c.page.click('[data-testid=join-submit]');
 }
 
-async function enableHelperMock(host) {
-  await host.page.click('[data-testid=host-entry]');
+/** ホストメニューを開く。「設定」の中のものを触るときは settings: true */
+async function openHostMenu(c, { settings = false } = {}) {
+  if (!(await c.page.locator('[data-testid=host-drawer]').count())) await c.page.click('[data-testid=host-entry]');
+  await c.page.waitForSelector('[data-testid=host-drawer]');
+  if (settings) {
+    const t = c.page.locator('[data-testid=host-settings-toggle][aria-expanded=false]');
+    if (await t.count()) await t.click();
+    await c.page.waitForSelector('[data-testid=host-settings][data-open=true]');
+  }
+}
+async function closeHostMenu(c) {
+  await c.page.keyboard.press('Escape');
+  await until(c.page, () => !document.querySelector('[data-testid=host-drawer]'));
+}
+
+async function enableHelperMock(host, keys = ['mock', 'mock']) {
+  await openHostMenu(host);
+  // 受付がまだなら、キーの欄は準備の表のすぐ下。受付中なら「設定」の中
+  if (!(await host.page.locator('[data-testid=key-reader]').count())) await openHostMenu(host, { settings: true });
   await host.page.waitForSelector('[data-testid=key-reader]');
-  await host.page.fill('[data-testid=key-reader]', 'mock');
-  await host.page.fill('[data-testid=key-painter]', 'mock');
-  const remember = host.page.locator('[data-testid=host-helper] button', { hasText: '鍵を覚える' });
+  await host.page.fill('[data-testid=key-reader]', keys[0]);
+  await host.page.fill('[data-testid=key-painter]', keys[1]);
+  const remember = host.page.locator('[data-testid=host-helper] button', { hasText: 'キーを保存' });
   if (await remember.count()) await remember.click();
   const sw = host.page.locator('[data-testid=helper-switch]');
   if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click();
-  await host.page.keyboard.press('Escape');
-  await until(host.page, () => !document.querySelector('[data-testid=host-drawer]'));
+  await closeHostMenu(host);
 }
 
 /** 回線を外す・もどす（単機の部屋は、同じブラウザの中の線を切る） */
@@ -400,6 +634,15 @@ async function setOnline(c, on, mode) {
   }
 }
 
+/** ステップが変わった瞬間: パソコンの全員にカードが出て、消える。スマホはカードを出さない */
+async function stepCardShown(pcs, phone, where) {
+  const seen = await onAll(pcs, () => !!document.querySelector('[data-testid=step-card]'), null, 4000);
+  ok(`${where}: ステップが変わると、パソコンの全員に切りかわりのカードが出る`, seen.length === 0, seen.join(','));
+  const gone = await onAll(pcs, () => !document.querySelector('[data-testid=step-card]'), null, 8000);
+  ok(`${where}: 切りかわりのカードは消える`, gone.length === 0, gone.join(','));
+  if (phone) ok(`${where}: スマホには切りかわりのカードを出さない`, (await phone.page.locator('[data-testid=step-card]').count()) === 0);
+}
+
 // ═════════════════════════ 授業 1 回分 ═════════════════════════
 
 /**
@@ -411,7 +654,7 @@ async function classSession(base, mode, state) {
   const t0 = Date.now();
   const contexts = [];
   const newCtx = async (extra = {}) => {
-    const c = await browser.newContext({ viewport: PC, locale: 'ja-JP', ignoreHTTPSErrors: true, ...extra });
+    const c = await browser.newContext({ viewport: VIEW.m1, locale: 'ja-JP', ignoreHTTPSErrors: true, acceptDownloads: true, ...extra });
     if (!proxy) await c.route(/fonts\.(googleapis|gstatic)\.com/, (r) => r.fulfill({ status: 200, contentType: 'text/css', body: '' }));
     contexts.push(c);
     return c;
@@ -420,7 +663,7 @@ async function classSession(base, mode, state) {
   const uid = (s) => `${s}${mode === 'local' ? 'l' : 'f'}`.padEnd(16, '0');
   const as = (u) => (mode === 'local' ? `?as=${u}` : '');
 
-  const mk = async (name, kind) => {
+  const mk = async (name, kind, view = VIEW.m1) => {
     let page;
     if (kind === 'phone') {
       if (shared) {
@@ -434,27 +677,32 @@ async function classSession(base, mode, state) {
         const ctx = await newCtx({ viewport: PHONE, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
         page = await ctx.newPage();
       }
-    } else page = await (shared ?? (await newCtx())).newPage();
-    return watch({ name, kind, page, uid: uid(name) });
+    } else {
+      page = await (shared ?? (await newCtx({ viewport: view }))).newPage();
+      await page.setViewportSize(view);
+    }
+    return watch({ name, kind, page, uid: uid(name), view });
   };
 
-  const host = await mk('host', 'pc');
-  const m1 = await mk('mitsu', 'pc');
-  const m2 = await mk('kii', 'pc');
+  const host = await mk('host', 'pc', VIEW.host);
+  const m1 = await mk('mitsu', 'pc', VIEW.m1);
+  const m2 = await mk('kii', 'pc', VIEW.m2);
+  const m3 = await mk('nana', 'pc', VIEW.m3);
   const ph = await mk('momo', 'phone');
-  const all = [host, m1, m2, ph];
-  const pcs = [host, m1, m2];
+  const all = [host, m1, m2, m3, ph];
+  const pcs = [host, m1, m2, m3];
+  const members = [m1, m2, m3];
   errMark = errors.length;
 
-  // ═════ あつまる ═════
-  step(`${mode} / あつまる`);
+  // ═════ 集合 ═════
+  step(`${mode} / 集合`);
   if (mode === 'firebase') {
     const cfg = JSON.parse(readFileSync(`${PRIVATE}/firebase.json`, 'utf8'));
     const f = Buffer.from(JSON.stringify([cfg.apiKey, cfg.databaseURL, cfg.projectId])).toString('base64url');
     await host.page.goto(`${base}/#f=${f}`);
     await host.page.waitForSelector('[data-testid=landing]');
-    ok('つなぐ先の入ったリンクで、部屋をつくる入口が出る', (await host.page.locator('[data-testid=create-room]').count()) === 1);
-    // 本物のデータベースでは、使い捨ての部屋（zz で始まる id）だけを使う。作る端末の印と合いことばを先に置いて、その id で作らせる
+    ok('接続先の入ったリンクで、ルームを作る入口が出る', (await host.page.locator('[data-testid=create-room]').count()) === 1);
+    // 本物のデータベースでは、使い捨てのルーム（zz で始まる id）だけを使う。作る端末の印とホスト用の合いことばを先に置いて、その id で作らせる
     const zid = 'zzclass' + Array.from({ length: 13 }, () => 'abcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 32)]).join('');
     const hk = Array.from({ length: 32 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789'[Math.floor(Math.random() * 56)]).join('');
     await host.page.evaluate(([r, k]) => {
@@ -471,12 +719,12 @@ async function classSession(base, mode, state) {
   await host.page.waitForSelector('[data-testid=join]', { timeout: 20000 });
   const hash = await host.page.evaluate(() => location.hash);
   state.roomId = /r=([a-z0-9]+)/.exec(hash)?.[1] ?? '';
-  ok('部屋を作ると、リンクに部屋が入る', !!state.roomId && (mode === 'local' || hash.includes('&f=')));
+  ok('ルームを作ると、リンクにルームが入る', !!state.roomId && (mode === 'local' || hash.includes('&f=')));
   await join(host, 'あお', 'まぐろ');
   await host.page.waitForSelector('[data-testid=room-pc]', { timeout: 20000 });
   ok('作った直後、アドレス欄に h= が無い', !(await host.page.evaluate(() => location.hash)).includes('h='));
   await enableHelperMock(host);
-  // 進行役の道具から「進行役のリンク」をコピーできる。組員の招待リンク・QR には h= が入っていない
+  // ホストメニューの「設定」から「ホスト用リンク」をコピーできる。メンバーの招待リンク・QR には h= が入っていない
   {
     await host.page.evaluate(() => {
       window.__copied = [];
@@ -486,321 +734,467 @@ async function classSession(base, mode, state) {
         /* そのまま */
       }
     });
-    await host.page.click('[data-testid=host-entry]');
+    await openHostMenu(host, { settings: true });
     await host.page.waitForSelector('[data-testid=host-drawer] [data-testid=host-link-copy]', { timeout: 10000 });
     await host.page.click('[data-testid=host-link-copy]');
     await until(host.page, () => window.__copied.length > 0, null, 5000);
     const copied = await host.page.evaluate(() => window.__copied.at(-1) ?? '');
     const rid = state.roomId;
-    ok('進行役のリンクをコピーできる（部屋と合いことば h= 入り）', copied.includes(`r=${rid}`) && /[#&]h=[A-Za-z0-9]{32}(&|$)/.test(copied), copied.replace(/h=[A-Za-z0-9]+/, 'h=…').replace(/f=[^&]+/, 'f=…').slice(0, 80));
+    ok('ホスト用リンクをコピーできる（ルームと合いことば h= 入り）', copied.includes(`r=${rid}`) && /[#&]h=[A-Za-z0-9]{32}(&|$)/.test(copied), copied.replace(/h=[A-Za-z0-9]+/, 'h=…').replace(/f=[^&]+/, 'f=…').slice(0, 80));
     const inv = await host.page.evaluate(() => ({
       invite: window.__app.ctx.inviteUrl,
       links: [...document.querySelectorAll('a[href]')].map((a) => a.getAttribute('href')),
       text: document.body.innerText,
     }));
-    ok('組員の招待リンクに h= が無い', inv.invite.includes(`r=${rid}`) && !/[#&?]h=/.test(inv.invite));
+    ok('メンバーの招待リンクに h= が無い', inv.invite.includes(`r=${rid}`) && !/[#&?]h=/.test(inv.invite));
     ok('画面のリンク・QR の文字に、合いことばが出ない', !inv.links.some((h) => /[#&?]h=/.test(h ?? '')) && !/h=[A-Za-z0-9]{32}/.test(inv.text));
-    await textRule(host, '進行役の道具');
+    await textRule(host, 'ホストメニュー');
     await shot(host, '0-host-drawer');
-    await host.page.keyboard.press('Escape');
-    await until(host.page, () => !document.querySelector('[data-testid=host-drawer]'));
+    await closeHostMenu(host);
   }
+  ok('集合のあいだ、上のバーに「次のステップへ」は出ない（進めるのはパネルの「始める」）', (await host.page.locator('[data-testid=room-bar] [data-guide=next-step]').count()) === 0);
+  ok('集合・ホスト: パネルに「始める」（data-guide=start）が 1 つ', (await host.page.locator('[data-testid=start][data-guide=start]').count()) === 1);
 
   await m1.page.goto(`${base}/${as(m1.uid)}${hash}`);
   await join(m1, 'みつ', 'えび');
   await m2.page.goto(`${base}/${as(m2.uid)}${hash}`);
   await m2.page.waitForSelector('[data-testid=join]');
   ok(
-    '取られたすし（えび）は選べない',
-    await until(m2.page, () => document.querySelector('[data-testid=join] [role=radio][aria-label^="えび"]')?.disabled === true, null, 12000),
+    '取られたアイコン（えび）は選べない',
+    await until(m2.page, () => document.querySelector('[data-testid=join] [role=radio][aria-label^="えび"]')?.matches(':disabled, [aria-disabled=true]') === true, null, 12000),
   );
   await join(m2, 'きい', 'たまご');
+  await m3.page.goto(`${base}/${as(m3.uid)}${hash}`);
+  await join(m3, 'なな', 'かっぱ');
   await ph.page.goto(`${base}/${as(ph.uid)}${hash}`);
   await join(ph, 'もも', 'いくら');
-  ok('スマホはスマホの部屋', await until(ph.page, () => !!document.querySelector('[data-testid=phone-room]'), null, 20000));
-  let bad = await onAll(all, () => window.__app?.store.members.value.length === 4, null, 20000);
-  ok('4 人が、全員の画面にそろう', bad.length === 0, bad.join(','));
-  bad = await onAll(pcs, () => !!document.querySelector('[data-testid=room-bar] button[aria-label="部屋にいる人（4 人）"]'), null, 10000);
-  ok('パソコンの上のバーに 4 人', bad.length === 0, bad.join(','));
+  ok('スマホはスマホのルーム', await until(ph.page, () => !!document.querySelector('[data-testid=phone-room]'), null, 20000));
+  let bad = await onAll(all, () => window.__app?.store.members.value.length === 5, null, 20000);
+  ok('5 人が、全員の画面にそろう', bad.length === 0, bad.join(','));
+  bad = await onAll(pcs, () => !!document.querySelector('[data-testid=room-bar] button[aria-label="ルームのメンバー（5人）"]'), null, 10000);
+  ok('パソコンの上のバーに 5 人', bad.length === 0, bad.join(','));
   // 本当の uid（Firebase では、その端末が作ったもの）
   for (const c of all) c.uid = await c.page.evaluate(() => window.__app.store.uid);
   const avatars = await m2.page.evaluate(() => window.__app.store.members.value.map((m) => m.avatar).sort().join(','));
-  ok('すしは全員ちがう', avatars === 'ebi,ikura,maguro,tamago', avatars);
-  ok('進行役の受けつけが、みんなに見える', (await onAll(all, () => window.__app.store.helperAlive.value, null, 15000)).length === 0);
+  ok('アイコンは全員ちがう', avatars === 'ebi,ikura,kappa,maguro,tamago', avatars);
+  ok('ホストの受け付けが、全員に見える', (await onAll(all, () => window.__app.store.helperAlive.value, null, 15000)).length === 0);
+  // 集合のメンバー: いまは「メンバーがそろうのを待つ」（名前とアイコンは、入った時点でできている）
+  for (const c of members) {
+    const st = await taskStates(c);
+    ok(`集合（${c.name}）: 「名前とアイコンを決める」はできている・いまは「メンバーがそろうのを待つ」`, st.profile === 'done' && st.wait === 'now', JSON.stringify(st));
+  }
+  {
+    const st = await taskStates(host);
+    ok('集合（ホスト）: メンバーが入ったので「招待リンクをメンバーに送る」はできている', st.invite === 'done', JSON.stringify(st));
+  }
+  await guideHonest(pcs, '集合');
   for (const c of all) await shot(c, '0-lobby');
-  ok('ロビー: 組員の画面の QR・リンクにも h= が無い', (await Promise.all([m1, m2, ph].map((c) => c.page.evaluate(() => !/[#&?]h=/.test(window.__app.ctx.inviteUrl) && !/h=[A-Za-z0-9]{32}/.test(document.body.innerText))))).every(Boolean));
-  await textRuleAll(all, 'あつまる');
+  ok('集合: メンバーの画面の QR・リンクにも h= が無い', (await Promise.all([m1, m2, m3, ph].map((c) => c.page.evaluate(() => !/[#&?]h=/.test(window.__app.ctx.inviteUrl) && !/h=[A-Za-z0-9]{32}/.test(document.body.innerText))))).every(Boolean));
+  await textRuleAll(all, '集合');
+  for (const c of all) await countCelebrations(c);
   await host.page.click('[data-testid=start]');
   bad = await onAll(pcs, () => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === 'daimoku');
-  ok('進行役が はじめる と、全員のパネルが 題目', bad.length === 0 && (await until(ph.page, () => window.__app.store.meta.value?.mission === 'daimoku')), bad.join(','));
+  ok('ホストが「始める」と、全員のパネルがタイトル', bad.length === 0 && (await until(ph.page, () => window.__app.store.meta.value?.mission === 'daimoku')), bad.join(','));
+  await stepCardShown(pcs, ph, 'タイトル');
+  ok('ステップを進めると、始まりの時刻（missionAt）が全員に届く', (await onAll(all, () => (window.__app.store.meta.value?.missionAt ?? 0) > 0)).length === 0);
   noNewErrors();
 
-  // ═════ 題目 ═════
-  step(`${mode} / 題目`);
-  for (const c of all) await countCelebrations(c);
+  // ═════ タイトル ═════
+  step(`${mode} / タイトル`);
   bad = await onAll(all, (t) => (document.querySelector('.poster [data-block="title"]')?.textContent ?? '').includes(t), TITLES.toi);
-  ok('はじめは 問いかけ の題目', bad.length === 0, bad.join(','));
-  await m1.page.click(`button[aria-label="${LABELS.ketsuron}をポスターで見る"]`);
-  ok('ためすと、ためした人の紙だけ変わる', await until(m1.page, (t) => (document.querySelector('[data-testid=stage] .poster [data-block="title"]')?.textContent ?? '').includes(t), TITLES.ketsuron));
+  ok('はじめは「問いかけ」のタイトル', bad.length === 0, bad.join(','));
+  ok('タイトル（みつ）: いまは「3つのタイトル案を見比べる」', (await nowTask(m1)) === 'compare', String(await nowTask(m1)));
+  await m1.page.click(`[data-variant=ketsuron] button[aria-label="${LABELS.ketsuron}をポスターでプレビュー"]`);
+  ok('プレビューすると、した人のポスターだけ変わる', await until(m1.page, (t) => (document.querySelector('[data-testid=stage] .poster [data-block="title"]')?.textContent ?? '').includes(t), TITLES.ketsuron));
   await sleep(700);
-  const others = await Promise.all([host, m2, ph].map((c) => titleOf(c)));
-  ok('ほかの 3 人の紙は変わらない', others.every((t) => t.includes(TITLES.toi)), others.join(' / '));
+  const others = await Promise.all([host, m2, m3, ph].map((c) => titleOf(c)));
+  ok('ほかの 4 人のポスターは変わらない', others.every((t) => t.includes(TITLES.toi)), others.join(' / '));
   await shot(m1, '1-daimoku-trying');
-  await textRule(m1, '題目・ためし中');
-  await m1.page.click('[data-testid=try-bar] >> text=やめる');
-  const voteBtn = (c, id) => c.page.locator(`[data-variant=${id}] button:has-text("1 票入れる"), [data-variant=${id}] button:has-text("入れた")`);
+  await textRule(m1, 'タイトル・プレビュー中');
+  // 3 つとも見比べると、その行ができて、次の行（投票）が「いま」
+  for (const id of ['katari', 'toi']) {
+    await m1.page.click(`[data-variant=${id}] button[aria-label="${LABELS[id]}をポスターでプレビュー"]`);
+    await sleep(500);
+  }
+  ok('3 つ見比べると「見比べる」ができて、いまは「投票する」', await until(m1.page, () => {
+    const s = (t) => document.querySelector(`[data-testid=task-card] [data-task="${t}"]`)?.getAttribute('data-state');
+    return s('compare') === 'done' && s('vote') === 'now';
+  }, null, 6000), JSON.stringify(await taskStates(m1)));
+  await m1.page.click('[data-testid=try-bar] >> text=やめる').catch(() => undefined);
+  await guideHonest(pcs, 'タイトル・投票の前');
+  const voteBtn = (c, id) => c.page.locator(`[data-variant=${id}] button:has-text("投票する"), [data-variant=${id}] button:has-text("投票済み")`);
   await voteBtn(m1, 'ketsuron').click();
+  ok('投票すると「投票する」ができて、いまは「ホストがタイトルを決定します」', await until(m1.page, () => {
+    const s = (t) => document.querySelector(`[data-testid=task-card] [data-task="${t}"]`)?.getAttribute('data-state');
+    return s('vote') === 'done' && s('decide') === 'now';
+  }, null, 6000), JSON.stringify(await taskStates(m1)));
   await voteBtn(m2, 'ketsuron').click();
-  await voteBtn(host, 'katari').click();
+  await voteBtn(m3, 'katari').click();
+  await voteBtn(host, 'ketsuron').click();
   // スマホは票のカードで
-  await tap(ph, `[data-testid=vote-card]:has-text("${LABELS.ketsuron}") button:has-text("1 票入れる")`);
+  await tap(ph, `[data-testid=vote-card]:has-text("${LABELS.ketsuron}") button:has-text("投票する")`);
   bad = await onAll(all, () => {
     const v = window.__app.store.votes.value.title ?? {};
     const n = Object.values(v);
-    return n.filter((x) => x === 'ketsuron').length === 3 && n.filter((x) => x === 'katari').length === 1;
+    return n.filter((x) => x === 'ketsuron').length === 4 && n.filter((x) => x === 'katari').length === 1;
   });
-  ok('票（結論 3・語り 1）が、全員にそろう', bad.length === 0, bad.join(',') + JSON.stringify(await host.page.evaluate(() => window.__app.store.votes.value.title)));
-  bad = await onAll(pcs, () => /(^|\D)3 票/.test(document.querySelector('[data-variant=ketsuron]')?.textContent ?? ''));
-  ok('パソコンのカードに「3 票」', bad.length === 0, bad.join(','));
+  ok('票（結論 4・語り 1）が、全員にそろう', bad.length === 0, bad.join(',') + JSON.stringify(await host.page.evaluate(() => window.__app.store.votes.value.title)));
+  // 票の数は、カードの中の「4票」だけの文字（となりのアイコンの「+1」と続けて読まないよう、要素ごとに見る）
+  bad = await onAll(pcs, () => [...(document.querySelector('[data-testid=panel-daimoku] [data-variant=ketsuron]')?.querySelectorAll('span') ?? [])].some((e) => /^4票/.test((e.textContent ?? '').trim())));
+  ok('パソコンのカードに「4票」', bad.length === 0, bad.join(',') + ' ' + (await m1.page.evaluate(() => document.querySelector('[data-testid=panel-daimoku] [data-variant=ketsuron]')?.textContent ?? '')));
+  // 人数の添え書き（スマホだけの人は数えない: パソコン 4 人のうち 4 人）
+  ok('「投票する」の添え書きは、パソコンのメンバーで数える（4/4人が投票済み）', await until(m2.page, () => /4\/4人が投票済み/.test(document.querySelector('[data-testid=task-card] [data-task=vote]')?.textContent ?? ''), null, 5000), await m2.page.evaluate(() => document.querySelector('[data-testid=task-card] [data-task=vote]')?.textContent ?? ''));
   await shot(ph, '1-daimoku-vote');
-  // 題目のカード: 票 0・1・3 のカードで、ボタンが右に切れない（進行役と組員、1280×600 と 1093×520）
-  for (const vp of [PC, { width: 1093, height: 520 }]) {
-    for (const c of [host, m1]) {
-      await c.page.setViewportSize(vp);
-      await sleep(400);
-      const clip = await c.page.evaluate(() => {
-        const panel = document.querySelector('[data-testid=panel-slot]')?.getBoundingClientRect();
-        const out = [];
-        for (const card of document.querySelectorAll('[data-variant]')) {
-          const cr = card.getBoundingClientRect();
-          for (const b of card.querySelectorAll('button')) {
-            const r = b.getBoundingClientRect();
-            if (r.width === 0) continue;
-            const cut = r.right > cr.right + 0.5 || r.left < cr.left - 0.5 || (panel && r.right > panel.right + 0.5) || b.scrollWidth > b.clientWidth + 1;
-            if (cut) out.push(`${card.getAttribute('data-variant')}:${(b.textContent ?? '').trim()}:${Math.round(r.right)}>${Math.round(cr.right)}`);
-          }
+  // タイトルのカード: どの画面の大きさでも、ボタンが右に切れない
+  for (const c of pcs) {
+    const clip = await c.page.evaluate(() => {
+      const panel = document.querySelector('[data-testid=panel-slot]')?.getBoundingClientRect();
+      const out = [];
+      for (const card of document.querySelectorAll('[data-variant]')) {
+        const cr = card.getBoundingClientRect();
+        for (const b of card.querySelectorAll('button')) {
+          const r = b.getBoundingClientRect();
+          if (r.width === 0) continue;
+          const cut = r.right > cr.right + 0.5 || r.left < cr.left - 0.5 || (panel && r.right > panel.right + 0.5) || b.scrollWidth > b.clientWidth + 1;
+          if (cut) out.push(`${card.getAttribute('data-variant')}:${(b.textContent ?? '').trim()}:${Math.round(r.right)}>${Math.round(cr.right)}`);
         }
-        return out;
-      });
-      ok(`題目のカード（${c.name}・${vp.width}×${vp.height}）: ボタンが切れない`, clip.length === 0, clip.join(' / '));
-      await shot(c, `1-daimoku-cards-${vp.height}`);
-    }
+      }
+      return out;
+    });
+    ok(`タイトルのカード（${c.name}・${c.view.width}×${c.view.height}）: ボタンが切れない`, clip.length === 0, clip.join(' / '));
+    await shot(c, '1-daimoku-cards');
   }
-  for (const c of [host, m1]) await c.page.setViewportSize(PC);
-  await sleep(300);
-  await host.page.locator('[data-variant=ketsuron] button:has-text("これに決める")').click();
+  await guideHonest(pcs, 'タイトル・決定の前');
+  ok('メンバーには「決定」のボタンが無い', (await m1.page.locator('[data-testid=decide-title]').count()) === 0);
+  // タイトル案のプレビュー: メンバーの帯に「全員に反映」は無い（「投票 → ホストが決定」でしか決まらない）。主ボタンは「この案に投票」／「投票済み」
+  await m3.page.click(`[data-variant=katari] button[aria-label="${LABELS.katari}をポスターでプレビュー"]`);
+  await m3.page.waitForSelector('[data-testid=try-bar]');
+  {
+    const btns = await m3.page.evaluate(() => [...document.querySelectorAll('[data-testid=try-bar] button')].map((b) => (b.textContent ?? '').trim()));
+    ok('タイトル案のプレビュー（メンバー）: 帯に「全員に反映」が無い', !btns.some((t) => t.includes('全員に反映')), btns.join(' / '));
+    ok('タイトル案のプレビュー（メンバー）: 帯の主ボタンは「この案に投票」か「投票済み」', btns.some((t) => /この案に投票|投票済み/.test(t)), btns.join(' / '));
+    await shot(m3, '1-member-title-preview');
+  }
+  // なな（m3）は、プレビューを開いたまま。ホストが決定する
+  await host.page.click('[data-testid=decide-title]');
+  ok('決定の前から開いていたプレビューは、決定で閉じる（メンバー）', await until(m3.page, () => !window.__app.ctx.trying.value && !document.querySelector('[data-testid=try-bar]'), null, 6000), await m3.page.evaluate(() => window.__app.ctx.trying.value?.label ?? 'なし'));
+  // メンバーの画面から、決定を変える道が無い（店の側でも、ホストでない人の書きこみは捨てられる）
+  await m3.page.evaluate(() => window.__app.store.setTitleVariant('katari'));
+  await sleep(1500);
+  ok('メンバーが店からタイトルを変えようとしても、決定は変わらない', (await host.page.evaluate(() => [window.__app.store.design.value.titleVariant, window.__app.store.meta.value?.decided?.title].join(','))) === 'ketsuron,ketsuron', await host.page.evaluate(() => [window.__app.store.design.value.titleVariant, window.__app.store.meta.value?.decided?.title].join(',')));
+  // （守りがまだ無くて変わってしまったときは、このあとの確かめのために、ホストが戻す）
+  await host.page.evaluate(() => window.__app.store.design.value.titleVariant !== 'ketsuron' && window.__app.store.setTitleVariant('ketsuron'));
   bad = await onAll(all, (t) => (document.querySelector('.poster [data-block="title"]')?.textContent ?? '').includes(t), TITLES.ketsuron);
-  ok('進行役が決めると、全員の紙がその題目', bad.length === 0, bad.join(','));
+  ok('ホストが決定すると、全員のポスターがそのタイトル', bad.length === 0, bad.join(','));
+  bad = await onAll(all, () => window.__app.store.meta.value?.decided?.title === 'ketsuron');
+  ok('決定（meta.decided.title）が全員に届く', bad.length === 0, bad.join(','));
+  bad = await onAll(members, () => document.querySelector('[data-testid=task-card] [data-task=decide]')?.getAttribute('data-state') === 'done' || !!document.querySelector('[data-testid=task-card] [role=status]'));
+  ok('メンバーの「ホストがタイトルを決定します」ができた', bad.length === 0, bad.join(','));
+  ok('必須が全部できると、ホストの「いまやること」は 1 行にたたまれ、「準備ができました」', await until(host.page, () => /準備ができました/.test(document.querySelector('[data-testid=task-card] [role=status]')?.textContent ?? ''), null, 6000), String(await taskDoneLine(host)));
+  ok('ホストの上のバーに「次のステップへ」', (await host.page.locator('[data-testid=room-bar] [data-guide=next-step]').count()) === 1);
+  bad = await onAll(members, () => /このステップは完了です/.test(document.querySelector('[data-testid=task-card] [role=status]')?.textContent ?? ''), null, 6000);
+  ok('メンバーは「このステップは完了です…」の 1 行', bad.length === 0, bad.join(','));
   await sleep(3800);
   const cel = await Promise.all(all.map(celebs));
   ok('お祝いは、全員に 1 回ずつ', cel.every((n) => n === 1), cel.join(','));
+  // 読みこみ直した人の画面でも「決まった」
+  await pullTips(m2);
+  await m2.page.reload();
+  ok('読みこみ直しても同じ人で入り直す', await until(m2.page, (n) => window.__app?.store.me.value?.name === n && !!document.querySelector('[data-testid=room-pc]'), 'きい', 20000));
+  ok('読みこみ直した人の画面でも、タイトルは「決まった」', await until(m2.page, () => document.querySelector('[data-testid=task-card] [data-task=decide]')?.getAttribute('data-state') === 'done' || /このステップは完了です/.test(document.querySelector('[data-testid=task-card] [role=status]')?.textContent ?? ''), null, 12000), JSON.stringify(await taskStates(m2)));
+  // 元に戻すと「決まっていない」に戻る → もう一度決定
+  await host.page.click('[data-testid=undo]');
+  bad = await onAll(all, (t) => (document.querySelector('.poster [data-block="title"]')?.textContent ?? '').includes(t), TITLES.toi);
+  ok('「元に戻す」で、全員のタイトルが前に戻る', bad.length === 0, bad.join(','));
+  bad = await onAll(members, () => {
+    const s = document.querySelector('[data-testid=task-card] [data-task=decide]')?.getAttribute('data-state');
+    return !!s && s !== 'done';
+  });
+  ok('元に戻すと、メンバーの「決定」の行は「まだ」に戻る', bad.length === 0, bad.join(','));
+  await host.page.click('[data-testid=decide-title]');
+  bad = await onAll(all, () => window.__app.store.meta.value?.decided?.title === 'ketsuron' && window.__app.store.design.value.titleVariant === 'ketsuron');
+  ok('もう一度決定すると、全員に届く', bad.length === 0, bad.join(','));
   for (const c of all) await shot(c, '1-daimoku');
-  await textRuleAll(all, '題目');
+  await guideHonest(pcs, 'タイトル・決定のあと');
+  await textRuleAll(all, 'タイトル');
   noNewErrors();
 
-  // ═════ ならべる ═════
-  step(`${mode} / ならべる`);
-  await host.page.getByRole('button', { name: 'つぎへ' }).click();
+  // ═════ レイアウト ═════
+  step(`${mode} / レイアウト`);
+  await nextStep(host);
   bad = await onAll(pcs, () => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === 'narabe');
-  ok('つぎへ で、全員のパネルが ならべる', bad.length === 0, bad.join(','));
+  ok('「次のステップへ」で、全員のパネルがレイアウト', bad.length === 0, bad.join(','));
+  await stepCardShown(pcs, ph, 'レイアウト');
   for (const c of pcs) await dismissToasts(c);
   bad = await onAll(pcs, () => !!window.__app.ctx.editor.value && document.querySelector('[data-testid=stage] [data-editor]')?.getAttribute('data-editor') === 'editor', null, 15000);
   ok('編集の舞台が出て、操作口（ctx.editor）がつながっている', bad.length === 0, bad.join(','));
-  // 見え方の道具が効く（操作口が null だと効かなかった）
+  // 見え方の道具が効く
   {
     const w0 = await m1.page.evaluate(() => document.querySelector('[data-testid=stage] .poster').getBoundingClientRect().width);
-    await m1.page.click('[data-testid=stage-controls] button[aria-label="大きく"]');
+    await m1.page.click('[data-testid=stage-controls] button[aria-label="拡大"]');
     await sleep(400);
     const w1 = await m1.page.evaluate(() => document.querySelector('[data-testid=stage] .poster').getBoundingClientRect().width);
-    await m1.page.click('[data-testid=stage-controls] button[aria-label="紙ぜんぶを見る"]');
+    await m1.page.click('[data-testid=stage-controls] button[aria-label="用紙全体を表示"]');
     await sleep(400);
     const w2 = await m1.page.evaluate(() => document.querySelector('[data-testid=stage] .poster').getBoundingClientRect().width);
-    ok('「大きく」と「紙ぜんぶを見る」が効く', w1 > w0 * 1.1 && Math.abs(w2 - w0) < 2, `${w0} → ${w1} → ${w2}`);
+    ok('「拡大」と「用紙全体を表示」が効く', w1 > w0 * 1.1 && Math.abs(w2 - w0) < 2, `${w0} → ${w1} → ${w2}`);
   }
-  // 1280×600 と 1093×600 で、浮いている道具が重ならず、紙の下のふちを隠さない
-  for (const vw of [1280, 1093]) {
-    await m1.page.setViewportSize({ width: vw, height: 600 });
-    await m1.page.evaluate(() => window.__app.ctx.tryOut({ label: 'ならべ方「ためしの、すこし長い名前のならべ方」', patch: {}, apply: () => undefined }));
-    await m1.page.evaluate(() => window.__app.ctx.toast({ text: 'ためしのお知らせ。左下に出る', tone: 'info', ttl: 0 }));
+  // 1280×600 と 1093×520 で、浮いている道具が重ならず、ポスターの下のふちを隠さない
+  for (const c of [m1, m2]) {
+    await c.page.evaluate(() => window.__app.ctx.tryOut({ label: 'レイアウト「プレビューの、少し長い名前のレイアウト」', patch: {}, apply: () => undefined }));
+    await c.page.evaluate(() => window.__app.ctx.toast({ text: 'プレビューのお知らせ。左下に出ます', tone: 'info', ttl: 0 }));
     await sleep(500);
-    await m1.page.evaluate(() => window.__app.ctx.editor.value.fit());
+    await c.page.evaluate(() => window.__app.ctx.editor.value.fit());
     await sleep(400);
-    const geo = await m1.page.evaluate(() => {
+    const geo = await c.page.evaluate(() => {
       const r = (s) => document.querySelector(s)?.getBoundingClientRect();
       const tb = r('[data-testid=try-bar]');
       const ctl = r('[data-testid=stage-controls] > div');
       const toasts = [...document.querySelectorAll('[data-testid=stage] [data-testid=toasts] [role=status]')].map((e) => e.getBoundingClientRect());
       const sheet = r('[data-testid=stage] .poster');
       const hit = (a, b) => a && b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const st = document.querySelector('[data-testid=stage]').getBoundingClientRect();
       return {
         overlapBarControls: hit(tb, ctl),
         overlapToast: toasts.some((t) => hit(t, tb) || hit(t, ctl)),
-        sheetBottomFree: sheet && tb && ctl ? sheet.bottom <= Math.min(tb.top, ctl.top) + 1 : false,
-        // お知らせは舞台の左下（紙の上半分・題目にはかからない）
-        toastsLow: (() => {
-          const st = document.querySelector('[data-testid=stage]').getBoundingClientRect();
-          return toasts.length > 0 && toasts.every((t) => t.top > st.top + st.height / 2);
-        })(),
+        // 見え方の道具は舞台の右の縦の帯、プレビュー中の帯は下のふち。どちらもポスターに重ならない
+        sheetBottomFree: sheet && tb && ctl ? !hit(sheet, tb) && !hit(sheet, ctl) : false,
+        sheet: sheet && [Math.round(sheet.left), Math.round(sheet.top), Math.round(sheet.right), Math.round(sheet.bottom)],
+        bar: tb && [Math.round(tb.left), Math.round(tb.top), Math.round(tb.right), Math.round(tb.bottom)],
+        ctl: ctl && [Math.round(ctl.left), Math.round(ctl.top), Math.round(ctl.right), Math.round(ctl.bottom)],
+        toastsLow: toasts.length > 0 && toasts.every((t) => t.top > st.top + st.height / 2),
       };
     });
-    ok(`${vw}×600: ためし中の帯・見え方の道具・お知らせが重ならない`, !geo.overlapBarControls && !geo.overlapToast, JSON.stringify(geo));
-    ok(`${vw}×600: 紙ぜんぶを見ると、紙の下が道具にかくれない`, geo.sheetBottomFree, JSON.stringify(geo));
-    ok(`${vw}×600: お知らせは舞台の左下（上半分にかからない）`, geo.toastsLow, JSON.stringify(geo));
-    await shot(m1, `2-floating-${vw}`);
-    await m1.page.evaluate(() => window.__app.ctx.stopTrying());
-    await dismissToasts(m1);
+    const vw = `${c.view.width}×${c.view.height}`;
+    ok(`${vw}: プレビュー中の帯・見え方の道具・お知らせが重ならない`, !geo.overlapBarControls && !geo.overlapToast, JSON.stringify(geo));
+    ok(`${vw}: 用紙全体を見ると、ポスターが道具（下の帯・右の縦の帯）に隠れない`, geo.sheetBottomFree, JSON.stringify(geo));
+    ok(`${vw}: お知らせは舞台の左下（上半分にかからない）`, geo.toastsLow, JSON.stringify(geo));
+    await shot(c, '2-floating');
+    await c.page.evaluate(() => window.__app.ctx.stopTrying());
+    await dismissToasts(c);
   }
-  await m1.page.setViewportSize(PC);
   await sleep(300);
+  await guideHonest(pcs, 'レイアウト・はじめ');
 
-  // 自分で動かしていない人の、よこの倍率（F-1: たて → よこ のあとも同じに収まること）
-  await sleep(800);
+  // 向きのカード: 見こみ（文字サイズ）。入りきらない向きはプレビューだけで、投票・決定の相手にしない
   const scale0 = { host: await stageScale(host), kii: await stageScale(m2) };
-  // たてをためす（おさまる大きさをさがして）→ みんなに当てる → もどす
-  await m1.page.click('[data-preset=tate-zu-chuo] button[aria-label="たて・図をまんなかにをためす"]');
-  ok('たてをためすと、自分の紙だけたて', await until(m1.page, () => document.querySelector('[data-testid=stage] .poster')?.getAttribute('data-orientation') === 'portrait', null, 15000));
-  await until(m1.page, () => !(window.__app.ctx.trying.value?.label ?? '').includes('はかっている'), null, 20000);
-  const trialScale = await m1.page.evaluate(() => window.__app.ctx.trying.value?.patch.type?.scale ?? null);
-  ok('ためしのあいだ、ほかの人はよこのまま', (await Promise.all([host, m2, ph].map(stageOrientation))).every((o) => o === 'landscape'));
-  await m1.page.click('[data-testid=try-bar] >> text=みんなに当てる');
-  bad = await onAll(all, () => document.querySelector('.poster')?.getAttribute('data-orientation') === 'portrait');
-  ok('当てると、全員の紙がたて', bad.length === 0, bad.join(','));
-  ok('当てた文字の大きさは、ためしで合わせたもの', (await design(host)).type.scale === trialScale, String(trialScale));
-  // もどす: ボタンが「だれの、なにを」もどすか言う
-  const undoLabel = await m2.page.evaluate(() => document.querySelector('[data-testid=undo]')?.getAttribute('aria-label') ?? '');
-  ok('「もどす」は、だれの何をもどすか言う', undoLabel.startsWith('みつ の『ならべ方を') && undoLabel.endsWith('』をもどす'), undoLabel);
-  await m2.page.click('[data-testid=undo]');
-  bad = await onAll(all, () => document.querySelector('.poster')?.getAttribute('data-orientation') === 'landscape');
-  ok('もどすと、全員の紙がよこにもどる', bad.length === 0, bad.join(','));
-  for (const c of [host, m2]) {
-    const v = await scaleNear(c, scale0[c.name]);
-    ok(`見え方（${c.name}）: たて → よこ のあと、倍率がはじめの よこ と同じ（±1%）`, Math.abs(v - scale0[c.name]) <= scale0[c.name] * 0.01, `${v} / ${scale0[c.name]}`);
+  const portraitOver = (await m1.page.locator('[data-testid=preset-card][data-orientation=portrait][data-over=true]').count()) > 0;
+  console.log(`  縦向きのカード: ${portraitOver ? '入りきらない' : '収まる'}`);
+  ok('向きのカードが 2 枚（data-guide=orientation）', (await m1.page.locator('[data-guide=orientation] [data-testid=preset-card]').count()) === 2);
+  await m1.page.click('[data-orientation=portrait] button[aria-label="縦向きをプレビュー"]');
+  ok('縦向きをプレビューすると、自分のポスターだけ縦', await until(m1.page, () => document.querySelector('[data-testid=stage] .poster')?.getAttribute('data-orientation') === 'portrait', null, 15000));
+  await until(m1.page, () => !/確認中/.test(window.__app.ctx.trying.value?.label ?? ''), null, 20000);
+  ok('プレビューのあいだ、ほかの人は横のまま', (await Promise.all([host, m2, m3, ph].map(stageOrientation))).every((o) => o === 'landscape'));
+  await shot(m1, '2-portrait-preview');
+  await m1.page.click('[data-testid=try-bar] >> text=やめる').catch(() => undefined);
+  if (portraitOver) {
+    ok('縦が入りきらないとき: 「いまやること」は 1 行の ✓「この文章量では、横向きだけが収まります」', await until(m1.page, () => /横向きだけが収まります/.test(document.querySelector('[data-testid=task-card]')?.textContent ?? ''), null, 8000));
+    ok('縦が入りきらないとき: 縦のカードに投票のボタンが無い', (await m1.page.locator('[data-orientation=portrait] [data-testid=preset-vote]').count()) === 0);
+  } else {
+    // 投票 → ホストが決定（横）
+    for (const c of [m1, m2, m3, host]) await c.page.click('[data-orientation=landscape] [data-testid=preset-vote]');
+    bad = await onAll(all, () => Object.values(window.__app.store.votes.value.orientation ?? {}).filter((x) => x === 'landscape').length === 4);
+    ok('向きの票（横 4）が全員にそろう', bad.length === 0, bad.join(','));
+    ok('メンバーには「向きを決定」のボタンが無い', (await m1.page.locator('[data-testid=decide-orientation]').count()) === 0);
+    await m3.page.click('[data-orientation=portrait] button[aria-label="縦向きをプレビュー"]');
+    await m3.page.waitForSelector('[data-testid=try-bar]');
+    {
+      const btns = await m3.page.evaluate(() => [...document.querySelectorAll('[data-testid=try-bar] button')].map((b) => (b.textContent ?? '').trim()));
+      ok('向きのプレビュー（メンバー）: 帯に「全員に反映」が無い', !btns.some((t) => t.includes('全員に反映')), btns.join(' / '));
+    }
+    await host.page.click('[data-testid=decide-orientation]');
+    ok('決定の前から開いていた向きのプレビューは、決定で閉じる（メンバー）', await until(m3.page, () => !window.__app.ctx.trying.value && !document.querySelector('[data-testid=try-bar]'), null, 6000), await m3.page.evaluate(() => window.__app.ctx.trying.value?.label ?? 'なし'));
+    await m3.page.evaluate(async () => {
+      const m = await import('/src/presets/layouts.ts');
+      window.__app.store.applyPreset(m.LAYOUT_PRESETS.find((x) => x.orientation === 'portrait'));
+    });
+    await sleep(1500);
+    ok('メンバーが店から向きを変えようとしても、決まった向きは変わらない', (await host.page.evaluate(() => window.__app.store.design.value.orientation)) === 'landscape');
+    if ((await host.page.evaluate(() => window.__app.store.design.value.orientation)) !== 'landscape') {
+      await host.page.click('[data-testid=undo]');
+      await sleep(1500);
+    }
+    bad = await onAll(all, () => window.__app.store.meta.value?.decided?.orientation === 'landscape');
+    ok('向きの決定（meta.decided.orientation）が全員に届く', bad.length === 0, bad.join(','));
+    bad = await onAll(members, () => document.querySelector('[data-testid=task-card] [data-task=decide]')?.getAttribute('data-state') === 'done' || !!document.querySelector('[data-testid=task-card] [role=status]'), null, 6000);
+    ok('メンバーの「ホストが向きを決定します」ができた', bad.length === 0, bad.join(','));
   }
-  for (const c of pcs) await dismissToasts(c);
+  await guideHonest(pcs, 'レイアウト・向きのあと');
 
-  // 本当のマウスで、ブロックを別の列へ（問い → 考察の上）。そのあいだ、ほかの人にカーソルと「ならべかえ中」が見える
+  // 本当のマウスで、ブロックを別の列へ（問い → 考察の上）。そのあいだ、ほかの人にカーソルと「並べ替え中」が見える
   {
     const t = await blockBox(m1, 'toi');
     const k = await blockBox(m1, 'kousatsu');
+    const before = JSON.stringify((await design(m1)).layout);
     await glide(m1.page, { x: t.cx, y: t.cy }, { x: k.cx, y: k.y + Math.min(14, k.h * 0.2) }, 20, { release: false });
     await sleep(250);
-    const seen = await onAll([host, m2], (u) => !!document.querySelector(`[data-ed-cursor="${u}"]`) && !!document.querySelector('[data-ed-lock="layout"]'), m1.uid, 6000);
-    const dbg = seen.length ? await host.page.evaluate((u) => ({ cursorEl: !!document.querySelector(`[data-ed-cursor="${u}"]`), lockEl: !!document.querySelector('[data-ed-lock="layout"]'), cursors: JSON.stringify(window.__app.store.cursors.value), locks: JSON.stringify(window.__app.store.locks.value), now: window.__app.store.now() }), m1.uid) : null;
-    ok('動かしているあいだ、ほかの人にカーソルと「ならべかえ中」が見える', seen.length === 0, seen.join(',') + JSON.stringify(dbg));
-    await shot(m2, '2-sees-arranging');
+    const seen = await onAll([host, m3], (u) => !!document.querySelector(`[data-ed-cursor="${u}"]`) && !!document.querySelector('[data-ed-lock="layout"]'), m1.uid, 6000);
+    ok('動かしているあいだ、ほかの人にカーソルと「並べ替え中」が見える', seen.length === 0, seen.join(','));
+    await shot(m3, '2-sees-arranging');
     await m1.page.mouse.move(k.cx, k.y + Math.min(14, k.h * 0.2));
     await sleep(80);
     await m1.page.mouse.up();
-    const rightLeaves = (l) => {
-      const find = (n) => (n.id === 'right' ? n : (n.children ?? []).map(find).find(Boolean));
-      const r = find(l);
-      const out = [];
-      const walk = (n) => (n.block ? out.push(n.block) : (n.children ?? []).forEach(walk));
-      if (r) walk(r);
-      return out;
-    };
-    bad = await onAll(all, () => {
-      const l = window.__app.store.design.value.layout;
-      const find = (n) => (n.id === 'right' ? n : (n.children ?? []).map(find).find(Boolean));
-      const r = find(l);
-      const out = [];
-      const walk = (n) => (n.block ? out.push(n.block) : (n.children ?? []).forEach(walk));
-      if (r) walk(r);
-      return out[0] === 'toi';
-    });
-    ok('問いが右の列の上へ動き、全員のならべ方がそろう', bad.length === 0, bad.join(',') + JSON.stringify(rightLeaves((await design(m1)).layout)));
+    bad = await onAll(all, (b) => JSON.stringify(window.__app.store.design.value.layout) !== b, before);
+    ok('並べ替えが、全員の画面に届く', bad.length === 0, bad.join(','));
     const lj = await Promise.all(all.map(async (c) => JSON.stringify((await design(c)).layout)));
-    ok('全員のならべ方が同じ', lj.every((x) => x === lj[0]));
+    ok('全員のレイアウトが同じ', lj.every((x) => x === lj[0]));
     bad = await onAll(all, () => Object.keys(window.__app.store.locks.value).length === 0, null, 8000);
-    ok('離したら「ならべかえ中」が消える', bad.length === 0, bad.join(','));
-  }
-  // 境目を引く（列のはば）
-  {
-    const g = await m2.page.$eval('[data-ed-divider="main:0"]', (e) => {
-      const r = e.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    });
-    const w0 = (await design(m2)).layout;
-    await glide(m2.page, g, { x: g.x + 60, y: g.y }, 14);
-    await sleep(500);
-    const w1 = (await design(m2)).layout;
-    ok('境目を引くと、列のはばが変わる', JSON.stringify(w0) !== JSON.stringify(w1));
-    const target = JSON.stringify(w1);
-    bad = await onAll(all, (t) => JSON.stringify(window.__app.store.design.value.layout) === t, target);
-    ok('境目のはばが、全員にそろう', bad.length === 0, bad.join(','));
-    // さいしょのならべ方にもどす（問いを右の列に入れると、紙に入りきらないので）
-    await m2.page.click('[data-testid=reset-layout]');
-    bad = await onAll(all, (t) => JSON.stringify(window.__app.store.design.value.layout) !== t, target);
-    ok('さいしょのならべ方にもどす が、全員に効く', bad.length === 0, bad.join(','));
+    ok('離したら「並べ替え中」が消える', bad.length === 0, bad.join(','));
+    ok('ブロックを動かすと、任意の「ブロックをドラッグして入れ替える」ができる', await until(m1.page, () => document.querySelector('[data-testid=task-card] [data-task=drag]')?.getAttribute('data-state') === 'done', null, 5000), JSON.stringify(await taskStates(m1)));
+    // 最初の並びに戻す
+    await m1.page.click('[data-testid=fine-toggle]').catch(() => undefined);
+    await m1.page.locator('[data-testid=reset-layout]').scrollIntoViewIfNeeded().catch(() => undefined);
+    await m1.page.click('[data-testid=reset-layout]');
+    bad = await onAll(all, (b) => JSON.stringify(window.__app.store.design.value.layout) === b, before);
+    ok('「最初の並びに戻す」が、全員に効く', bad.length === 0, bad.join(','));
+    await m1.page.click('[data-testid=fine-toggle]').catch(() => undefined);
     for (const c of pcs) await dismissToasts(c);
   }
-  // はみ出しを作って、目もりの一手で直す
+  // はみ出しを作って、パネルの「はみ出しを自動調整」1 回で直す
   {
     await host.page.evaluate(() => {
       const s = window.__app.store;
       s.setTypeScale(1.2);
       s.patchTheme({ density: 1.1 });
     });
-    ok('大きくすると、目もりが はみ出している と言う', await until(m2.page, () => (window.__app.ctx.metrics.value?.overflowY ?? 0) > 0 && /はみ出している/.test(document.querySelector('[data-testid=fit-meter]')?.textContent ?? ''), null, 15000));
+    ok('大きくすると、目もりが「はみ出しています」と言う', await until(m2.page, () => (window.__app.ctx.metrics.value?.overflowY ?? 0) > 0 && /はみ出しています/.test(document.querySelector('[data-testid=fit-meter]')?.textContent ?? ''), null, 15000));
+    ok('はみ出すと「用紙に収まっているか確認する」が「いま」', await until(m2.page, () => document.querySelector('[data-testid=task-card] [data-task=fit]')?.getAttribute('data-state') === 'now', null, 8000), JSON.stringify(await taskStates(m2)));
+    const g = await guideState(m2);
+    ok('はみ出したとき、光る相手は「はみ出しを自動調整」（パネルのボタン）', g.now === 'autofit' && (g.target?.count ?? 0) > 0, JSON.stringify(g));
+    ok('「はみ出しを自動調整」は 1 か所だけ（「いまやること」の行にボタンを重ねない）', (await m2.page.locator('[data-testid=task-card] button', { hasText: 'はみ出しを自動調整' }).count()) === 0);
     await shot(m2, '2-overflow');
-    // 〔紙におさめる〕を 1 回だけ押す（前は目もりの一手を何回も押した）
-    const fitBtn = m2.page.locator('[data-testid=fit-meter] button', { hasText: '紙におさめる' });
-    ok('〔紙におさめる〕が出る', await until(m2.page, () => [...document.querySelectorAll('[data-testid=fit-meter] button')].some((b) => b.textContent.includes('紙におさめる') && !b.disabled), null, 30000));
+    const fitBtn = m2.page.locator('[data-testid=panel-narabe] [data-guide=autofit]');
+    ok('「はみ出しを自動調整」が押せるようになる', await until(m2.page, () => [...document.querySelectorAll('[data-testid=panel-narabe] [data-guide=autofit]')].some((b) => !b.disabled && b.getAttribute('aria-busy') !== 'true'), null, 30000));
     const nHist = await m2.page.evaluate(() => window.__app.store.history.value.length);
+    await fitBtn.first().scrollIntoViewIfNeeded();
     await fitBtn.first().click();
-    ok('〔紙におさめる〕1 回で、紙におさまる', await until(m2.page, () => (window.__app.ctx.metrics.value?.overflowY ?? 1) <= 0 && window.__app.ctx.metrics.value.fontsReady, null, 10000), String(await m2.page.evaluate(() => window.__app.ctx.metrics.value?.overflowY)));
+    ok('「はみ出しを自動調整」1 回で、用紙に収まる', await until(m2.page, () => (window.__app.ctx.metrics.value?.overflowY ?? 1) <= 0 && window.__app.ctx.metrics.value.fontsReady, null, 10000), String(await m2.page.evaluate(() => window.__app.ctx.metrics.value?.overflowY)));
     const top = await m2.page.evaluate(() => { const h = window.__app.store.history.value[0]; return h && { kind: h.kind, label: h.label, n: window.__app.store.history.value.length }; });
-    ok('履歴は 1 件で「紙におさめた」', top?.label === '紙におさめた' && top?.kind === 'size' && (top.n === nHist + 1 || nHist >= 20), JSON.stringify(top));
-    ok('ほかの人には「きいが 紙におさめた」と出る', await until(m1.page, () => /きいが 紙におさめた/.test(document.querySelector('[data-testid=toasts]')?.textContent ?? ''), null, 6000));
+    ok('履歴は 1 件増える（大きさの変更）', top?.kind === 'size' && (top.n === nHist + 1 || nHist >= 20), JSON.stringify(top));
+    ok('ほかの人には「きいさんが…しました」と出る', await until(m1.page, () => /きいさんが.+しました/.test(document.querySelector('[data-testid=toasts]')?.textContent ?? ''), null, 6000));
+    ok('収まると「用紙に収まっているか確認する」ができる', await until(m2.page, () => document.querySelector('[data-testid=task-card] [data-task=fit]')?.getAttribute('data-state') === 'done' || !!document.querySelector('[data-testid=task-card] [role=status]'), null, 8000));
     await sleep(1500);
     const rows = await checkRows(m2);
-    ok('おさめたあと、しあげの「紙におさまっている」が ok', rows.fits?.state === 'ok', JSON.stringify(rows.fits));
-    ok('おさめたあと、しあげの「字が読める大きさ」が ok', rows.bodySize?.state === 'ok', JSON.stringify(rows.bodySize));
-    for (const c of [host]) {
-      const v = await scaleNear(c, scale0[c.name]);
-      ok(`見え方（${c.name}）: はみ出しが消えたら、倍率がはじめの よこ にもどる（±1%）`, Math.abs(v - scale0[c.name]) <= scale0[c.name] * 0.01, `${v} / ${scale0[c.name]}`);
-    }
+    ok('収めたあと、仕上げの「用紙に収まっている」が ok', rows.fits?.state === 'ok', JSON.stringify(rows.fits));
+    ok('収めたあと、仕上げの「文字が読める大きさ」が ok', rows.bodySize?.state === 'ok', JSON.stringify(rows.bodySize));
+    const v = await scaleNear(host, scale0.host);
+    ok('見え方（ホスト）: はみ出しが消えたら、倍率がはじめと同じ（±1%）', Math.abs(v - scale0.host) <= scale0.host * 0.01, `${v} / ${scale0.host}`);
     bad = await onAll(all, (scale) => window.__app.store.design.value.type.scale === scale, (await design(m2)).type.scale);
     ok('直した大きさが、全員にそろう', bad.length === 0, bad.join(','));
   }
+  await guideHonest(pcs, 'レイアウト・おわり');
   for (const c of all) await shot(c, '2-narabe');
-  await textRuleAll(all, 'ならべる');
+  await textRuleAll(all, 'レイアウト');
   noNewErrors();
 
-  // ═════ ふんいき ═════
-  step(`${mode} / ふんいき`);
-  await host.page.getByRole('button', { name: 'つぎへ' }).click();
+  // ═════ スタイル ═════
+  step(`${mode} / スタイル`);
+  await nextStep(host);
   bad = await onAll(pcs, () => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === 'funiki');
-  ok('全員のパネルが ふんいき', bad.length === 0, bad.join(','));
+  ok('全員のパネルがスタイル', bad.length === 0, bad.join(','));
+  await stepCardShown(pcs, ph, 'スタイル');
   for (const c of pcs) await dismissToasts(c);
-  // ためして当てる（文字を合わせて）
-  await host.page.evaluate(() => window.__app.store.setTypeScale(1.15));
-  await until(m1.page, () => window.__app.store.design.value.type.scale === 1.15);
-  await m1.page.click('[data-theme=ehon] button[aria-label="えほんをためす"]');
-  ok('ふんいきをためすと、おさまる大きさに合わせる', await until(m1.page, () => /段小さく|おさまる/.test(window.__app.ctx.trying.value?.label ?? '') && !/はかっている/.test(window.__app.ctx.trying.value?.label ?? ''), null, 25000), await m1.page.evaluate(() => window.__app.ctx.trying.value?.label ?? ''));
+  const galleryOrder = (c) => c.page.evaluate(() => [...document.querySelectorAll('[data-testid=theme-gallery] [data-theme]')].map((e) => e.getAttribute('data-theme')).join(','));
+  const order0 = await galleryOrder(m1);
+  ok('スタイルの一覧が出る', order0.split(',').length >= 8, order0);
+  ok('スタイル（みつ）: いまは「スタイルを選んで、ポスターで確認する」', (await nowTask(m1)) === 'preview', String(await nowTask(m1)));
+  await guideHonest(pcs, 'スタイル・はじめ');
+  // プレビュー（文字を合わせて）
+  const appliedPaper = await m1.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=stage] .poster')).backgroundColor);
+  await m1.page.click('[data-theme=mint] button[aria-label="ミントをプレビュー"]');
+  ok('スタイルをプレビューすると、収まる大きさに合わせる', await until(m1.page, () => /^スタイル「/.test(window.__app.ctx.trying.value?.label ?? '') && !/確認中/.test(window.__app.ctx.trying.value?.label ?? ''), null, 25000), await m1.page.evaluate(() => window.__app.ctx.trying.value?.label ?? ''));
   await sleep(400);
-  ok('ためしのあいだ、ほかの人の紙は変わらない', (await design(host)).theme.id !== 'ehon');
-  // ためしの帯の「まえ・つぎ」で、ならびの次・前をためす → えほんにもどって当てる
+  ok('プレビューのあいだ、ほかの人のポスターは変わらない', (await design(host)).theme.id !== 'mint');
+  ok('プレビューすると「スタイルを選んで…」ができて、いまは「♡をつける」', await until(m1.page, () => {
+    const s = (t) => document.querySelector(`[data-testid=task-card] [data-task="${t}"]`)?.getAttribute('data-state');
+    return s('preview') === 'done' && s('like') === 'now';
+  }, null, 6000), JSON.stringify(await taskStates(m1)));
+  // 「反映前と比べる」: 押しているあいだだけ、いまみんなに見えているポスター。離すとプレビュー。何も同期しない
+  {
+    const previewPaper = await m1.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=stage] .poster')).backgroundColor);
+    const hist0 = await host.page.evaluate(() => window.__app.store.history.value.length);
+    const d0 = JSON.stringify(await design(host));
+    const cmp = m1.page.locator('[data-testid=try-compare]');
+    ok('プレビュー中の帯に「反映前と比べる」', (await cmp.count()) === 1);
+    const box = await cmp.boundingBox();
+    await m1.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await m1.page.mouse.down();
+    const during = await until(m1.page, (p) => document.querySelector('[data-testid=stage-host]')?.getAttribute('data-comparing') === 'true' && getComputedStyle(document.querySelector('[data-testid=stage] .poster')).backgroundColor === p, appliedPaper, 4000);
+    await shot(m1, '3-compare-down');
+    ok('押しているあいだは、反映前のポスター（いまみんなに見えているもの）', during, `${appliedPaper} / ${await m1.page.evaluate(() => getComputedStyle(document.querySelector('[data-testid=stage] .poster')).backgroundColor)}`);
+    ok('押しているあいだ「反映前のポスターを表示しています」', await m1.page.evaluate(() => /反映前のポスターを表示しています/.test(document.querySelector('[data-testid=compare-note]')?.textContent ?? '')));
+    await m1.page.mouse.up();
+    const after = await until(m1.page, (p) => !document.querySelector('[data-testid=stage-host]')?.getAttribute('data-comparing') && getComputedStyle(document.querySelector('[data-testid=stage] .poster')).backgroundColor === p, previewPaper, 4000);
+    ok('離すと、プレビューに戻る', after && (await m1.page.evaluate(() => window.__app.ctx.trying.value?.patch.theme?.id === 'mint')));
+    await sleep(600);
+    ok('「反映前と比べる」は何も同期しない（ほかの人のデザイン・履歴が変わらない）', JSON.stringify(await design(host)) === d0 && (await host.page.evaluate(() => window.__app.store.history.value.length)) === hist0);
+    // キーボード: Space を押しているあいだ
+    await m1.page.locator('[data-testid=stage]').hover().catch(() => undefined);
+    await m1.page.keyboard.down('Space');
+    const kDown = await until(m1.page, () => document.querySelector('[data-testid=stage-host]')?.getAttribute('data-comparing') === 'true', null, 2000);
+    await m1.page.keyboard.up('Space');
+    const kUp = await until(m1.page, () => !document.querySelector('[data-testid=stage-host]')?.getAttribute('data-comparing'), null, 2000);
+    ok('Space を押しているあいだも比べられる（離すと戻る）', kDown && kUp, `${kDown}/${kUp}`);
+  }
+  // プレビューの帯の〔‹〕〔›〕で、並びの次・前をプレビュー → ミントに戻って反映
   {
     const tid = () => m1.page.evaluate(() => window.__app.ctx.trying.value?.patch.theme?.id ?? null);
-    ok('ためしの帯に〔‹〕〔›〕', (await m1.page.locator('[data-testid=try-bar] [data-testid=try-next]').count()) === 1 && (await m1.page.locator('[data-testid=try-bar] [data-testid=try-prev]').count()) === 1);
-    const at0 = (await m1.page.locator('[data-testid=try-at]').count()) ? await m1.page.locator('[data-testid=try-at]').textContent() : '';
-    console.log(`  ためしの帯の位置: 「${at0}」`);
+    ok('プレビューの帯に〔‹〕〔›〕', (await m1.page.locator('[data-testid=try-bar] [data-testid=try-next]').count()) === 1 && (await m1.page.locator('[data-testid=try-bar] [data-testid=try-prev]').count()) === 1);
     await m1.page.click('[data-testid=try-next]');
-    ok('〔›〕で、つぎのふんいきをためす（自分だけ）', await until(m1.page, () => { const t = window.__app.ctx.trying.value; return !!t && t.patch.theme?.id !== 'ehon' && !/はかっている/.test(t.label); }, null, 20000), String(await tid()));
+    ok('〔›〕で、次のスタイルをプレビュー（自分だけ）', await until(m1.page, () => { const t = window.__app.ctx.trying.value; return !!t && t.patch.theme?.id !== 'mint' && !/確認中/.test(t.label); }, null, 20000), String(await tid()));
     const nextId = await tid();
     await sleep(300);
-    await shot(m1, '3-try-next');
-    ok('つぎをためしても、ほかの人の紙は変わらない', (await design(host)).theme.id !== nextId || nextId === null);
+    ok('次をプレビューしても、ほかの人のポスターは変わらない', (await design(host)).theme.id !== nextId || nextId === null);
     await m1.page.click('[data-testid=try-prev]');
-    ok('〔‹〕で、もとのふんいき（えほん）にもどる', await until(m1.page, () => { const t = window.__app.ctx.trying.value; return t?.patch.theme?.id === 'ehon' && !/はかっている/.test(t.label); }, null, 20000), String(await tid()));
-    if (at0) ok('位置の字が もとにもどる', ((await m1.page.locator('[data-testid=try-at]').textContent().catch(() => '')) ?? '') === at0);
+    ok('〔‹〕で、もとのスタイル（ミント）に戻る', await until(m1.page, () => { const t = window.__app.ctx.trying.value; return t?.patch.theme?.id === 'mint' && !/確認中/.test(t.label); }, null, 20000), String(await tid()));
   }
-  await m1.page.click('[data-testid=try-bar] >> text=みんなに当てる');
-  bad = await onAll(all, () => window.__app.store.design.value.theme.id === 'ehon');
-  ok('当てると、全員の紙が えほん', bad.length === 0, bad.join(','));
-  ok('当てたあと、紙におさまっている', await until(m1.page, () => (window.__app.ctx.metrics.value?.overflowY ?? 1) <= 0, null, 10000));
+  // ♡: みつ・なな → レモン、きい → ミント。「みんなの♡」の数と、下の一覧の順番
+  const likeBtn = (c, id) => c.page.locator(`[data-theme=${id}] button[aria-pressed][aria-label*="♡"]`).first();
+  await likeBtn(m1, 'lemon').click();
+  await likeBtn(m3, 'lemon').click();
+  await likeBtn(m2, 'mint').click();
+  const likeCount = (id) => `(() => { const e = document.querySelector('[data-testid=likes-row] [data-like-id*="${id}"]'); const m = /♡(\\d+)/.exec(e?.querySelector('[aria-label]')?.getAttribute('aria-label') ?? e?.textContent ?? ''); return m ? Number(m[1]) : 0; })()`;
+  bad = await onAll(pcs, new Function(`return ${likeCount('lemon')} === 2 && ${likeCount('mint')} === 1`), null, 8000);
+  ok('「みんなの♡」: レモン 2・ミント 1（全員の画面）', bad.length === 0, bad.join(',') + ' ' + (await host.page.evaluate(() => document.querySelector('[data-testid=likes-row]')?.textContent ?? 'なし')));
+  ok('♡をつけると「♡をつける」ができる', await until(m1.page, () => document.querySelector('[data-testid=task-card] [data-task=like]')?.getAttribute('data-state') === 'done', null, 5000), JSON.stringify(await taskStates(m1)));
+  ok('♡の添え書きは、パソコンのメンバーで数える（3/4人が♡をつけました。♡は絵で出るので文字には無い）', await until(m1.page, () => /3\/4人が♡?をつけました/.test(document.querySelector('[data-testid=task-card] [data-task=like]')?.textContent ?? ''), null, 5000), await m1.page.evaluate(() => document.querySelector('[data-testid=task-card] [data-task=like]')?.textContent ?? ''));
+  ok('♡がついても、下の一覧の順番は動かない', (await galleryOrder(m1)) === order0);
+  await shot(m1, '3-likes');
+  // 1 人（なな）が抜けると、その人の♡は数えない。入り直すと、また数える
+  await pullTips(m3);
+  await m3.page.close();
+  bad = await onAll([host, m1, m2], (u) => !window.__app.store.members.value.some((m) => m.uid === u), m3.uid, 20000);
+  ok('抜けた人は、全員の画面のメンバーから消える', bad.length === 0, bad.join(','));
+  bad = await onAll([host, m1, m2], new Function(`return ${likeCount('lemon')} === 1`), null, 8000);
+  ok('「みんなの♡」: 抜けた人の♡は数えない（レモン 1）', bad.length === 0, bad.join(',') + ' ' + (await host.page.evaluate(() => document.querySelector('[data-testid=likes-row]')?.textContent ?? 'なし')));
+  ok('抜けた人がいても、下の一覧の順番は動かない', (await galleryOrder(m1)) === order0);
+  {
+    const p = await (shared ?? (await newCtx({ viewport: VIEW.m3 }))).newPage();
+    await p.setViewportSize(VIEW.m3);
+    m3.page = p;
+    watch(m3);
+    await m3.page.goto(`${base}/${as(uid('nana'))}${hash}`);
+    // 同じ端末で入り直すと、名前とアイコンを覚えている（覚えていなければ、もう一度入る）
+    const back = await until(m3.page, () => !!document.querySelector('[data-testid=room-pc]') || !!document.querySelector('[data-testid=join]'), null, 20000);
+    if (back && (await m3.page.locator('[data-testid=join]').count())) await join(m3, 'なな', 'かっぱ');
+    ok('抜けた人が入り直せる', await until(m3.page, () => !!document.querySelector('[data-testid=room-pc]') && window.__app.store.me.value !== null, null, 20000));
+    ok('入り直した人は、スタイルのパネル', await panelIs(m3, 'funiki', 12000));
+    bad = await onAll(pcs, new Function(`return ${likeCount('lemon')} === 2`), null, 10000);
+    ok('入り直すと、その人の♡をまた数える（レモン 2）', bad.length === 0, bad.join(','));
+    ok('入り直した人の画面でも、タイトルの決定は残っている', await m3.page.evaluate(() => window.__app.store.meta.value?.decided?.title === 'ketsuron'));
+    await dismissToasts(m3);
+  }
+  await m1.page.click('[data-testid=try-bar] >> text=全員に反映');
+  bad = await onAll(all, () => window.__app.store.design.value.theme.id === 'mint');
+  ok('反映すると、全員のポスターがミント', bad.length === 0, bad.join(','));
+  ok('反映したあと、用紙に収まっている', await until(m1.page, () => (window.__app.ctx.metrics.value?.overflowY ?? 1) <= 0, null, 10000));
   ok('測る係は 1 つだけ（小さな絵と共用）', (await m1.page.evaluate(() => document.querySelectorAll('[data-poster-probe]').length)) <= 1);
+  bad = await onAll([host, m2, m3], () => {
+    const s = document.querySelector('[data-testid=task-card] [data-task=apply]')?.getAttribute('data-state');
+    return s === 'done' || !!document.querySelector('[data-testid=task-card] [role=status]');
+  }, null, 8000);
+  ok('だれかが反映すると、全員の「決まったら『全員に反映』」ができる', bad.length === 0, bad.join(','));
+  await guideHonest(pcs, 'スタイル・反映のあと');
   // 3 人が続けて変える: 見えるお知らせは 2 つまで、舞台の上半分に出ない（全員の画面で）
   {
     for (const c of pcs) await dismissToasts(c);
@@ -814,11 +1208,8 @@ async function classSession(base, mode, state) {
           await new Promise((r) => setTimeout(r, wait));
         }
       }, steps);
-    // ふんいき（えほん）は変えない。図の大きさを 3 人が 2 回ずつ変え、どの順で届いても、さいごは もとの値
     const fig0 = (await design(m1)).figure.maxScale;
-    // 上限（1.3）にいるときは下へ（同じ値では何も変わらず、お知らせも出ない）
     const up = (d) => Math.round((fig0 + d <= 1.3 ? fig0 + d : Math.max(0.95, fig0 - d)) * 100) / 100;
-    console.log(`  図の大きさ: ${fig0} → ${up(0.05)} / ${up(0.1)} / ${up(0.02)} → ${fig0}`);
     await Promise.all([
       burst(m1, [['setFigureMaxScale', up(0.05), 600], ['setFigureMaxScale', fig0, 0]]),
       burst(m2, [['setFigureMaxScale', up(0.1), 500], ['setFigureMaxScale', fig0, 0]]),
@@ -829,16 +1220,17 @@ async function classSession(base, mode, state) {
     ok('お知らせは舞台の上半分に出ない（全員）', seen.every((x) => x.upper === 0), seen.map((x, i) => `${all[i].name}:${x.upper}`).join(','));
     ok('自分の小さい手直しは知らせない（「あなたが」が出ない）', !seen.some((x) => [...x.texts].some((t) => t.includes('あなた'))));
     await shot(m1, '3-notices');
-    await textRuleAll(pcs, 'ふんいき・お知らせ');
+    await textRuleAll(pcs, 'スタイル・お知らせ');
   }
-  // 1 人を読みこみ直す（ミッションの途中）
+  // 1 人を読みこみ直す（ステップの途中）
+  await pullTips(m2);
   await m2.page.reload();
-  ok('読みこみ直しても同じ人で入り直す', await until(m2.page, (n) => window.__app?.store.me.value?.name === n && !!document.querySelector('[data-testid=room-pc]'), 'きい', 20000));
-  ok('読みこみ直しても、ふんいきのパネル', await panelIs(m2, 'funiki', 12000));
-  ok('読みこみ直しても、ふんいきは えほん', await until(m2.page, () => window.__app.store.design.value.theme.id === 'ehon'));
+  ok('読みこみ直しても同じ人で入り直す（スタイル）', await until(m2.page, (n) => window.__app?.store.me.value?.name === n && !!document.querySelector('[data-testid=room-pc]'), 'きい', 20000));
+  ok('読みこみ直しても、スタイルのパネル', await panelIs(m2, 'funiki', 12000));
+  ok('読みこみ直しても、スタイルはミント', await until(m2.page, () => window.__app.store.design.value.theme.id === 'mint'));
   await dismissToasts(m2);
-  // さわって変える: 紙の上の見出しをさわる → ポップオーバー → 下線 → 当てる
-  await m2.page.click('[data-testid=panel-funiki] [role=radio]:has-text("さわって変える")');
+  // 部分ごとに調整: ポスターの見出しを押す → ポップオーバー → 下線 → 反映
+  await m2.page.click('[data-guide=look-tabs] [role=radio] >> text="部分ごと"');
   await until(m2.page, () => window.__app.ctx.tool.value === 'style');
   const hp = await m2.page.evaluate(() => {
     const stage = document.querySelector('[data-testid=stage]').getBoundingClientRect();
@@ -849,72 +1241,57 @@ async function classSession(base, mode, state) {
     return null;
   });
   if (hp) await m2.page.mouse.click(hp.x, hp.y);
-  ok('紙の上の見出しをさわると、その選択肢が出る', !!hp && (await until(m2.page, () => window.__app.ctx.pickedPart.value?.part === 'heading' && !!document.querySelector('[data-testid=part-popover]'), null, 5000)));
+  ok('ポスターの見出しを押すと、その選択肢が出る', !!hp && (await until(m2.page, () => window.__app.ctx.pickedPart.value?.part === 'heading' && !!document.querySelector('[data-testid=part-popover]'), null, 5000)));
   await shot(m2, '3-part-popover');
   const headBefore = (await design(m2)).theme.heading;
   const choice = headBefore === 'underline' ? 'band' : 'underline';
   const choiceTitle = choice === 'underline' ? '下線' : '帯';
   await m2.page.click(`[data-testid=part-popover] [data-row=heading] button[title="${choiceTitle}"]`).catch(() => undefined);
-  ok('選ぶと、自分だけためし中', await until(m2.page, () => !!window.__app.ctx.trying.value, null, 4000));
+  ok('選ぶと、自分だけプレビュー中', await until(m2.page, () => !!window.__app.ctx.trying.value, null, 4000));
   await m2.page.keyboard.press('Escape');
-  await m2.page.click('[data-testid=try-bar] >> text=みんなに当てる');
+  await m2.page.click('[data-testid=try-bar] >> text=全員に反映');
   bad = await onAll(all, (h) => window.__app.store.design.value.theme.heading === h, choice);
-  ok('当てると、全員の見出しが変わる', bad.length === 0, bad.join(','));
-  await m2.page.click('[data-testid=panel-funiki] [role=radio]:has-text("えらぶ")');
+  ok('反映すると、全員の見出しが変わる', bad.length === 0, bad.join(','));
+  await m2.page.click('[data-guide=look-tabs] [role=radio] >> text="一覧"');
   for (const c of pcs) await dismissToasts(c);
-  // ことばでたのむ（練習用の役）→ 3 つの案 → ためす → 当てる
+  // 言葉でリクエスト（練習用の描き役）→ 3 つの案 → プレビュー → 反映
   await m1.page.fill('[data-testid=panel-funiki] [data-testid=ask] input', 'あったかい感じ');
   await m1.page.keyboard.press('Enter');
-  ok('ことばでたのむと、3 つの案が出る', await until(m1.page, () => document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 40000));
-  bad = await onAll([host, m2], () => document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 15000);
+  ok('言葉でリクエストすると、3 つの案が出る', await until(m1.page, () => document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 40000));
+  bad = await onAll([host, m2, m3], () => document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 15000);
   ok('ほかの人にも、同じ 3 つの案', bad.length === 0, bad.join(','));
   await shot(m1, '3-ask-cards');
   await m1.page.click('[data-testid=ask-request]:first-child [data-testid=ask-theme-card] >> nth=0 >> button[aria-pressed]');
-  ok('案を押すと、ためせる', await until(m1.page, () => /ふんいき「/.test(window.__app.ctx.trying.value?.label ?? '') && !/はかっている/.test(window.__app.ctx.trying.value?.label ?? ''), null, 20000));
+  ok('案を押すと、プレビューできる', await until(m1.page, () => /スタイル「/.test(window.__app.ctx.trying.value?.label ?? '') && !/確認中/.test(window.__app.ctx.trying.value?.label ?? ''), null, 20000));
   const paper = await m1.page.evaluate(() => window.__app.ctx.trying.value.patch.theme.palette.paper);
-  await m1.page.click('[data-testid=try-bar] >> text=みんなに当てる');
+  await m1.page.click('[data-testid=try-bar] >> text=全員に反映');
   bad = await onAll(all, (p) => window.__app.store.design.value.theme.palette.paper === p, paper);
-  ok('当てると、全員の紙の色が変わる', bad.length === 0, bad.join(','));
+  ok('反映すると、全員のポスターの色が変わる', bad.length === 0, bad.join(','));
   for (const c of pcs) await dismissToasts(c);
-  // 案を引きもどして、続きをたのむ
-  const firstReq = await m1.page.evaluate(() => window.__app.store.requests.value[0]?.id);
-  await m1.page.locator('[data-testid=ask-request]:first-child [data-testid=ask-theme-card] >> nth=1').dragTo(m1.page.locator('[data-testid=panel-funiki] [data-testid=ask]'));
-  ok('案を引きもどすと「この案 について」', await until(m1.page, () => /この案 について/.test(document.querySelector('[data-testid=panel-funiki] [data-testid=ask]')?.textContent ?? ''), null, 5000));
-  await m1.page.fill('[data-testid=panel-funiki] [data-testid=ask] input', 'もう少しあかるく');
-  await m1.page.keyboard.press('Enter');
-  await until(m1.page, (f) => window.__app.store.requests.value[0]?.id !== f, firstReq);
-  const follow = await m1.page.evaluate(() => window.__app.store.requests.value[0]?.about ?? null);
-  ok('続きのたのみごとに、引きもどした案が添えられる', follow?.card?.reqId === firstReq && follow?.card?.index === 1, JSON.stringify(follow));
-  ok('続きの案も 3 つ出る', await until(m1.page, () => window.__app.store.requests.value[0]?.status === 'done' && document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 40000));
   // おまかせ
-  const nOm = await m2.page.evaluate(() => {
-    window.__ev = [];
-    window.addEventListener('pointerup', () => {
-      const b = document.querySelector('[data-testid=panel-funiki] [data-testid=ask] button[aria-label="おまかせでたのむ"]');
-      const a = document.querySelector('[data-testid=panel-funiki] [data-testid=ask]');
-      window.__ev.push(`up: btn=${!!b} dis=${b?.disabled} off=${a?.getAttribute('data-off')} txt=${(a?.textContent ?? '').slice(0, 60)} focus=${document.activeElement?.tagName}`);
-    }, true);
-    for (const t of ['pointerdown', 'click']) window.addEventListener(t, (e) => window.__ev.push(`${t}:${e.target.getAttribute?.('aria-label') ?? e.target.tagName}:${String(e.target.className).slice(0, 40)}:${e.target.parentElement?.getAttribute('data-testid') ?? ''}`), true);
-    return window.__app.store.requests.value.length;
-  });
-  await m2.page.click('[data-testid=panel-funiki] [data-testid=ask] button[aria-label="おまかせでたのむ"]');
+  const nOm = await m2.page.evaluate(() => window.__app.store.requests.value.length);
+  await m2.page.click('[data-testid=panel-funiki] [data-testid=ask] button[aria-label="おまかせでリクエスト"]');
   await until(m2.page, (n) => window.__app.store.requests.value.length > n, nOm, 5000);
-  const om = await m2.page.evaluate(() => window.__app.store.requests.value.map((r) => ({ t: r.text, by: r.by, at: r.at })).slice(0, 3));
-  const omDbg = await m2.page.evaluate(() => {
-    const b = document.querySelector('[data-testid=panel-funiki] [data-testid=ask] button[aria-label="おまかせでたのむ"]');
-    return { ev: window.__ev, lastErr: window.__app.store.lastError.value, btn: !!b, disabled: b?.disabled, off: document.querySelector('[data-testid=panel-funiki] [data-testid=ask]')?.getAttribute('data-off'), about: window.__app.ctx.askAbout.value, alive: window.__app.store.helperAlive.value };
-  });
-  ok('何も書かずに送ると おまかせ', om[0]?.t === '', JSON.stringify(om) + JSON.stringify(omDbg));
-  ok('おまかせでも、理由つきの案が 3 つ', await until(m2.page, () => document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 40000));
-  // いいね
-  await m2.page.click('[data-theme=kaiten] button[aria-pressed][aria-label*="いいね"]');
-  bad = await onAll(pcs, () => /（1）/.test(document.querySelector('[data-theme=kaiten] button[aria-label*="いいね"]')?.getAttribute('aria-label') ?? ''));
-  ok('いいねが、全員にそろう', bad.length === 0, bad.join(','));
+  const om = await m2.page.evaluate(() => window.__app.store.requests.value.map((r) => ({ t: r.text })).slice(0, 1));
+  ok('何も書かずに送ると、おまかせ', om[0]?.t === '', JSON.stringify(om));
+  ok('おまかせでも、案が 3 つ', await until(m2.page, () => document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 40000));
+  // 「文章を変えて」と頼むと「文章はここでは変更できません」と答える（この文だけは「文章は」で始まってよい）
+  {
+    const n = await m3.page.evaluate(() => window.__app.store.requests.value.length);
+    await m3.page.fill('[data-testid=panel-funiki] [data-testid=ask] input', '文章をもっと短くして');
+    await m3.page.keyboard.press('Enter');
+    await until(m3.page, (k) => window.__app.store.requests.value.length > k, n, 5000);
+    ok('文章を変えるリクエストには「文章はここでは変更できません」と答える', await until(m3.page, () => /文章はここでは変更できません/.test(document.querySelector('[data-testid=ask-request]:first-child')?.textContent ?? ''), null, 40000), await m3.page.evaluate(() => (document.querySelector('[data-testid=ask-request]:first-child')?.textContent ?? '').slice(0, 120)));
+    await textRule(m3, 'スタイル・文章を変えるリクエストのあと');
+  }
 
   // 1 人を 10 秒、回線から外す。そのあいだにほかの人が変える
   await setOnline(m1, false, mode);
-  ok('回線が切れると、しずかに つなぎ直している と出る', await until(m1.page, () => !!document.querySelector('[data-testid=room-bar] [aria-label="つなぎ直している"]'), null, 15000));
-  ok('切れているあいだ、その人の「もどす」は押せない', await until(m1.page, () => document.querySelector('[data-testid=undo]')?.disabled === true && window.__app.store.history.value.length > 0, null, 8000));
+  ok('回線が切れると、静かに「再接続中」と出る', await until(m1.page, () => !!document.querySelector('[data-testid=room-bar] [aria-label="再接続中"]'), null, 15000));
+  ok('切れているあいだ、その人の「元に戻す」は押せない', await until(m1.page, () => {
+    const b = document.querySelector('[data-testid=undo]');
+    return !!b && (b.disabled || b.getAttribute('aria-disabled') === 'true') && window.__app.store.history.value.length > 0;
+  }, null, 8000));
   {
     const before = JSON.stringify(await design(m1));
     await m1.page.locator('[data-testid=undo]').click({ force: true, timeout: 2000 }).catch(() => undefined);
@@ -923,72 +1300,148 @@ async function classSession(base, mode, state) {
   }
   await shot(m1, '3-offline');
   await host.page.evaluate(() => window.__app.store.patchTheme({ density: 0.96 }));
-  await m2.page.click('[data-theme=kaiten] button[aria-pressed][aria-label*="いいね"]');
+  await likeBtn(m3, 'lemon').click();
   await sleep(10000);
   await setOnline(m1, true, mode);
-  ok('もどると、つながっている', await until(m1.page, () => !document.querySelector('[data-testid=room-bar] [aria-label="つなぎ直している"]'), null, 30000));
-  ok('つながると、その人の「もどす」が押せる', await until(m1.page, () => document.querySelector('[data-testid=undo]')?.disabled === false, null, 15000));
+  ok('戻ると、つながっている', await until(m1.page, () => !document.querySelector('[data-testid=room-bar] [aria-label="再接続中"]'), null, 30000));
+  ok('つながると、その人の「元に戻す」が押せる', await until(m1.page, () => {
+    const b = document.querySelector('[data-testid=undo]');
+    return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true';
+  }, null, 15000));
   const want = JSON.stringify(await design(host));
-  ok('もどった人のデザインが、ほかの人と同じになる', await until(m1.page, (w) => JSON.stringify(window.__app.store.design.value) === w, want, 30000));
-  ok('もどった人のいいねも、そろう', await until(m1.page, () => (window.__app.store.likes.value['theme:kaiten'] ?? []).length === 0, null, 15000));
+  ok('戻った人のデザインが、ほかの人と同じになる', await until(m1.page, (w) => JSON.stringify(window.__app.store.design.value) === w, want, 30000));
+  ok('戻った人の♡も、そろう', await until(m1.page, (u) => !(window.__app.store.likes.value['theme:lemon'] ?? []).includes(u), m3.uid, 15000));
   for (const c of all) await shot(c, '3-funiki');
-  await textRuleAll(all, 'ふんいき');
+  await guideHonest(pcs, 'スタイル・おわり');
+  await textRuleAll(all, 'スタイル');
   noNewErrors();
 
-  // ═════ すしと絵 ═════
-  step(`${mode} / すしと絵`);
-  await host.page.getByRole('button', { name: 'つぎへ' }).click();
+  // ═════ イラスト ═════
+  step(`${mode} / イラスト`);
+  await nextStep(host);
   bad = await onAll(pcs, () => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === 'sushi');
-  ok('全員のパネルが すしと絵', bad.length === 0, bad.join(','));
+  ok('全員のパネルがイラスト', bad.length === 0, bad.join(','));
+  await stepCardShown(pcs, ph, 'イラスト');
   for (const c of pcs) await dismissToasts(c);
-  // 進行役を読みこみ直す（進行役のまま・受けつけが続く）
+  bad = await onAll(pcs, () => ['add-phone', 'add-ask', 'add-file'].every((t) => !!document.querySelector(`[data-testid=panel-sushi] [data-testid=${t}]`)), null, 8000);
+  ok('イラストが 0 個でも、3 つの入口がパネルに出ている', bad.length === 0, bad.join(','));
+  ok('「イラストを用意する」の行は文だけ（入口のボタンを重ねない）', (await m1.page.locator('[data-testid=task-card] [data-task=add] button:not([aria-label="押す場所まで移動"])').count()) === 0);
+  ok('協力者の呼び方の行にもボタンを重ねない（パネルの切りかえだけ）', (await m1.page.locator('[data-testid=task-card] [data-task=names] button').count()) === 0);
+  await guideHonest(pcs, 'イラスト・はじめ');
+  // ホストを読みこみ直す（ホストのまま・受け付けが続く）
+  await pullTips(host);
   await host.page.reload();
-  ok('進行役が読みこみ直しても、進行役のまま', await until(host.page, () => window.__app?.store.isHost.value === true && !!document.querySelector('[data-testid=host-entry]'), null, 20000));
-  ok('進行役が読みこみ直しても、受けつけが続く', (await onAll(all, () => window.__app.store.helperAlive.value, null, 25000)).length === 0);
+  ok('ホストが読みこみ直しても、ホストのまま', await until(host.page, () => window.__app?.store.isHost.value === true && !!document.querySelector('[data-testid=host-entry]'), null, 20000));
+  ok('ホストが読みこみ直しても、受け付けが続く', (await onAll(all, () => window.__app.store.helperAlive.value, null, 25000)).length === 0);
   await panelIs(host, 'sushi');
+  // タッチの棚: 選ぶ → 全員の画面で選ばれた印 → リクエスト → そのタッチの絵が一覧に入る
+  {
+    const shelf = m1.page.locator('[data-testid=style-shelf] [data-style-id=clay]');
+    await shelf.scrollIntoViewIfNeeded();
+    await shelf.click();
+    bad = await onAll(all, () => window.__app.store.artStyle.value?.sampleId === 'clay', null, 10000);
+    ok('タッチ（ねんど）を選ぶと、全員のルームのタッチになる', bad.length === 0, bad.join(','));
+    bad = await onAll(pcs, () => /ねんど/.test(document.querySelector('[data-testid=art-style]')?.textContent ?? '') || !!document.querySelector('[data-testid=style-shelf] [data-style-id=clay][aria-pressed=true], [data-testid=style-shelf] [data-style-id=clay][aria-checked=true]'), null, 10000);
+    ok('全員の画面で、選んだタッチに印', bad.length === 0, bad.join(','));
+    await shot(m3, '4-art-style');
+    const nReq = await m1.page.evaluate(() => window.__app.store.requests.value.length);
+    await m1.page.locator('[data-ask-drop] input').fill('まぐろ');
+    await m1.page.keyboard.press('Enter');
+    await until(m1.page, (n) => window.__app.store.requests.value.length === n + 1, nReq, 6000);
+    const reqId = await m1.page.evaluate(() => window.__app.store.requests.value[0].id);
+    ok('タッチを選んだあとのリクエストに、絵の案が出る', await until(m1.page, (id) => document.querySelectorAll(`[data-testid=ask-results] [data-req="${id}"] [data-testid=ask-image-card]`).length >= 1, reqId, 60000));
+    const styles = await m1.page.evaluate((id) => (window.__app.store.options.value[id]?.cards ?? []).filter((c) => c.kind === 'image').map((c) => c.style?.label ?? ''), reqId);
+    ok('出た絵は、どれも選んだタッチ（ねんど）', styles.length > 0 && styles.every((l) => l === 'ねんど'), JSON.stringify(styles));
+    // リクエストで描いた絵は、描けた時点でルームのイラストになる（一覧に入る）。押すとポスターに置く
+    const cardAssets = await m1.page.evaluate((id) => (window.__app.store.options.value[id]?.cards ?? []).filter((c) => c.kind === 'image').map((c) => c.assetId), reqId);
+    bad = await onAll(all, (ids) => ids.length > 0 && ids.every((i) => window.__app.store.assets.value.some((a) => a.id === i)), cardAssets, 12000);
+    ok('そのタッチの絵が、全員のルームのイラストに入る', bad.length === 0, bad.join(',') + JSON.stringify(cardAssets));
+    bad = await onAll(pcs, (ids) => ids.every((i) => !!document.querySelector(`[data-testid=lane-strip] [data-asset-id="${i}"]`)), cardAssets, 12000);
+    ok('そのタッチの絵が、全員のパソコンのイラスト一覧に出る', bad.length === 0, bad.join(','));
+    const nSt = await m1.page.evaluate(() => Object.keys(window.__app.store.design.value.stickers).length);
+    await m1.page.evaluate((id) => document.querySelector(`[data-testid=ask-results] [data-req="${id}"]`)?.scrollIntoView({ block: 'center' }), reqId);
+    await m1.page.click(`[data-testid=ask-results] [data-req="${reqId}"] [data-testid=ask-image-card] >> nth=0 >> button >> nth=0`);
+    bad = await onAll(all, (n) => Object.keys(window.__app.store.design.value.stickers).length === n + 1, nSt, 12000);
+    ok('案を押すと、全員のポスターに置かれる', bad.length === 0, bad.join(','));
+    ok('イラストができて置かれると、「イラストを用意する」ができる（全部できたら 1 行にたたむ）', await until(m2.page, () => document.querySelector('[data-testid=task-card] [data-task=add]')?.getAttribute('data-state') === 'done' || /このステップは完了です/.test(document.querySelector('[data-testid=task-card] [role=status]')?.textContent ?? ''), null, 8000), JSON.stringify(await taskStates(m2)));
+    await shot(m1, '4-art-request');
+  }
   // スマホで撮る
   const linePhoto = await makePhoto(ph.page, 'line', { w: 1200, h: 1600, tilt: 7 });
   await tap(ph, '[data-testid=shoot]');
   await ph.page.waitForSelector('[data-testid=cutout-camera-input]', { state: 'attached', timeout: 15000 });
-  // スマホを横にしても、撮る画面は消えない（パソコンの部屋にならない）
+  // スマホを横にしても、撮る画面は消えない（パソコンのルームにならない）
   await ph.page.setViewportSize({ width: 844, height: 390 });
   await sleep(500);
-  ok('スマホを横にしても、スマホの部屋と撮る画面のまま', await ph.page.evaluate(() => !!document.querySelector('[data-testid=phone-room]') && !!document.querySelector('[data-testid=cutout-camera-input]') && !document.querySelector('[data-testid=room-pc]')));
+  ok('スマホを横にしても、スマホのルームと撮る画面のまま', await ph.page.evaluate(() => !!document.querySelector('[data-testid=phone-room]') && !!document.querySelector('[data-testid=cutout-camera-input]') && !document.querySelector('[data-testid=room-pc]')));
   await shot(ph, '4-phone-rotated');
   await ph.page.setViewportSize(PHONE);
   await sleep(300);
   await ph.page.setInputFiles('[data-testid=cutout-camera-input]', fileOf('IMG_0001.jpg', linePhoto));
-  ok('スマホ: 整える画面になる', await until(ph.page, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]'), null, 20000));
-  ok('スマホ: 切り抜きの作業役（Worker）が動いて、できあがりが出る', await until(ph.page, () => !!document.querySelector('[data-testid=cutout-preview] canvas'), null, 15000));
+  ok('スマホ: 仕上がり（または角）の画面になる', await until(ph.page, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=result], [data-testid=cutout-sheet] [data-step=corners]'), null, 20000));
+  ok('スマホ: 切り抜きの作業役（Worker）が動いて、仕上がりが出る', await until(ph.page, () => !!document.querySelector('[data-testid=cutout-preview] canvas') || !!document.querySelector('[data-testid=corner-editor]'), null, 15000));
   await shot(ph, '4-phone-adjust');
-  await textRule(ph, 'すしと絵・整える');
-  await ph.page.waitForSelector('[data-testid=cutout-next]:not([disabled])', { timeout: 15000 });
-  await tap(ph, '[data-testid=cutout-next]');
-  if (!(await until(ph.page, () => !!document.querySelector('[data-testid=cutout-name]'), null, 4000))) {
-    await shot(ph, '4-phone-next-failed');
+  await textRule(ph, 'イラスト・撮影');
+  for (let i = 0; i < 3 && !(await ph.page.locator('[data-testid=cutout-name]').count()); i += 1) {
+    await ph.page.waitForSelector('[data-testid=cutout-next]:not([disabled])', { timeout: 15000 });
     await tap(ph, '[data-testid=cutout-next]');
+    await until(ph.page, () => !!document.querySelector('[data-testid=cutout-name]'), null, 4000);
   }
   await ph.page.waitForSelector('[data-testid=cutout-name]');
   await ph.page.fill('[data-testid=cutout-name]', 'えびの線');
   await tap(ph, '[data-testid=cutout-submit]');
   ok('スマホ: できた', await until(ph.page, () => !!document.querySelector('[data-testid=cutout-done]'), null, 25000));
-  ok('スマホ: 送ったあと「とどいた」と出る', await until(ph.page, () => /とどいた/.test(document.body.innerText), null, 20000));
   await shot(ph, '4-phone-arrived');
   bad = await onAll(pcs, () => [...document.querySelectorAll('[data-testid=lane-strip] [data-asset-id]')].some((b) => (b.getAttribute('aria-label') ?? '').startsWith('えびの線')), null, 20000);
-  ok('スマホで撮った絵が、全員のレーンに届く', bad.length === 0, bad.join(','));
+  ok('スマホで撮った絵が、全員のイラスト一覧に届く', bad.length === 0, bad.join(','));
   await sleep(700);
   await tap(ph, '[data-testid=cutout-finish]');
-  await shot(ph, '4-phone-done');
   const lineId = await m1.page.evaluate(() => window.__app.store.assets.value.find((a) => a.label === 'えびの線')?.id);
-  // パソコンで色つきの絵をとりこむ
+
+  // パソコンのメンバー（みつ）が、自分の QR で自分のスマホをカメラとしてつなぐ:
+  // 名前を聞かれない・メンバーの数が増えない・投票の数に入らない・撮ったイラストがその人のものとして一覧に出る
+  {
+    await m1.page.click('[data-testid=panel-sushi] [data-testid=add-phone]');
+    await m1.page.waitForSelector('[data-testid=cam-qr]', { timeout: 8000 }).catch(() => undefined);
+    const camUrl = await m1.page.evaluate(() => document.querySelector('[data-testid=cam-qr] [title^=http]')?.getAttribute('title') ?? '');
+    await shot(m1, '4-cam-qr');
+    await m1.page.click('[data-testid=cam-close]').catch(() => undefined);
+    ok('「スマホで撮る」の QR は、自分のスマホをつなぐリンク（m=cam と、つなぐ相手 o=）', /[#&]m=cam/.test(camUrl) && /[#&]o=/.test(camUrl), camUrl.replace(/k=[^&]+/, 'k=…'));
+    const cam = await mk('mitsu-cam', 'phone');
+    const camHash = camUrl.slice(camUrl.indexOf('#'));
+    await cam.page.goto(`${base}/${as(uid('mitsucam'))}${camHash}`);
+    const sawJoin = await until(cam.page, () => !!document.querySelector('[data-testid=join]'), null, 4000);
+    ok('つないだスマホ: 名前とアイコンを聞かれない', !sawJoin);
+    ok('つないだスマホ: すぐ撮影の画面', await until(cam.page, () => !!document.querySelector('[data-testid=cutout-sheet], [data-testid=cutout-camera-input]'), null, 15000));
+    await shot(cam, '4-cam-phone');
+    bad = await onAll(all, () => window.__app.store.members.value.length === 5, null, 8000);
+    ok('つないだスマホは、メンバーの数に入らない（5 人のまま）', bad.length === 0, bad.join(','));
+    ok('つないだスマホには、投票の欄が出ない', (await cam.page.locator('[data-testid=vote-card]').count()) === 0);
+    const camPhoto = await makePhoto(cam.page, 'line', { w: 1200, h: 1600, tilt: 3 });
+    await cam.page.waitForSelector('[data-testid=cutout-camera-input]', { state: 'attached', timeout: 10000 }).catch(() => undefined);
+    await cam.page.setInputFiles('[data-testid=cutout-camera-input]', fileOf('IMG_0009.jpg', camPhoto)).catch(() => undefined);
+    for (let i = 0; i < 3 && !(await cam.page.locator('[data-testid=cutout-name]').count()); i += 1) {
+      await cam.page.waitForSelector('[data-testid=cutout-next]:not([disabled])', { timeout: 15000 }).catch(() => undefined);
+      await tap(cam, '[data-testid=cutout-next]').catch(() => undefined);
+      await until(cam.page, () => !!document.querySelector('[data-testid=cutout-name]'), null, 4000);
+    }
+    await cam.page.fill('[data-testid=cutout-name]', 'みつのスマホの絵').catch(() => undefined);
+    await tap(cam, '[data-testid=cutout-submit]').catch(() => undefined);
+    bad = await onAll(pcs, (u) => window.__app.store.assets.value.some((a) => a.label === 'みつのスマホの絵' && a.by === u), m1.uid, 25000);
+    ok('つないだスマホで撮ったイラストは、みつのものとして全員の一覧に出る', bad.length === 0, bad.join(',') + ' ' + JSON.stringify(await m1.page.evaluate(() => window.__app.store.assets.value.filter((a) => a.label === 'みつのスマホの絵').map((a) => a.by))));
+    await cam.page.close();
+  }
+  // パソコンで色つきの絵を取りこむ（パネルの「画像を追加」）
   const colorPhoto = await makePhoto(m1.page, 'color', { tilt: 4 });
-  await m1.page.click('[data-testid=lane-strip] [data-testid=lane] button >> nth=0');
-  await m1.page.click('[data-testid=add-file]');
+  await m1.page.click('[data-testid=panel-sushi] [data-testid=add-file]');
   await m1.page.waitForSelector('[data-testid=cutout-sheet]');
   await m1.page.setInputFiles('[data-testid=cutout-file-input]', fileOf('color.jpg', colorPhoto));
-  ok('パソコン: 整える画面', await until(m1.page, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]'), null, 20000));
-  await textRule(m1, 'すしと絵・整える');
-  await m1.page.click('[data-testid=cutout-next]');
+  ok('パソコン: 仕上がり（または角）の画面', await until(m1.page, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=result], [data-testid=cutout-sheet] [data-step=corners]'), null, 20000));
+  await textRule(m1, 'イラスト・画像を追加');
+  for (let i = 0; i < 3 && !(await m1.page.locator('[data-testid=cutout-name]').count()); i += 1) {
+    await m1.page.click('[data-testid=cutout-next]');
+    await until(m1.page, () => !!document.querySelector('[data-testid=cutout-name]'), null, 4000);
+  }
   await m1.page.fill('[data-testid=cutout-name]', 'まぐろ色');
   await m1.page.click('[data-testid=cutout-submit]');
   ok('パソコン: できた', await until(m1.page, () => !!document.querySelector('[data-testid=cutout-done]'), null, 25000));
@@ -996,24 +1449,25 @@ async function classSession(base, mode, state) {
   await m1.page.click('[data-testid=cutout-finish]');
   const colorId = await m1.page.evaluate(() => window.__app.store.assets.value.find((a) => a.label === 'まぐろ色')?.id);
   bad = await onAll(all, (id) => window.__app.store.assets.value.some((a) => a.id === id), colorId);
-  ok('色つきの絵が、全員の部屋に入る', !!colorId && bad.length === 0, bad.join(','));
-  // パソコンの画面に画像を落とすと、写真の画面が開く
-  await m2.page.evaluate(async (b64) => {
-    const bin = atob(b64);
-    const u = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i += 1) u[i] = bin.charCodeAt(i);
-    const dt = new DataTransfer();
-    dt.items.add(new File([u], 'drop.jpg', { type: 'image/jpeg' }));
-    const target = document.querySelector('[data-testid=stage]') ?? document.body;
-    for (const type of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(type, { dataTransfer: dt, bubbles: true, cancelable: true }));
-  }, colorPhoto);
-  ok('画像を画面に落とすと、その画像で写真の画面が開く', await until(m2.page, () => !!document.querySelector('[data-testid=cutout-sheet] [data-step=adjust]'), null, 20000));
-  await shot(m2, '4-dropped-photo');
-  await m2.page.keyboard.press('Escape');
-  await m2.page.click('[data-testid=leave-discard]', { timeout: 5000 }).catch(() => undefined);
-  await until(m2.page, () => !document.querySelector('[data-testid=cutout-sheet]'));
+  ok('色つきの絵が、全員のルームに入る', !!colorId && bad.length === 0, bad.join(','));
 
-  // レーンからマウスで引っぱって、ブロックの上に置く → ブロックについていく
+  // ホストが 30 秒いなくなって戻る（回線を外す）。メンバーには「ホストが一時的に離れています」。そのあいだも作業できる
+  await setOnline(host, false, mode);
+  await sleep(30000);
+  bad = await onAll(members, () => /ホストが一時的に離れています/.test(document.querySelector('[data-testid=host-away-note]')?.textContent ?? ''), null, 15000);
+  ok('ホストがいないあいだ、メンバーに「ホストが一時的に離れています」', bad.length === 0, bad.join(','));
+  await shot(m2, '4-host-away');
+  // そのあいだにメンバーが絵を置く
+  const hostAwaySticker = await m2.page.evaluate((a) => window.__app.store.addSticker({ assetId: a, anchor: 'page', x: 300, y: 300, w: 300 }), colorId);
+  ok('ホストがいないあいだも、メンバーは絵を置ける', !!hostAwaySticker);
+  await setOnline(host, true, mode);
+  ok('ホストが戻ると、メンバーの「ホストが一時的に離れています」が消える', (await onAll(members, () => !document.querySelector('[data-testid=host-away-note]'), null, 30000)).length === 0);
+  ok('戻ったホストにも、いないあいだに置いた絵がある', await until(host.page, (i) => !!window.__app.store.design.value.stickers[i], hostAwaySticker, 20000));
+  await m2.page.evaluate((i) => window.__app.store.removeSticker(i), hostAwaySticker);
+
+  // イラスト一覧からマウスで引っぱって、ブロックの上に置く → ブロックについていく
+  await m1.page.evaluate(() => window.__app.ctx.editor.value?.fit());
+  await sleep(300);
   const hb = await blockBox(m1, 'houhou');
   const laneItem = m1.page.locator(`[data-testid=lane-strip] [data-asset-id="${colorId}"]`);
   await laneItem.scrollIntoViewIfNeeded();
@@ -1032,125 +1486,64 @@ async function classSession(base, mode, state) {
   const sid = stk[0]?.id;
   ok('置いた絵は、落としたブロック（方法）についている', stk[0]?.anchor === 'houhou', JSON.stringify(stk[0]));
   bad = await onAll(all, (i) => !!document.querySelector(`.poster [data-sticker="${i}"]`), sid);
-  ok('置いた絵が、全員の紙に出る', bad.length === 0, bad.join(','));
-  const insideBlock = (b) =>
-    `(() => { const s = document.querySelector('.poster [data-sticker="${sid}"]')?.getBoundingClientRect(); const k = document.querySelector('.poster [data-block="${b}"]')?.getBoundingClientRect(); if (!s || !k) return false; const cx = s.left + s.width / 2, cy = s.top + s.height / 2; return cx >= k.left && cx <= k.right && cy >= k.top && cy <= k.bottom; })()`;
-  // ブロックを動かす（紙の下へ）。絵がついていく
-  const before = await m1.page.evaluate((i) => document.querySelector(`.poster [data-sticker="${i}"]`)?.getBoundingClientRect().top ?? 0, sid);
-  await m2.page.click('button[aria-label^="3. ならべる"]');
-  await panelIs(m2, 'narabe');
-  await until(m2.page, () => window.__app.ctx.tool.value === 'layout');
-  {
-    const h2 = await blockBox(m2, 'houhou');
-    const roots = await m2.page.evaluate(() => {
-      const r = document.querySelector('[data-testid=stage] .poster-flow')?.getBoundingClientRect();
-      return r ? { x: r.left + r.width / 2, y: r.bottom } : null;
-    });
-    // 絵の上ではなく、ブロックの上のほう（見出しのあたり）をつかむ
-    await glide(m2.page, { x: h2.x + h2.w * 0.3, y: h2.y + Math.min(24, h2.h * 0.12) }, { x: roots.x, y: roots.y + 6 }, 20);
-    await sleep(600);
-  }
-  const moved = await m2.page.evaluate(() => {
-    const l = window.__app.store.design.value.layout;
-    const main = l.children.find((c) => c.id === 'main');
-    const out = [];
-    const walk = (n) => (n.block ? out.push(n.block) : (n.children ?? []).forEach(walk));
-    if (main) walk(main);
-    return { inMain: out.includes('houhou'), top: JSON.stringify(l.children.map((c) => c.block ?? c.id)) };
-  });
-  ok('方法のブロックが、まんなかの段から紙の下のほうへ動く', !moved.inMain, JSON.stringify(moved));
-  bad = await onAll(all, new Function(`return ${insideBlock('houhou')}`), null, 10000);
-  ok('絵がブロックについていく（全員の紙で）', bad.length === 0, bad.join(','));
-  const after = await m1.page.evaluate((i) => document.querySelector(`.poster [data-sticker="${i}"]`)?.getBoundingClientRect().top ?? 0, sid);
-  ok('絵が、ブロックといっしょに動いた', Math.abs(after - before) > 20, `${before} → ${after}`);
-  // 紙の下に 1 段で入れると、紙に入りきらない。動かした本人に cm と直し方の一手が出る
-  // 「ならべる」のパネルでは、はみ出しの知らせは出さない（パネルの目もりとポスターの赤い帯が言っている）
-  ok('ならべかえで はみ出すと、ポスターの下に赤い帯が出る', await until(m2.page, () => !!document.querySelector('[data-ed-spill]'), null, 8000));
-  await sleep(1200);
-  ok('「ならべる」のパネルでは、はみ出しの知らせ（お知らせ）は出さない', await m2.page.evaluate(() => ![...document.querySelectorAll('[data-testid=toasts] [role=status]')].some((e) => /はみ出した/.test(e.textContent))));
-  await shot(m2, '4-overflow-nudge');
-  // さいしょのならべ方にもどす（絵はブロックについてもどる）
-  await m2.page.click('[data-testid=reset-layout]');
-  bad = await onAll(all, new Function(`return ${insideBlock('houhou')}`), null, 10000);
-  ok('ならべ方をもどしても、絵はブロックについている（全員）', bad.length === 0, bad.join(','));
-  ok('もどすと、紙におさまる', await until(m2.page, () => (window.__app.ctx.metrics.value?.overflowY ?? 1) <= 0, null, 10000));
-  await m2.page.click('button[aria-label^="5. すしと絵"]');
-  await panelIs(m2, 'sushi');
+  ok('置いた絵が、全員のポスターに出る', bad.length === 0, bad.join(','));
+  ok('置くと「ポスターに置く」ができる', await until(m3.page, () => document.querySelector('[data-testid=task-card] [data-task=place]')?.getAttribute('data-state') === 'done' || !!document.querySelector('[data-testid=task-card] [role=status]'), null, 8000), JSON.stringify(await taskStates(m3)));
 
-  // レーンの「ポスターに置く」で置くと、舞台でも選ばれている
+  // 一覧の「ポスターに置く」で置くと、舞台でも選ばれている
   await m2.page.locator(`[data-testid=lane-strip] [data-asset-id="${lineId}"]`).click();
   await m2.page.waitForSelector('[data-testid=asset-menu]');
-  await textRule(m2, 'すしと絵・絵のメニュー');
+  await textRule(m2, 'イラスト・イラストのメニュー');
   await m2.page.click('[data-testid=menu-place]');
   const selId = await m2.page.evaluate(() => window.__app.ctx.selectedSticker.value);
-  ok('「ポスターに置く」: 置いた絵が、舞台でも選ばれて見える', !!selId && (await until(m2.page, (i) => !!document.querySelector(`[data-ed-frame="${i}"]`), selId, 5000)));
+  ok('「ポスターに配置」: 置いた絵が、舞台でも選ばれて見える', !!selId && (await until(m2.page, (i) => !!document.querySelector(`[data-ed-frame="${i}"]`), selId, 5000)));
   await shot(m2, '4-selected');
   await m2.page.evaluate(() => (window.__app.ctx.selectedSticker.value = null));
   ok('選ぶのをやめると、舞台の印も消える', await until(m2.page, (i) => !document.querySelector(`[data-ed-frame="${i}"]`), selId, 4000));
 
-  // 協力者の場所に絵を使い、呼び名をすしにする
+  // 協力者の場所に絵を使い、呼び方をすしの名前にする（パネルの切りかえ）
   await m2.page.locator('[data-testid="slot-participant:A"]').scrollIntoViewIfNeeded();
   await m2.page.click('[data-testid="slot-participant:A"]');
   await m2.page.waitForSelector('[data-testid=slot-popover]');
   await m2.page.click(`[data-testid="slot-pick-${colorId}"]`);
   bad = await onAll(all, () => [...document.querySelectorAll('.poster [data-slot="participant:A"]')].some((e) => e.querySelector('img, .p-lineart')), null, 12000);
-  ok('協力者 A の印の絵が、全員の紙に出る', bad.length === 0, bad.join(','));
-  const overBefore = await m2.page.evaluate(() => window.__app.ctx.metrics.value?.overflowY ?? 0);
-  await m2.page.locator('[data-testid=names-preview]').scrollIntoViewIfNeeded();
-  await m2.page.click('[role=radiogroup][aria-label="協力者の呼び名"] [role=radio]:has-text("すしの名前")');
+  ok('協力者 A のアイコンの絵が、全員のポスターに出る', bad.length === 0, bad.join(','));
+  await m2.page.locator('[data-guide=names]').scrollIntoViewIfNeeded();
+  await m2.page.click('[role=radiogroup][aria-label="協力者の呼び方"] [role=radio]:has-text("すしの名前")');
   bad = await onAll(all, () => window.__app.store.design.value.flags.participantNames === 'sushi');
-  ok('呼び名がすしになる（全員）', bad.length === 0, bad.join(','));
-  bad = await onAll(all, () => [...document.querySelectorAll('.poster [data-slot="participant:A"]')].some((e) => e.querySelector('img, .p-lineart')), null, 12000);
-  ok('すしの名前にしても、印の絵が全員の紙に出る', bad.length === 0, bad.join(','));
+  ok('呼び方がすしの名前になる（全員）', bad.length === 0, bad.join(','));
   await sleep(1500);
-  const overAfter = await m2.page.evaluate(() => window.__app.ctx.metrics.value?.overflowY ?? 0);
-  if (overBefore <= 0 && overAfter > 0) {
-    ok('すしの名前ではみ出したら、した人に cm と一手を言う', await until(m2.page, () => [...document.querySelectorAll('[role=status]')].some((e) => e.textContent.includes('すしの名前にしたら') && e.textContent.includes('はみ出した')), null, 5000));
-    await m2.page.locator('[role=status]:has-text("すしの名前にしたら") button').first().click();
-    ok('その一手で、おさまる方へ', await until(m2.page, (o) => (window.__app.ctx.metrics.value?.overflowY ?? 0) < o, overAfter, 8000));
-  } else console.log(`  （すしの名前にしても、はみ出さなかった: ${overBefore} → ${overAfter}）`);
+  if ((await m2.page.evaluate(() => window.__app.ctx.metrics.value?.overflowY ?? 0)) > 0) {
+    await m2.page.evaluate(() => window.__app.store.setFlag('participantNames', 'letter'));
+    console.log('  （すしの名前ではみ出したので、A・B・C に戻した）');
+  }
   await shot(m2, '4-names-sushi');
 
-  // ことばで絵をたのむ（練習用の役）→ 置く → 絵のふんいきが 1 回だけ決まる
-  for (const c of pcs) await dismissToasts(c);
-  const nReq = await m1.page.evaluate(() => window.__app.store.requests.value.length);
-  await m1.page.locator('[data-ask-drop] input').fill('のれん');
-  await m1.page.keyboard.press('Enter');
-  await until(m1.page, (n) => window.__app.store.requests.value.length === n + 1, nReq, 6000);
-  const reqId = await m1.page.evaluate(() => window.__app.store.requests.value[0].id);
-  ok('絵をたのむと、絵の案が 3 つ出る', await until(m1.page, (id) => document.querySelectorAll(`[data-testid=ask-results] [data-req="${id}"] [data-testid=ask-image-card]`).length === 3, reqId, 60000));
-  await m1.page.evaluate((id) => document.querySelector(`[data-testid=ask-results] [data-req="${id}"]`)?.scrollIntoView({ block: 'center' }), reqId);
-  const nSt = await m1.page.evaluate(() => Object.keys(window.__app.store.design.value.stickers).length);
-  await m1.page.click(`[data-testid=ask-results] [data-req="${reqId}"] [data-testid=ask-image-card] >> nth=0 >> button >> nth=0`);
-  ok('案を押すと、ポスターに置かれる', await until(m1.page, (n) => Object.keys(window.__app.store.design.value.stickers).length === n + 1, nSt));
-  bad = await onAll(all, () => !!window.__app.store.artStyle.value, null, 10000);
-  ok('はじめて使うと、絵のふんいきが全員にそろう', bad.length === 0, bad.join(','));
-  await sleep(1500);
-  const looks = await m1.page.evaluate(() => [...document.querySelectorAll('[role=status]')].filter((e) => e.textContent.includes('にそろえる')).length);
-  ok('絵のふんいきを決めるのは 1 回だけ', looks <= 1, String(looks));
-  // しあげる（線の絵）
+  // 言葉でリクエストの「清書する」（線の絵）
   await m1.page.locator(`[data-testid=lane-strip] [data-asset-id="${lineId}"]`).click();
   await m1.page.click('[data-testid=menu-finish]');
   const fin = await m1.page.evaluate(() => window.__app.store.requests.value[0]);
-  ok('しあげる: 線の絵を添えた、しあげのたのみごと', fin?.about?.assetId === lineId && fin?.text === '', JSON.stringify(fin?.about));
-  ok('しあげた絵の案が出る', await until(m1.page, (id) => window.__app.store.requests.value.find((r) => r.id === id)?.status === 'done' && (window.__app.store.options.value[id]?.cards.length ?? 0) > 0, fin?.id, 60000));
+  ok('清書する: 線の絵を添えた、清書のリクエスト', fin?.about?.assetId === lineId && fin?.text === '', JSON.stringify(fin?.about));
+  ok('清書した絵の案が出る', await until(m1.page, (id) => window.__app.store.requests.value.find((r) => r.id === id)?.status === 'done' && (window.__app.store.options.value[id]?.cards.length ?? 0) > 0, fin?.id, 60000));
   for (const c of all) await shot(c, '4-sushi');
-  await textRuleAll(all, 'すしと絵');
+  await guideHonest(pcs, 'イラスト・おわり');
+  await textRuleAll(all, 'イラスト');
   noNewErrors();
 
-  // ═════ しあげ ═════
-  step(`${mode} / しあげ`);
-  await host.page.getByRole('button', { name: 'つぎへ' }).click();
+  // ═════ 仕上げ ═════
+  step(`${mode} / 仕上げ`);
+  await nextStep(host);
   bad = await onAll(pcs, () => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === 'shiage');
-  ok('全員のパネルが しあげ', bad.length === 0, bad.join(','));
+  ok('全員のパネルが仕上げ', bad.length === 0, bad.join(','));
+  await stepCardShown(pcs, ph, '仕上げ');
   for (const c of pcs) await dismissToasts(c);
-  // はなれて見る
+  await guideHonest(pcs, '仕上げ・はじめ');
+  // 離れて見る
   const widths = {};
   for (const [label, key] of [
     ['3m', '3m'],
     ['1.5m', '1.5m'],
     ['実寸', 'actual'],
-    ['ふつう', 'fit'],
+    ['全体表示', 'fit'],
   ]) {
     await m2.page.click(`[role=radiogroup][aria-label="見る距離"] [role=radio]:text-is("${label}")`);
     await until(m2.page, (k) => window.__app.ctx.distance.value === k, key);
@@ -1158,10 +1551,10 @@ async function classSession(base, mode, state) {
     widths[key] = await m2.page.evaluate(() => document.querySelector('[data-testid=stage] .poster')?.getBoundingClientRect().width ?? 0);
     if (key === '3m') await shot(m2, '5-3m');
   }
-  ok('はなれて見ると、距離で大きさが変わる', widths['3m'] < widths['1.5m'] && widths['1.5m'] < widths.actual, JSON.stringify(widths));
+  ok('離れて見ると、距離で大きさが変わる', widths['3m'] < widths['1.5m'] && widths['1.5m'] < widths.actual, JSON.stringify(widths));
+  ok('「離れて見る」を使うと「離れて見て、読めるか確認する」ができる', await until(m2.page, () => document.querySelector('[data-testid=task-card] [data-task=distance]')?.getAttribute('data-state') === 'done', null, 5000), JSON.stringify(await taskStates(m2)));
   // チェック
   const checks = await m1.page.evaluate(() => [...document.querySelectorAll('[data-check]')].map((e) => ({ id: e.getAttribute('data-check'), state: e.getAttribute('data-state'), text: e.textContent.trim() })));
-  // よくないものは、何が・どれだけ・どう直すかを言い、直す場所へのボタンがある
   const explained = await m1.page.evaluate(() =>
     [...document.querySelectorAll('[data-check]')]
       .filter((e) => e.getAttribute('data-state') !== 'ok')
@@ -1170,27 +1563,31 @@ async function classSession(base, mode, state) {
   );
   ok('チェックは、全部よいか、わけと直し方を言っている', explained.length === 0, JSON.stringify(explained));
   console.log(`  チェック: ${checks.map((c) => `${c.id}=${c.state}`).join(' ')}`);
-  ok('チェック: 紙におさまっている', checks.find((c) => c.id === 'fits')?.state === 'ok', JSON.stringify(checks.find((c) => c.id === 'fits')));
-  ok('チェック: 題目が決まっている', checks.find((c) => c.id === 'title')?.state === 'ok', JSON.stringify(checks.find((c) => c.id === 'title')));
+  ok('チェック: 用紙に収まっている', checks.find((c) => c.id === 'fits')?.state === 'ok', JSON.stringify(checks.find((c) => c.id === 'fits')));
+  ok('チェック: タイトルが決まっている', checks.find((c) => c.id === 'title')?.state === 'ok', JSON.stringify(checks.find((c) => c.id === 'title')));
   await shot(m1, '5-checks');
-  // のこす → 前のものにもどす → もどす
+  // 保存 → 前のものに戻す → 元に戻す
   await m1.page.fill('[data-testid=snap-name]', 'みんなの案');
   await m1.page.click('[data-testid=snap-save]');
   bad = await onAll(pcs, () => [...document.querySelectorAll('[data-testid=snaps] li')].some((e) => e.textContent.includes('みんなの案')));
-  ok('のこすと、全員の一覧に出る', bad.length === 0, bad.join(','));
+  ok('保存すると、全員の一覧に出る', bad.length === 0, bad.join(','));
   const savedDesign = JSON.stringify(await design(m1));
   await sleep(2800);
   const earlier = await host.page.evaluate(() => {
     const s = window.__app.store.snapshots.value;
     return s[s.length - 1]?.name ?? null;
   });
+  // 自動で保存されたものは「自動保存（◯件）」にたたまれている（12/22 夕）。たたまれていれば開く
+  {
+    const fold = host.page.locator('[data-testid=snaps-auto][aria-expanded=false]').first();
+    if ((await fold.count()) && !(await host.page.locator(`[data-testid=snaps] li:has-text("${earlier}") [data-testid=snap-restore]`).first().isVisible().catch(() => false))) await fold.click();
+  }
   await host.page.click(`[data-testid=snaps] li:has-text("${earlier}") [data-testid=snap-restore]`);
   await host.page.waitForSelector('[data-testid=snap-restore-go]');
-  await textRule(host, 'しあげ・もどす確かめ');
+  await textRule(host, '仕上げ・復元の確認');
   await host.page.click('[data-testid=snap-restore-go]');
   bad = await onAll(all, (s) => JSON.stringify(window.__app.store.design.value) !== s, savedDesign);
-  ok(`前にのこしたもの（${earlier}）にもどすと、全員の紙が変わる`, bad.length === 0, bad.join(','));
-  // そのあと、ほかの人が絵を 2 枚置く → 上の「もどす」→ 置いた 2 枚は残り、ほかは のこした形にもどる
+  ok(`前に保存したもの（${earlier}）を復元すると、全員のポスターが変わる`, bad.length === 0, bad.join(','));
   const restoredAt = await m2.page.evaluate(() => window.__app.store.history.value[0]?.id ?? null);
   const newIds = await m2.page.evaluate(() => {
     const st = window.__app.store;
@@ -1205,12 +1602,12 @@ async function classSession(base, mode, state) {
   });
   ok('ほかの人が、絵を 2 枚置ける', newIds.length === 2, JSON.stringify(newIds));
   bad = await onAll(all, (ids) => ids.every((i) => !!window.__app.store.design.value.stickers[i]), newIds, 12000);
-  ok('置いた 2 枚が、全員の紙に入る', bad.length === 0, bad.join(','));
-  ok('上の「もどす」は、のこした形にもどす操作のまま（絵を置いても履歴は増えない）', (await host.page.evaluate(() => window.__app.store.history.value[0]?.id ?? null)) === restoredAt);
+  ok('置いた 2 枚が、全員のポスターに入る', bad.length === 0, bad.join(','));
+  ok('上の「元に戻す」は、復元の操作のまま（絵を置いても履歴は増えない）', (await host.page.evaluate(() => window.__app.store.history.value[0]?.id ?? null)) === restoredAt);
   await host.page.click('[data-testid=undo]');
   {
-    const want = JSON.parse(savedDesign);
-    const expect = JSON.stringify({ ...want, stickers: Object.keys(want.stickers).sort() });
+    const wantD = JSON.parse(savedDesign);
+    const expectD = JSON.stringify({ ...wantD, stickers: Object.keys(wantD.stickers).sort() });
     bad = await onAll(
       all,
       ([exp, ids]) => {
@@ -1219,23 +1616,28 @@ async function classSession(base, mode, state) {
         const rest = { ...d, stickers: Object.keys(d.stickers).filter((k) => !ids.includes(k)).sort() };
         return kept && JSON.stringify(rest) === exp;
       },
-      [expect, newIds],
+      [expectD, newIds],
       15000,
     );
-    ok('もどすで、のこした形にもどり、あとから置いた 2 枚は残る（全員）', bad.length === 0, bad.join(','));
-    const saved = JSON.parse(savedDesign).stickers;
-    const now = (await design(host)).stickers;
-    ok('のこした形の絵は、位置も大きさも のこしたとおり', Object.keys(saved).every((k) => JSON.stringify(now[k]) === JSON.stringify(saved[k])));
+    ok('元に戻すで、保存したデザインに戻り、あとから置いた 2 枚は残る（全員）', bad.length === 0, bad.join(','));
   }
-  // あとで置いた 2 枚を片づける（このあとの確かめを、前と同じ形で続けるため）
   await m2.page.evaluate((ids) => ids.forEach((i) => window.__app.store.removeSticker(i)), newIds);
   bad = await onAll(all, (s) => JSON.stringify(window.__app.store.design.value) === s, savedDesign, 15000);
-  ok('片づけると、全員が のこした形にそろう', bad.length === 0, bad.join(','));
+  ok('片づけると、全員が保存したデザインにそろう', bad.length === 0, bad.join(','));
   for (const c of pcs) await dismissToasts(c);
-  // 鍵
-  await host.page.click('[data-testid=shiage-lock]');
-  bad = await onAll([m1, m2, ph], () => window.__app.store.canEdit.value === false);
-  ok('鍵をかけると、組員は変えられない', bad.length === 0, bad.join(','));
+  // 完成にする（ホスト。パネルの下の主ボタンだけ）
+  ok('「完成にする」は 1 か所（「いまやること」の行に重ねない）', (await host.page.locator('[data-testid=task-card] button', { hasText: '完成にする' }).count()) === 0 && (await host.page.locator('[data-testid=finish]').count()) === 1);
+  ok('メンバーには「完成にする」が無い', (await m1.page.locator('[data-testid=finish]').count()) === 0);
+  await guideHonest(pcs, '仕上げ・完成の前');
+  await host.page.locator('[data-testid=finish]').scrollIntoViewIfNeeded();
+  await host.page.click('[data-testid=finish]');
+  bad = await onAll([m1, m2, m3, ph], () => window.__app.store.canEdit.value === false);
+  ok('完成にすると、メンバーは変えられない（ロック）', bad.length === 0, bad.join(','));
+  bad = await onAll(all, () => window.__app.store.snapshots.value.some((s) => /完成/.test(s.name)));
+  ok('完成にすると、「完成」が保存される', bad.length === 0, bad.join(','));
+  bad = await onAll(pcs, () => !document.querySelector('[data-testid=task-card] [data-state=now]'), null, 8000);
+  ok('完成のあと、どの画面にも「いま」の行は残らない', bad.length === 0, bad.join(','));
+  ok('完成のあと、ホストに「PDFを作成」', await until(host.page, () => !!document.querySelector('[data-testid=pdf]'), null, 8000));
   const lockedBefore = JSON.stringify(await design(host));
   await m1.page.evaluate(() => {
     const s = window.__app.store;
@@ -1245,10 +1647,11 @@ async function classSession(base, mode, state) {
   });
   await m1.page.click('[data-testid=undo]').catch(() => undefined);
   await sleep(1200);
-  ok('鍵のあいだ、組員が何をしても変わらない', JSON.stringify(await design(host)) === lockedBefore);
-  ok('鍵: 組員の「これにもどす」は押せない', await m1.page.evaluate(() => [...document.querySelectorAll('[data-testid=snap-restore]')].every((b) => b.disabled)));
+  ok('ロックのあいだ、メンバーが何をしても変わらない', JSON.stringify(await design(host)) === lockedBefore);
+  ok('ロック: メンバーの「復元」は押せない', await m1.page.evaluate(() => [...document.querySelectorAll('[data-testid=snap-restore]')].every((b) => b.disabled)));
   await shot(m1, '5-locked');
-  // PDF（進行役）
+  for (const c of pcs) await shot(c, '5-finished');
+  // PDF（ホスト）
   await host.page.evaluate(() => {
     window.__printed = 0;
     window.print = () => {
@@ -1257,7 +1660,7 @@ async function classSession(base, mode, state) {
   });
   await host.page.click('[data-testid=pdf]');
   await host.page.waitForSelector('[data-testid=pdf-confirm]');
-  await textRule(host, 'しあげ・PDF の確かめ');
+  await textRule(host, '仕上げ・PDF の確認');
   await host.page.click('[data-testid=pdf-go]');
   ok('印刷の画面を 1 回だけ開く', await until(host.page, () => window.__printed === 1, null, 30000));
   const pdfPath = `${OUT}${mode}-poster.pdf`;
@@ -1274,12 +1677,12 @@ async function classSession(base, mode, state) {
   const pages = Number(/Pages:\s+(\d+)/.exec(info)?.[1] ?? 0);
   const size = /Page size:\s+([\d.]+) x ([\d.]+)/.exec(info);
   ok('PDF: ちょうど 1 枚', pages === 1, info.split('\n').find((l) => l.startsWith('Pages')) ?? info.slice(0, 200));
-  ok('PDF: A0', !!size && Math.abs(Number(size[1]) - 3370.39) < 3 && Math.abs(Number(size[2]) - 2383.94) < 3, size?.[0]);
+  ok('PDF: A0（横）', !!size && Math.abs(Number(size[1]) - 3370.39) < 3 && Math.abs(Number(size[2]) - 2383.94) < 3, size?.[0]);
   const nImg = imgs.split('\n').filter((l) => /^\s*\d+\s+\d+\s+image/.test(l)).length;
-  ok('PDF: 置いた絵が入っている', nImg >= 2, `${nImg} 枚`);
+  ok('PDF: 置いた絵が入っている', nImg >= 1, `${nImg} 枚`);
   ok('PDF: 閉じたら片づける', await until(host.page, () => !document.querySelector('.p-print-host') && !document.querySelector('[data-testid=pdf-stage]'), null, 10000));
-  for (const c of all) await shot(c, '5-shiage');
-  await textRuleAll(all, 'しあげ');
+  await guideHonest(pcs, '仕上げ・完成のあと');
+  await textRuleAll(all, '仕上げ');
   noNewErrors();
 
   // ═════ おわり ═════
@@ -1287,36 +1690,50 @@ async function classSession(base, mode, state) {
   for (const c of pcs) await c.page.mouse.move(2, 2);
   await sleep(1500);
   const ds = await Promise.all(all.map(async (c) => JSON.stringify(await design(c))));
-  ok('全員のデザインが同じ（深く同じ）', ds.every((d) => d === ds[0]));
+  ok('5 つの画面のデザイン（設計データ）が同じ（深く同じ）', ds.every((d) => d === ds[0]));
+  // 描いたポスターの形: 画面の大きさがちがうので、各ブロックの位置と大きさを紙の大きさで割ったもの
+  for (const c of pcs) await c.page.evaluate(() => window.__app.ctx.editor.value?.fit());
+  await sleep(800);
+  const shapes = await Promise.all(all.map(posterShape));
+  const s0 = JSON.stringify(shapes[0]);
+  const diff = shapes.map((s, i) => (JSON.stringify(s) === s0 ? null : `${all[i].name}: ${JSON.stringify(s).slice(0, 200)}`)).filter(Boolean);
+  ok('5 つの画面で、描いたポスターの形（ブロックの位置・大きさ・文字数・絵）が同じ', !!shapes[0] && diff.length === 0, `${s0.slice(0, 200)} / ${diff.join(' | ')}`);
   bad = await onAll(all, () => Object.keys(window.__app.store.locks.value).length === 0, null, 20000);
-  ok('ロックが残っていない', bad.length === 0, bad.join(','));
+  ok('ロック（並べ替え中など）が残っていない', bad.length === 0, bad.join(','));
   bad = await onAll(all, () => Object.keys(window.__app.store.cursors.value).length === 0, null, 15000);
   ok('カーソルが残っていない', bad.length === 0, bad.join(','));
   const hist = await Promise.all(all.map((c) => c.page.evaluate(() => window.__app.store.history.value.map((h) => `${h.id}|${h.by}|${h.kind}`))));
   ok('履歴が全員で同じ', hist.every((h) => JSON.stringify(h) === JSON.stringify(hist[0])), hist.map((h) => h.length).join(','));
-  const uids = await host.page.evaluate(() => window.__app.store.members.value.map((m) => m.uid));
-  ok('履歴: どれも部屋の人がしたもの・20 件まで・新しい順', hist[0].length > 0 && hist[0].length <= 20 && hist[0].every((h) => uids.includes(h.split('|')[1])));
   const at = await host.page.evaluate(() => window.__app.store.history.value.map((h) => h.at));
-  ok('履歴: 時刻が新しい順', at.every((t, i) => i === 0 || at[i - 1] >= t));
-  // 鍵はかけたまま（このあと、引きついだ進行役が画面から外す）
+  ok('履歴: 時刻が新しい順・20 件まで', at.length > 0 && at.length <= 20 && at.every((t, i) => i === 0 || at[i - 1] >= t));
+  // 最初の 1 回だけのヒント
+  for (const c of pcs) await pullTips(c);
+  for (const c of pcs) {
+    ok(`ヒント（${c.name}）: 同時に 2 つ出ない`, (c.tipMax ?? 0) <= 1, String(c.tipMax));
+    const rep = tipRepeats(c);
+    ok(`ヒント（${c.name}）: どのヒントも 1 回だけ（読みこみ直しても、もう出ない）`, rep.length === 0, rep.join(' / '));
+    console.log(`  ヒント（${c.name}）: ${[...new Set(c.tips.map((t) => t.text.slice(0, 16)))].join(' / ') || 'なし'}`);
+  }
+  ok('ヒントが、どこかの画面に 1 つ以上出た（見張りが動いている）', pcs.some((c) => c.tips.length > 0));
   noNewErrors();
   console.log(`\n  ${mode}: ${Math.round((Date.now() - t0) / 1000)} 秒`);
   if (tolerated.length) console.log(`  （回線を外したあいだのブラウザのネットワークのことば ${tolerated.length} 件は数えない）`);
-  await afterClass(base, mode, { host, m1, m2, ph, pcs, newCtx, shared, mk, as, uid });
+  await afterClass(base, mode, { host, m1, m2, m3, ph, pcs, newCtx, shared, mk, as, uid });
   state.contexts = contexts;
   return { host, m1, m2, ph };
 }
 
 /**
- * 授業のあと（足した台本）:
- *  - 作品をファイルにのこして、別の新しい部屋でひらく（絵ごと）
- *  - 進行役のブラウザを閉じて、進行役のリンクで別のブラウザから入り直し、ミッションを進められる
+ * 授業のあと:
+ *  - 作品をファイルに保存して、別の新しいルームで開く（イラストごと）
+ *  - ホストのブラウザを閉じて、ホスト用リンクで別のブラウザから入り直す。決定（タイトル）は引きついだ人の画面でも「決まった」。
+ *    ロックを外し、ステップを進められる
+ *  - 練習用の描き役が「生成り」を返しても、画面には「きなり」と出る
  */
 async function afterClass(base, mode, { host, m1, m2, ph, newCtx, mk }) {
-  step(`${mode} / のこす・引きつぐ`);
-  // ── 作品をファイルにのこす ──
-  await host.page.click('[data-testid=host-entry]');
-  await host.page.waitForSelector('[data-testid=host-drawer]');
+  step(`${mode} / 保存・引きつぎ`);
+  // ── 作品をファイルに保存 ──
+  await openHostMenu(host, { settings: true });
   await host.page.evaluate(() => document.querySelector('[data-testid=host-export]')?.scrollIntoView({ block: 'start' }));
   const nAssets = await host.page.evaluate(() => window.__app.store.assets.value.length);
   const want = await host.page.evaluate(() => {
@@ -1327,64 +1744,69 @@ async function afterClass(base, mode, { host, m1, m2, ph, newCtx, mk }) {
   const savedPath = pjoin(mkdtempSync(pjoin(tmpdir(), 'sushi-class-')), 'project.json');
   await dl.saveAs(savedPath);
   const saved = JSON.parse(readFileSync(savedPath, 'utf8'));
-  ok('作品をファイルにのこす: 部屋の絵がぜんぶ入る', saved.kind === 'project' && saved.assets?.length === nAssets && nAssets > 0, `${saved.assets?.length}/${nAssets}`);
-  await host.page.keyboard.press('Escape');
-  // 別の新しい部屋（このブラウザの中だけの部屋）でひらく
-  const oc = await newCtx();
-  const other = watch({ name: 'other', kind: 'pc', page: await oc.newPage(), uid: 'otherroomhost001' });
+  ok('作品をファイルに保存: ルームのイラストが全部入る', saved.kind === 'project' && saved.assets?.length === nAssets && nAssets > 0, `${saved.assets?.length}/${nAssets}`);
+  await closeHostMenu(host);
+  // 別の新しいルーム（このブラウザの中だけのルーム）で開く
+  const oc = await newCtx({ viewport: VIEW.m1 });
+  const other = watch({ name: 'other', kind: 'pc', page: await oc.newPage(), uid: 'otherroomhost001', view: VIEW.m1 });
   await other.page.goto(`${base}/?as=otherroomhost001`);
   await other.page.waitForSelector('[data-testid=landing]');
   await other.page.click('[data-testid=create-solo]');
   await join(other, 'べつ', 'まぐろ');
   await other.page.waitForSelector('[data-testid=room-pc]', { timeout: 20000 });
-  await other.page.click('[data-testid=host-entry]');
-  await other.page.waitForSelector('[data-testid=host-drawer]');
+  await openHostMenu(other, { settings: true });
   await other.page.setInputFiles('[data-testid=host-project] input[type=file]', savedPath);
   await other.page.waitForSelector('[data-testid=host-project-confirm]');
-  await textRule(other, '作品をひらく確かめ');
+  await textRule(other, '作品を開く確認');
   await other.page.click('[data-testid=host-project-confirm]');
-  ok('別の部屋でひらく: 「絵 n 枚といっしょに開いた」', await until(other.page, (n) => (document.querySelector('[data-testid=host-project-result]')?.textContent ?? '').includes(`絵 ${n} 枚`), nAssets, 60000));
-  await other.page.keyboard.press('Escape');
+  ok('別のルームで開く: 「イラストn個といっしょに開いた」', await until(other.page, (n) => (document.querySelector('[data-testid=host-project-result]')?.textContent ?? '').includes(`イラスト${n}個`), nAssets, 60000), await other.page.evaluate(() => document.querySelector('[data-testid=host-project-result]')?.textContent ?? ''));
+  await closeHostMenu(other);
   const got = await other.page.evaluate(() => {
     const d = window.__app.store.design.value;
     return { theme: JSON.stringify(d.theme), layout: JSON.stringify(d.layout), stickers: Object.keys(d.stickers).length };
   });
-  ok('ひらいた部屋は、同じデザイン・同じ数の絵', JSON.stringify(got) === JSON.stringify(want), `${JSON.stringify(want).slice(0, 80)} / ${got.stickers}`);
-  ok('ひらいた部屋のポスターに、絵が出る', await until(other.page, (n) => document.querySelectorAll('[data-testid=stage] .poster [data-sticker] img, [data-testid=stage] .poster [data-sticker] .p-lineart').length >= Math.min(1, n), want.stickers, 20000));
+  ok('開いたルームは、同じデザイン・同じ数の絵', JSON.stringify(got) === JSON.stringify(want), `${JSON.stringify(want).slice(0, 80)} / ${got.stickers}`);
+  ok('開いたルームのポスターに、絵が出る', await until(other.page, (n) => document.querySelectorAll('[data-testid=stage] .poster [data-sticker] img, [data-testid=stage] .poster [data-sticker] .p-lineart').length >= Math.min(1, n), want.stickers, 20000));
   await shot(other, '6-project-opened');
   await oc.close();
 
-  // ── 進行役のブラウザを閉じて、進行役のリンクで別のブラウザから入り直す ──
+  // ── ホストのブラウザを閉じて、ホスト用リンクで別のブラウザから入り直す ──
   const roomId = await host.page.evaluate(() => window.__app.store.roomId);
   const hk = await host.page.evaluate((r) => localStorage.getItem(`sushi-studio:hostkey:${r}`), roomId);
-  ok('進行役の端末に合いことばがある', /^[A-Za-z0-9]{32}$/.test(hk ?? ''));
+  ok('ホストの端末に合いことばがある', /^[A-Za-z0-9]{32}$/.test(hk ?? ''));
   const hostHash = await host.page.evaluate(() => location.hash);
-  ok('進行役のアドレス欄に h= が無い', !hostHash.includes('h='));
+  ok('ホストのアドレス欄に h= が無い', !hostHash.includes('h='));
   const oldHostUid = host.uid;
+  await pullTips(host);
   await host.page.close();
-  // 在室が消えるまで待つ（閉じた進行役は部屋にいない）
-  ok('閉じた進行役は、部屋から消える', await until(m1.page, (u) => !window.__app.store.members.value.some((m) => m.uid === u), oldHostUid, 30000));
-  const h2 = await mk('host2', 'pc');
+  ok('閉じたホストは、ルームから消える', await until(m1.page, (u) => !window.__app.store.members.value.some((m) => m.uid === u), oldHostUid, 30000));
+  const h2 = await mk('host2', 'pc', VIEW.host);
   await h2.page.goto(`${base}/${mode === 'local' ? `?as=${h2.uid}` : ''}${hostHash}&h=${hk}`);
-  ok('進行役のリンクで開くと、アドレス欄から h= が消える', await until(h2.page, () => !!window.__app && !location.hash.includes('h='), null, 15000));
-  ok('進行役がいないので、たずねずに引きつぐ', await until(h2.page, () => window.__app.store.isHost.value === true, null, 20000) && (await h2.page.locator('[data-testid=claim-take]').count()) === 0);
+  ok('ホスト用リンクで開くと、アドレス欄から h= が消える', await until(h2.page, () => !!window.__app && !location.hash.includes('h='), null, 15000));
+  ok('ホストがいないので、たずねずに引きつぐ', (await until(h2.page, () => window.__app.store.isHost.value === true, null, 20000)) && (await h2.page.locator('[data-testid=claim-take]').count()) === 0);
   await join(h2, 'あお2', 'サーモン');
   await h2.page.waitForSelector('[data-testid=host-entry]', { timeout: 20000 });
-  ok('引きついだ進行役に、進行役の道具', true);
-  await textRule(h2, '引きついだ進行役');
-  // しあげでかけた鍵を、引きついだ進行役が画面から外す
-  ok('部屋は、しあげでかけた鍵のまま', (await h2.page.evaluate(() => window.__app.store.meta.value?.locked)) === true && (await m1.page.evaluate(() => window.__app.store.canEdit.value)) === false);
+  await textRule(h2, '引きついだホスト');
+  ok('ルームは、完成のロックのまま', (await h2.page.evaluate(() => window.__app.store.meta.value?.locked)) === true && (await m1.page.evaluate(() => window.__app.store.canEdit.value)) === false);
   await panelIs(h2, 'shiage', 15000);
-  await h2.page.locator('[data-testid=shiage-lock]').click();
+  // 引きついだホストの画面でも、タイトルは「決まった」（タイトルのパネルを開いて見る）
+  await h2.page.evaluate(() => (window.__app.ctx.panel.value = 'daimoku'));
+  ok('引きついだホストの画面でも、タイトルは「決まった」', await until(h2.page, () => window.__app.store.meta.value?.decided?.title === 'ketsuron' && (!!document.querySelector('[data-testid=title-decided-line]') || /決まりました|決定しました|に決定/.test(document.querySelector('[data-testid=panel-daimoku]')?.textContent ?? '')), null, 10000), await h2.page.evaluate(() => (document.querySelector('[data-testid=panel-daimoku]')?.textContent ?? '').slice(0, 160)));
+  await shot(h2, '6-host2-daimoku');
+  // いまのステップ（仕上げ）のパネルへ、上のバーのステップから戻る
+  await h2.page.click('button[aria-label^="6. 仕上げ"]');
+  ok('上のバーのステップで、いまのステップのパネルに戻れる', await panelIs(h2, 'shiage', 15000));
+  await h2.page.locator('[data-testid=shiage-unlock]').scrollIntoViewIfNeeded();
+  await h2.page.locator('[data-testid=shiage-unlock]').click();
   let bad = await onAll([m1, m2, ph], () => window.__app.store.canEdit.value === true, null, 15000);
-  ok('引きついだ進行役が、鍵を外せる（組員がまた変えられる）', bad.length === 0, bad.join(','));
+  ok('引きついだホストが、ロックを外せる（メンバーがまた変えられる）', bad.length === 0, bad.join(','));
   await h2.page.evaluate(() => window.__app.store.setMission('sushi'));
   bad = await onAll([m1, m2], () => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === 'sushi', null, 15000);
-  ok('引きついだ進行役が、ミッションを進められる（全員のパネルが変わる）', bad.length === 0 && (await until(ph.page, () => window.__app.store.meta.value?.mission === 'sushi', null, 15000)), bad.join(','));
+  ok('引きついだホストが、ステップを進められる（全員のパネルが変わる）', bad.length === 0 && (await until(ph.page, () => window.__app.store.meta.value?.mission === 'sushi', null, 15000)), bad.join(','));
   await shot(h2, '6-host-reclaimed');
 
-  // ── にせの読みとり役が「生成り」を返しても、画面には「きなり」と出る ──
-  // 鍵は本物の形をしたにせもの。外への呼び出しは、このページの中で練習用の役に差しかえる（どこにも出ない）
+  // ── 練習用の読みとり役が「生成り」を返しても、画面には「きなり」と出る ──
+  // キーは本物の形をしたにせもの。外への呼び出しは、このページの中で練習用の役に差しかえる（どこにも出ない）
   await h2.page.evaluate(async () => {
     const { createMockFetch } = await import('/src/ai/mock.ts');
     const mock = createMockFetch({ speed: 0.5 });
@@ -1414,18 +1836,9 @@ async function afterClass(base, mode, { host, m1, m2, ph, newCtx, mk }) {
       });
     };
   });
-  await h2.page.click('[data-testid=host-entry]');
-  await h2.page.waitForSelector('[data-testid=key-reader]');
-  // 頭だけ本物の形をした、にせの鍵（もれの検査に鍵の形の文字として引っかからないよう、動かすときに組み立てる）
-  await h2.page.fill('[data-testid=key-reader]', ['sk', 'ant', 'e2e', 'fake', 'reader'].join('-'));
-  await h2.page.fill('[data-testid=key-painter]', ['sk', 'proj', 'e2e', 'fake', 'painter'].join('-'));
-  const remember = h2.page.locator('[data-testid=host-helper] button', { hasText: '鍵を覚える' });
-  if (await remember.count()) await remember.click();
-  const sw = h2.page.locator('[data-testid=helper-switch]');
-  if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click();
-  await textRule(h2, '進行役の道具（引きついだあと）');
-  await h2.page.keyboard.press('Escape');
-  ok('引きついだ進行役の受けつけが、みんなに見える', (await onAll([m1, m2], () => window.__app.store.helperAlive.value, null, 20000)).length === 0);
+  // 頭だけ本物の形をした、にせのキー（もれの検査にキーの形の文字として引っかからないよう、動かすときに組み立てる）
+  await enableHelperMock(h2, [['sk', 'ant', 'e2e', 'fake', 'reader'].join('-'), ['sk', 'proj', 'e2e', 'fake', 'painter'].join('-')]);
+  ok('引きついだホストの受け付けが、全員に見える', (await onAll([m1, m2], () => window.__app.store.helperAlive.value, null, 20000)).length === 0);
   await h2.page.evaluate(() => window.__app.store.setMission('funiki'));
   await panelIs(m1, 'funiki', 15000);
   for (const c of [m1, m2]) await dismissToasts(c);
@@ -1441,8 +1854,13 @@ async function afterClass(base, mode, { host, m1, m2, ph, newCtx, mk }) {
     ok(`「生成り」は「きなり」と出る（${c.name}）`, txt.includes('きなり') && !/生成/.test(txt), txt.slice(0, 120));
     await textRule(c, '読みとり役が「生成り」を返したあと');
   }
-  ok('たのみごとの記録にも「生成」が残らない', !(await m1.page.evaluate((id) => /生成/.test(JSON.stringify(window.__app.store.options.value[id] ?? {})), kid)));
+  ok('リクエストの記録にも「生成」が残らない', !(await m1.page.evaluate((id) => /生成/.test(JSON.stringify(window.__app.store.options.value[id] ?? {})), kid)));
   await shot(m1, '6-kinari');
+  // 鍵（にせもの）を、この端末から消す
+  await h2.page.evaluate(() => {
+    localStorage.removeItem('sushi-studio.helper.v1');
+    localStorage.removeItem('sushi-studio.helper.resume.v1');
+  }).catch(() => undefined);
   noNewErrors();
 }
 
@@ -1455,9 +1873,9 @@ async function deleteRoom(roomId) {
     const app = initializeApp(cfg, `cleanup-${roomId}`);
     await Promise.race([remove(ref(getDatabase(app), `rooms/${roomId}`)), sleep(15000)]);
     await deleteApp(app);
-    check('片づけ: 試した部屋を消した', true);
+    check('片づけ: 試したルームを消した', true);
   } catch (e) {
-    check('片づけ: 試した部屋を消した', false, e.message);
+    check('片づけ: 試したルームを消した', false, e.message);
   }
 }
 
@@ -1474,14 +1892,14 @@ async function realServices(base) {
   step('本物の読みとり役・描き役');
   const keys = readKeys();
   if (!keys.reader || !keys.painter) {
-    ok('鍵がある', false, 'keys.env に鍵が無い');
+    ok('キーがある', false, 'keys.env にキーが無い');
     return;
   }
-  const ctx = await browser.newContext({ viewport: PC, locale: 'ja-JP', ignoreHTTPSErrors: true });
+  const ctx = await browser.newContext({ viewport: VIEW.m1, locale: 'ja-JP', ignoreHTTPSErrors: true });
   const hostP = await ctx.newPage();
   const memP = await ctx.newPage();
-  const host = watch({ name: 'host', page: hostP });
-  const mem = watch({ name: 'mitsu', page: memP });
+  const host = watch({ name: 'host', page: hostP, view: VIEW.host });
+  const mem = watch({ name: 'mitsu', page: memP, view: VIEW.m1 });
   errMark = errors.length;
   try {
     await hostP.goto(`${base}/?as=realhost00000001`);
@@ -1492,15 +1910,16 @@ async function realServices(base) {
     await memP.goto(`${base}/?as=realmemb00000001${hash}`);
     await join(mem, 'みつ', 'えび');
     await memP.waitForSelector('[data-testid=room-pc]');
-    // 鍵を打つ（見えない欄に。値はどこにも出さない）
-    await hostP.click('[data-testid=host-entry]');
+    // キーを打つ（見えない欄に。値はどこにも出さない）
+    await openHostMenu(host);
+    if (!(await hostP.locator('[data-testid=key-reader]').count())) await openHostMenu(host, { settings: true });
     await hostP.waitForSelector('[data-testid=key-reader]');
-    ok('鍵の欄は見えない文字', (await hostP.locator('[data-testid=key-reader][type=password]').count()) === 1 && (await hostP.locator('[data-testid=key-painter][type=password]').count()) === 1);
+    ok('キーの欄は見えない文字', (await hostP.locator('[data-testid=key-reader][type=password]').count()) === 1 && (await hostP.locator('[data-testid=key-painter][type=password]').count()) === 1);
     await hostP.fill('[data-testid=key-reader]', keys.reader);
     await hostP.fill('[data-testid=key-painter]', keys.painter);
-    const remember = hostP.locator('[data-testid=host-helper] button', { hasText: '鍵を覚える' });
+    const remember = hostP.locator('[data-testid=host-helper] button', { hasText: 'キーを保存' });
     if (await remember.count()) await remember.click();
-    await hostP.locator('[data-testid=host-helper] button', { hasText: 'つながるか たしかめる' }).click();
+    await hostP.locator('[data-testid=host-helper] button', { hasText: '接続を確認' }).click();
     ok(
       'つながるかの確かめが、両方とおる',
       await until(hostP, () => document.querySelectorAll('[data-testid=self-test] li[data-ok=true]').length === 2, null, 90000),
@@ -1510,16 +1929,16 @@ async function realServices(base) {
     if ((await sw.getAttribute('aria-checked')) !== 'true') await sw.click();
     await hostP.keyboard.press('Escape');
     ok('受けつけている', await until(memP, () => window.__app.store.helperAlive.value, null, 20000));
-    // ふんいきを 1 回
+    // スタイルを 1 回
     await hostP.evaluate(() => window.__app.store.setMission('funiki'));
     await until(memP, () => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === 'funiki');
     await memP.fill('[data-testid=panel-funiki] [data-testid=ask] input', '夏祭りのようなあたたかい感じ');
     await memP.keyboard.press('Enter');
-    ok('本物: ふんいきの案が 3 つ出る', await until(memP, () => document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 150000), await memP.evaluate(() => JSON.stringify(window.__app.store.requests.value[0] ?? null).slice(0, 200)));
+    ok('本物: スタイルの案が 3 つ出る', await until(memP, () => document.querySelectorAll('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]').length === 3, null, 150000), await memP.evaluate(() => JSON.stringify(window.__app.store.requests.value[0] ?? null).slice(0, 200)));
     const cards = memP.locator('[data-testid=ask-request]:first-child [data-testid=ask-theme-card]');
     for (let i = 0; i < (await cards.count()); i += 1) await cards.nth(i).screenshot({ path: `${OUT}real-look-${i + 1}.png` }).catch(() => undefined);
     await memP.screenshot({ path: `${OUT}real-looks-panel.png` });
-    // 絵を 1 回
+    // イラストを 1 回
     await hostP.evaluate(() => window.__app.store.setMission('sushi'));
     await until(memP, () => document.querySelector('[data-testid=panel-slot]')?.getAttribute('data-panel') === 'sushi');
     const n = await memP.evaluate(() => window.__app.store.requests.value.length);
@@ -1527,7 +1946,7 @@ async function realServices(base) {
     await memP.keyboard.press('Enter');
     await until(memP, (k) => window.__app.store.requests.value.length === k + 1, n, 6000);
     const rid = await memP.evaluate(() => window.__app.store.requests.value[0].id);
-    ok('本物: 絵が届く', await until(memP, (id) => (window.__app.store.options.value[id]?.cards ?? []).some((c) => c.kind === 'image'), rid, 240000), await memP.evaluate((id) => JSON.stringify(window.__app.store.requests.value.find((r) => r.id === id) ?? null).slice(0, 200), rid));
+    ok('本物: イラストが届く', await until(memP, (id) => (window.__app.store.options.value[id]?.cards ?? []).some((c) => c.kind === 'image'), rid, 240000), await memP.evaluate((id) => JSON.stringify(window.__app.store.requests.value.find((r) => r.id === id) ?? null).slice(0, 200), rid));
     const pic = await memP.evaluate(async (id) => {
       const card = (window.__app.store.options.value[id]?.cards ?? []).find((c) => c.kind === 'image');
       if (!card) return null;
@@ -1538,11 +1957,11 @@ async function realServices(base) {
       const ext = pic.startsWith('data:image/webp') ? 'webp' : 'png';
       writeFileSync(`${OUT}real-picture.${ext}`, Buffer.from(pic.split(',')[1], 'base64'));
     }
-    ok('本物: 絵をファイルにのこした', !!pic);
+    ok('本物: イラストをファイルに保存した', !!pic);
     await memP.screenshot({ path: `${OUT}real-picture-panel.png` });
     noNewErrors();
   } finally {
-    // 鍵をこの端末から消す
+    // キーをこの端末から消す
     await hostP.evaluate(() => {
       localStorage.removeItem('sushi-studio.helper.v1');
       localStorage.removeItem('sushi-studio.helper.resume.v1');

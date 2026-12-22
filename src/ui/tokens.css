@@ -1,67 +1,120 @@
 /*
- * すしーず ポスター工房 — 部品のトークン。
- * 決まり: ここに書くのは .ui-root と、ui- で始まるクラスだけ。要素セレクタ（button, * など）は書かない。
- * （.poster の中に何も届かないようにするため）
+ * すしーず ポスター工房 — 部品のトークン（方向 B「ぷにぷに」）。
+ * 白とうすいミントの、粘土で作ってやわらかく照らしたような小さなおもちゃの世界。
+ * 決まり: ここに書くのは .ui-root と、ui- で始まるクラスと、.ui-root の中の [data-guide] だけ。
+ * 要素セレクタ（button, * など）は書かない（.poster の中に何も届かないようにするため）。
  */
 
 .ui-root {
-  /* ── 色: 夜のすし屋。藍ののれん、白木、しゃりの白、しょうゆの墨 ── */
-  --ui-ai-950: #161f35;
-  --ui-ai-900: #1e2a44; /* のれん（上のバー） */
-  --ui-ai-800: #26365a;
-  --ui-ai-700: #2c3d63; /* いちばん大事なボタン */
-  --ui-ai-600: #3a5082;
-  --ui-ai-300: #8b98b8;
-  --ui-ai-200: #c5cde0;
-  --ui-ai-100: #e7ebf4; /* 選んだものの地 */
-  --ui-ai-50: #f3f5fa;
+  /*
+   * 方向 B2（持ち主が「B2可以」と決めた）: 白い面を 1px の細い線で区切る。影があるのは、本当に浮いているものだけ
+   * （ポスター・プレビューの帯・ヒント・吹き出し・対話の窓・引き出し）。ボタンは落ち着いた立体のカプセル。
+   * 面・書体・字間・影は、ここの 1 つの名前で切りかえる（部品の側にじか書きしない）。
+   */
 
-  --ui-ink: #2a2420; /* しょうゆの墨。文字 */
-  --ui-ink-2: #5e554d; /* 説明の文字 */
-  --ui-ink-3: #776d64; /* 小さな添え書き（白地で 4.9） */
-  --ui-on-dark: #ffffff;
-  --ui-on-dark-2: #b9c3d9;
+  /* ───────── 色（新しい、意味の名前。これを使う） ───────── */
+  --ui-surface: #ffffff; /* 上のバー・右の帯・パネル・カード */
+  --ui-surface-2: #ffffff; /* 古い「パネルの面」。B2 では白 */
+  --ui-mist: #f5f7f9; /* 入力の地・押せる丸の地・ほんのり灰の面 */
+  --ui-surface-3: var(--ui-mist);
+  --ui-surface-sunk: #e6eaee; /* オフのスイッチの溝など */
+  --ui-hair: #e6eaee; /* 区切りの細い線（1px） */
+  --ui-wall: #e6e7e9; /* 舞台の地。色を持たない灰（ポスターの色を正しく見るため） */
+  --ui-wall-2: #dcdee1;
 
-  --ui-shari: #fffdf9; /* しゃり。面 */
-  --ui-shari-2: #f7f3ec; /* しずんだ面 */
-  --ui-hinoki-100: #f4ecdd;
-  --ui-hinoki-200: #ead9bc;
-  --ui-hinoki-400: #d4b688;
-  --ui-hinoki-600: #a98352;
+  --ui-ink: #2a2f45; /* 文字 */
+  --ui-ink-2: #5b6075; /* 説明の文字（白で 6.1） */
+  --ui-ink-3: #6b7084; /* 小さな添え書き・できた行（白で 4.9。B2 の #8d92a3 は 3.1 で読みにくいので、一段濃くした） */
+  --ui-ink-faint: #6b7084; /* まだのステップの名前 */
+  --ui-ink-4: #b9bdc8; /* 文字にしない印（まだの丸・線） */
+  --ui-on-primary: #ffffff;
 
-  /* 白木の木目（動かない。SVG のノイズを横に伸ばしたもの） */
-  --ui-wood-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='1600' height='420'><filter id='w' x='0' y='0'><feTurbulence type='fractalNoise' baseFrequency='0.0035 0.16' numOctaves='3' seed='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .52  0 0 0 0 .36  0 0 0 0 .17  .9 0 0 0 -.36'/></filter><rect width='100%' height='100%' filter='url(%23w)'/></svg>");
-  --ui-wood: var(--ui-wood-grain), linear-gradient(180deg, #f1e3c7, #e6d2ad 55%, #dcc59c);
-  --ui-stage: #e3e1dd; /* ポスターが置かれる台。ほぼ無彩色 */
-  --ui-stage-lit: #ecebe8;
-  --ui-stage-edge: #d3d0ca;
+  --ui-mint: #19b394; /* ミント: チェック・選んだ輪・いまのステップ（文字を載せない） */
+  --ui-mint-soft: #7edfc3;
+  --ui-mint-pale: #e8f7f2; /* 選んだものの地（自分のアイコン・選んだアイコン） */
+  --ui-mint-mist: var(--ui-mint-pale);
+  --ui-primary: #0c866c; /* 主ボタンの面（白い文字で 4.5。B2 の #19b394 は 2.7 で読みにくいので、同じ色相で濃くした） */
+  --ui-primary-hi: #0c866c; /* 主ボタンの上の面（B2 では面は 1 色） */
+  --ui-primary-edge: #0a6e59; /* 主ボタンの下 2px の濃いふち */
+  --ui-primary-ink: #0b7a64; /* ミントの文字（白で 5.3） */
+  --ui-primary-glow: transparent; /* B2 では、色つきの影を使わない */
 
-  --ui-maguro: #b4303f; /* いいね・消す */
-  --ui-maguro-100: #f8e3e4;
-  --ui-tamago: #f2c14e; /* 気をつけて */
-  --ui-tamago-100: #fcf1d2;
-  --ui-tamago-ink: #7a5300;
-  --ui-wasabi: #4a7a2a; /* おさまった */
-  --ui-wasabi-100: #e6efdc;
-  --ui-gari: #f6d5cf;
+  --ui-now: #ff6f91; /* いちご: 「いま」の印と ♡ だけ */
+  --ui-now-edge: #ea5a7e;
+  --ui-now-ink: #c23a5e; /* いちごの文字（淡色の上で 4.6） */
+  --ui-now-pale: #fff2f5; /* 「いま」の行の地 */
+  --ui-now-line: #ffc9d6; /* 「いま」の行の線・♡のふち */
+  --ui-now-mist: var(--ui-now-pale);
+  --ui-now-glow: rgba(255, 111, 145, 0.12);
 
-  --ui-line: rgba(42, 36, 32, 0.13);
-  --ui-line-2: rgba(42, 36, 32, 0.22);
-  --ui-line-dark: rgba(255, 255, 255, 0.14);
-  --ui-scrim: rgba(22, 31, 53, 0.42);
+  --ui-tip: #ffd95a; /* レモン: 最初の 1 回だけのヒント */
+  --ui-tip-edge: #ebc03a;
+  --ui-tip-glow: rgba(180, 140, 20, 0.55);
 
-  --ui-focus: #2f6fe0;
-  --ui-focus-ring: 0 0 0 2px var(--ui-shari), 0 0 0 4.5px var(--ui-focus);
+  --ui-sky: #8ec9ff; /* そら: フォーカスの輪・ほかの人のカーソル */
+  --ui-sky-deep: #2f7fd0;
 
-  /* ── 文字 ── */
-  --ui-font: 'Zen Maru Gothic', 'BIZ UDPGothic', 'Yu Gothic UI', 'Yu Gothic', Meiryo, 'Hiragino Maru Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
-  --ui-font-display: 'Kaisei Decol', 'Yu Mincho', YuMincho, 'Hiragino Mincho ProN', 'Noto Serif JP', serif;
+  --ui-ok: #0b7a64;
+  --ui-ok-mist: var(--ui-mint-pale);
+  --ui-warn: #8a5a00;
+  --ui-warn-fill: #ffd95a;
+  --ui-warn-mist: #fff6d6;
+  --ui-danger: #c0354f;
+  --ui-danger-mist: #fdecef;
 
+  --ui-line: var(--ui-hair);
+  --ui-line-2: #d5dbe1;
+  --ui-scrim: rgba(42, 47, 69, 0.32);
+
+  /* 切りかえやすい面 */
+  --ui-panel: var(--ui-surface); /* 右のパネルの面（B は #f2fbf8、B2 は白） */
+  --ui-tray: transparent; /* 「いまやること」の盆（B はミントの霧、B2 は無し） */
+
+  --ui-focus: #2f7fd0;
+  --ui-focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px var(--ui-sky);
+
+  /* ───────── 影（本当に浮いているものだけ。色は黒ではなく、灰色がかった紺） ───────── */
+  /* lift-1 は「浮かない面」: 影ではなく、1px の線で区切る */
+  --ui-lift-1: 0 0 0 1px var(--ui-hair);
+  /* lift-2: お知らせ・プレビューの帯（浮いている） */
+  --ui-lift-2: 0 1px 2px rgba(30, 32, 40, 0.06), 0 12px 28px -12px rgba(30, 32, 40, 0.28);
+  /* lift-3: 吹き出し・対話の窓・引き出し・カード状の窓 */
+  --ui-lift-3: 0 1px 2px rgba(30, 32, 40, 0.05), 0 30px 50px -30px rgba(30, 32, 40, 0.35), 0 0 0 1px rgba(30, 32, 40, 0.04);
+  --ui-lift-poster: 0 1px 1px rgba(30, 32, 40, 0.1), 0 3px 6px -2px rgba(30, 32, 40, 0.1), 0 18px 28px -14px rgba(30, 32, 40, 0.22), 0 44px 60px -34px rgba(30, 32, 40, 0.3);
+  /* 入力の地: へこみではなく、うすい灰に細い線 */
+  --ui-groove: inset 0 0 0 1px var(--ui-hair);
+  /* 押せる白いカプセル: 細い線＋下 2px。押すと線だけ */
+  --ui-press-soft: inset 0 0 0 1px var(--ui-hair), inset 0 -2px 0 var(--ui-hair);
+  --ui-press-soft-down: inset 0 0 0 1px var(--ui-hair);
+  /* 主ボタン: 上の細い明るい線＋下 2px の濃いふち */
+  --ui-press-primary: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -2px 0 var(--ui-primary-edge);
+  --ui-press-primary-down: inset 0 -1px 0 var(--ui-primary-edge);
+  --ui-press-now: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -2px 0 var(--ui-now-edge);
+  /* 押すと沈む距離 */
+  --ui-press-depth: 1px;
+
+  /* ───────── 文字 ───────── */
+  /* 書体が読めないとき（学内の回線）は Windows のまるくない書体で。くずれない幅で組んである */
+  --ui-font: 'Zen Maru Gothic', 'Yu Gothic UI', 'BIZ UDPGothic', 'Yu Gothic', YuGothic, Meiryo, 'Hiragino Maru Gothic ProN', 'Hiragino Sans', 'Noto Sans JP', system-ui, sans-serif;
+  /* 見出し・アプリの名前 */
+  --ui-font-pop: 'Kiwi Maru', 'Zen Maru Gothic', 'Yu Gothic UI', 'BIZ UDPGothic', Meiryo, 'Hiragino Maru Gothic ProN', serif;
+  /* ひとりで立っている数字（タイマー・14%・3/12・♡の数・4/6）。文の中の数字は本文の書体のまま */
+  --ui-font-num: 'LINE Seed JP', 'Zen Maru Gothic', 'Yu Gothic UI', 'BIZ UDPGothic', Meiryo, system-ui, sans-serif;
+  --ui-font-display: var(--ui-font-pop);
+  --ui-weight-head: 500;
+  /* 字間（本文・見出し・ボタン）。書体を替えるときは、ここで合わせる */
+  --ui-tracking: -0.02em;
+  --ui-tracking-display: -0.04em;
+  --ui-tracking-button: 0.04em;
+
+  --ui-fs-10: 10.5px;
   --ui-fs-11: 11.5px;
   --ui-fs-12: 12.5px;
-  --ui-fs-13: 13.5px;
+  --ui-fs-13: 13px;
+  --ui-fs-14: 14px;
   --ui-fs-15: 15px;
   --ui-fs-18: 18px;
+  --ui-fs-21: 21px;
   --ui-fs-22: 22px;
   --ui-fs-28: 28px;
   --ui-fs-36: 36px;
@@ -69,26 +122,21 @@
   --ui-lh: 1.6;
   --ui-lh-tight: 1.3;
 
-  /* ── 形 ── */
+  /* ───────── 形: 押せるものはカプセル。面の丸みは重なりの高さで ───────── */
   --ui-r-xs: 6px;
-  --ui-r-sm: 10px;
-  --ui-r-md: 14px;
-  --ui-r-lg: 20px;
-  --ui-r-xl: 28px;
+  --ui-r-sm: 8px; /* 小さいポスターの絵 */
+  --ui-r-md: 14px; /* ヒント・行 */
+  --ui-r-lg: 18px; /* 「いま」の行・カード */
+  --ui-r-xl: 24px; /* 対話の窓・大きいカード */
   --ui-r-pill: 999px;
 
   --ui-hit: 40px;
   --ui-gutter: 16px;
-  --ui-panel-w: 340px;
-  --ui-bar-h: 56px;
+  --ui-panel-w: 360px;
+  --ui-rail-w: 60px;
+  --ui-bar-h: 60px;
 
-  /* 影は暖かい色で。重なりの高さごとに */
-  --ui-shadow-1: 0 1px 0 rgba(70, 48, 24, 0.06), 0 1px 3px rgba(70, 48, 24, 0.08);
-  --ui-shadow-2: 0 1px 1px rgba(70, 48, 24, 0.06), 0 4px 10px -2px rgba(70, 48, 24, 0.12), 0 12px 24px -12px rgba(70, 48, 24, 0.16);
-  --ui-shadow-3: 0 2px 2px rgba(40, 30, 20, 0.05), 0 10px 24px -6px rgba(40, 30, 20, 0.18), 0 28px 56px -20px rgba(30, 30, 50, 0.28);
-  --ui-shadow-sheet: 0 0.5px 0 rgba(0, 0, 0, 0.08), 0 2px 3px rgba(40, 32, 24, 0.08), 0 14px 28px -10px rgba(40, 32, 24, 0.22), 0 40px 80px -30px rgba(40, 32, 24, 0.28);
-
-  /* ── 動き: ばねのように、とちゅうで変えられるように（transition だけで動かす） ── */
+  /* ───────── 動き ───────── */
   --ui-motion: 1;
   --ui-d-fast: 120ms;
   --ui-d: 220ms;
@@ -96,13 +144,17 @@
   --ui-d-spring: 620ms;
   --ui-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --ui-ease-in: cubic-bezier(0.5, 0, 0.75, 0);
-  /* やわらかいばね（少しだけ行きすぎて戻る） */
+  /* 押したときの戻り（B2 は、はねない） */
+  --ui-squish: ease-out;
   --ui-spring: linear(0, 0.063 3.2%, 0.245 7.1%, 0.512 12.1%, 0.75 17.6%, 0.906 23.4%, 0.994 29.5%, 1.034 35.4%, 1.044 41.6%, 1.036 48.2%, 1.018 56.6%, 1.004 67.5%, 0.999 80%, 1);
-  /* はずむばね（決めた・入ったときだけ） */
   --ui-bounce: linear(0, 0.105 3%, 0.383 7.2%, 0.782 12.6%, 1.067 18%, 1.19 22.7%, 1.204 25.6%, 1.17 29.5%, 1.024 39%, 0.968 45%, 0.958 49%, 0.979 57.5%, 1.006 68%, 1.003 80%, 1);
 
+  /* 古い名前の別名（--ui-ai-* など）は、第 3 段で使う所が 0 になったので消した（ui-kit-api.md の表） */
+  --ui-stage-lit: #ececee;
+
   font-family: var(--ui-font);
-  font-size: var(--ui-fs-15);
+  letter-spacing: var(--ui-tracking);
+  font-size: var(--ui-fs-14);
   line-height: var(--ui-lh);
   color: var(--ui-ink);
   font-weight: 500;
@@ -111,6 +163,7 @@
   text-size-adjust: 100%;
   line-break: strict;
   word-break: auto-phrase;
+  overflow-wrap: anywhere;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -129,6 +182,69 @@
   --ui-d: 1ms;
   --ui-d-slow: 1ms;
   --ui-d-spring: 1ms;
+}
+
+/*
+ * 「いま」の行と、それで押す場所を、同じいちご色で結ぶ（案内の設計 3 章）。
+ * 根に data-guide-now="like" があるとき、その中の [data-guide="like"] に、3 秒に 1 回の静かな輪。
+ * 部品の外の要素にも効くように .ui-root の中の [data-guide] を相手にする。ポスターの箱の中には届かない。
+ * 名前ごとに書かず、属性の値どうしを比べられないので、名前の一覧をここに並べる（設計 3 章の名前すべて）。
+ */
+.ui-root[data-guide-now='invite'] [data-guide='invite'],
+.ui-root[data-guide-now='start'] [data-guide='start'],
+.ui-root[data-guide-now='title-cards'] [data-guide='title-cards'],
+.ui-root[data-guide-now='vote'] [data-guide='vote'],
+.ui-root[data-guide-now='decide-title'] [data-guide='decide-title'],
+.ui-root[data-guide-now='orientation'] [data-guide='orientation'],
+.ui-root[data-guide-now='decide-orientation'] [data-guide='decide-orientation'],
+.ui-root[data-guide-now='autofit'] [data-guide='autofit'],
+.ui-root[data-guide-now='theme-cards'] [data-guide='theme-cards'],
+.ui-root[data-guide-now='like'] [data-guide='like'],
+.ui-root[data-guide-now='apply-all'] [data-guide='apply-all'],
+.ui-root[data-guide-now='add-art'] [data-guide='add-art'],
+.ui-root[data-guide-now='names'] [data-guide='names'],
+.ui-root[data-guide-now='look-tabs'] [data-guide='look-tabs'],
+.ui-root[data-guide-now='lane'] [data-guide='lane'],
+.ui-root[data-guide-now='distance'] [data-guide='distance'],
+.ui-root[data-guide-now='checks'] [data-guide='checks'],
+.ui-root[data-guide-now='finish'] [data-guide='finish'],
+.ui-root[data-guide-now='next-step'] [data-guide='next-step'],
+.ui-root [data-guide-glow='on'] {
+  animation: var(--ui-glow-anim, ui-guide-glow) 3s ease-out infinite;
+}
+@keyframes ui-guide-glow {
+  0% {
+    outline: 0 solid rgba(255, 111, 145, 0);
+    outline-offset: 2px;
+  }
+  4% {
+    outline: 3px solid rgba(255, 111, 145, 0.75);
+    outline-offset: 2px;
+  }
+  20% {
+    outline: 3px solid rgba(255, 111, 145, 0);
+    outline-offset: 9px;
+  }
+  100% {
+    outline: 3px solid rgba(255, 111, 145, 0);
+    outline-offset: 9px;
+  }
+}
+/* 動きを減らすときは光らせず、輪だけ（同じ一覧のまま、動きの名前だけを替える） */
+@keyframes ui-guide-ring {
+  0%,
+  100% {
+    outline: 3px solid rgba(255, 111, 145, 0.7);
+    outline-offset: 3px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-root:not([data-motion='full']) {
+    --ui-glow-anim: ui-guide-ring;
+  }
+}
+.ui-root[data-motion='reduce'] {
+  --ui-glow-anim: ui-guide-ring;
 }
 
 /* 部品の外では使わない、ごく小さな助け */

@@ -16,10 +16,11 @@
   flex-direction: column;
   align-items: center;
   gap: 6px;
-  padding: 26px 40px 24px;
-  border-radius: 28px;
-  background: var(--ui-shari);
-  box-shadow: 0 0 0 1px rgba(42, 36, 32, 0.08), var(--ui-shadow-3);
+  margin-top: 36px;
+  padding: 44px 40px 24px;
+  border-radius: var(--ui-r-xl);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-lift-3);
   text-align: center;
   max-width: min(560px, calc(100% - 32px));
   animation: cardIn var(--ui-d-spring) var(--ui-bounce) both, cardOut 360ms var(--ui-ease-in) 2.3s forwards;
@@ -37,9 +38,42 @@
   }
 }
 .kicker {
+  padding: 2px 12px 3px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-mint-pale);
   font-size: var(--ui-fs-13);
   font-weight: 700;
-  color: var(--ui-ink-2);
+  color: var(--ui-primary-ink);
+}
+/* 上にのぞく、よろこぶすし */
+.friends {
+  position: absolute;
+  top: -40px;
+  left: 50%;
+  display: flex;
+  align-items: flex-end;
+  transform: translateX(-50%);
+}
+.friend {
+  margin: 0 -6px;
+  filter: drop-shadow(0 4px 3px rgba(30, 32, 40, 0.18));
+  animation: hop 900ms var(--ui-bounce) both;
+}
+.friend:nth-child(2) {
+  animation-delay: 90ms;
+}
+.friend:nth-child(3) {
+  animation-delay: 180ms;
+}
+@keyframes hop {
+  0% {
+    transform: translateY(18px) scale(0.6);
+    opacity: 0;
+  }
+  60% {
+    transform: translateY(-8px) scale(1.04, 0.96);
+    opacity: 1;
+  }
 }
 .bigLine {
   display: block;
@@ -47,20 +81,23 @@
 .big {
   position: relative;
   margin: 2px 0 0;
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-weight: 700;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
   font-size: var(--ui-fs-28);
-  line-height: 1.35;
+  letter-spacing: var(--ui-tracking-display);
+  line-height: 1.4;
   color: var(--ui-ink);
+}
+.big {
+  padding-bottom: 14px;
 }
 .hanamaru {
   position: absolute;
   left: 50%;
-  top: 50%;
-  width: calc(100% + 56px);
-  height: calc(100% + 40px);
-  transform: translate(-50%, -50%);
+  bottom: 0;
+  width: calc(100% + 16px);
+  height: 14px;
+  transform: translateX(-50%);
   overflow: visible;
 }
 .hanamaru path {
@@ -75,39 +112,51 @@
 }
 .sub {
   font-size: var(--ui-fs-13);
+  font-weight: 700;
   color: var(--ui-ink-2);
 }
-/* はんこ */
+/* 保存した: ミントの、ぷにっとした大きな丸 */
 .stamp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 152px;
+  height: 152px;
+  border-radius: 50%;
+  background: var(--ui-primary);
+  color: #fff;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.28), inset 0 -3px 0 var(--ui-primary-edge), 0 0 0 8px rgba(255, 255, 255, 0.8), var(--ui-lift-3);
+  animation: stampIn 620ms var(--ui-bounce) both, cardOut 360ms var(--ui-ease-in) 2.2s forwards;
+}
+.stampCheck {
   display: grid;
   place-items: center;
-  width: 132px;
-  height: 132px;
-  border-radius: 18px;
-  border: 5px solid var(--ui-maguro);
-  color: var(--ui-maguro);
-  font-family: var(--ui-font-display);
-  font-feature-settings: 'palt';
-  font-weight: 700;
-  font-size: 30px;
-  line-height: 1.05;
-  writing-mode: vertical-rl;
-  letter-spacing: 0.1em;
-  background: rgba(255, 253, 249, 0.9);
-  box-shadow: inset 0 0 0 3px rgba(180, 48, 63, 0.18);
-  transform: rotate(-8deg);
-  animation: stampIn 520ms var(--ui-bounce) both, cardOut 360ms var(--ui-ease-in) 2.2s forwards;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.22);
+}
+.stampText {
+  font-family: var(--ui-font-pop);
+  font-size: 17px;
+  letter-spacing: var(--ui-tracking-display);
+  line-height: 1.3;
+  text-align: center;
+  padding: 0 14px;
 }
 @keyframes stampIn {
   0% {
     opacity: 0;
-    transform: rotate(-14deg) scale(2.2);
+    transform: scale(0.4);
   }
-  55% {
+  60% {
     opacity: 1;
+    transform: scale(1.06, 0.94);
   }
   100% {
-    transform: rotate(-8deg) scale(1);
+    transform: scale(1);
   }
 }
 .stampWrap {
@@ -117,15 +166,16 @@
   gap: 14px;
 }
 .stampNote {
-  padding: 6px 14px;
+  padding: 7px 16px 8px;
   border-radius: 999px;
-  background: var(--ui-ai-900);
-  color: #fff;
+  background: var(--ui-surface);
+  color: var(--ui-ink);
+  box-shadow: var(--ui-lift-2);
   font-size: var(--ui-fs-13);
   font-weight: 700;
   animation: cardIn var(--ui-d-slow) var(--ui-spring) 240ms both, cardOut 360ms var(--ui-ease-in) 2.2s forwards;
 }
-/* 紙ふぶき（しゃり・でんぶ・のり・たまご） */
+/* 紙ふぶき（ミント・いちご・レモン・そらの粒） */
 .bit {
   position: absolute;
   left: 50%;
@@ -153,6 +203,7 @@
   }
 }
 :global(.ui-root[data-motion='reduce']) .bit,
+:global(.ui-root[data-motion='reduce']) .friend,
 :global(.ui-root[data-motion='reduce']) .hanamaru path {
   animation: none;
 }
@@ -166,7 +217,8 @@
   :global(.ui-root:not([data-motion='full'])) .bit {
     display: none;
   }
-  :global(.ui-root:not([data-motion='full'])) .hanamaru path {
+  :global(.ui-root:not([data-motion='full'])) .hanamaru path,
+  :global(.ui-root:not([data-motion='full'])) .friend {
     animation: none;
     stroke-dashoffset: 0;
   }

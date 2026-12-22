@@ -12,8 +12,8 @@ import type { RoomStoreX } from './room.ts';
 import { CountingAdapter, party, sleep, tinyImages } from './testkit.ts';
 import type { Party } from './testkit.ts';
 
-const NOREN = THEMES.find((t) => t.id === 'noren')!;
-const KAITEN = THEMES.find((t) => t.id === 'kaiten')!;
+const NOREN = THEMES.find((t) => t.id === 'cobalt')!;
+const KAITEN = THEMES.find((t) => t.id === 'lemon')!;
 const TATE = LAYOUT_PRESETS[1];
 
 let parties: Party[] = [];
@@ -233,9 +233,9 @@ describe('design mutators reach everyone', () => {
     await p.settle();
     expect(b.design.value.stickers[sid2!]).toBeUndefined();
     expect(b.design.value.slots).toEqual({});
-    expect(b.design.value.theme.id).toBe('kaiten');
+    expect(b.design.value.theme.id).toBe('lemon');
     expect(b.design.value.type.scale).toBe(0.9);
-    expect(b.history.value[0].label).toBe('ふんいきを「あかるく」に変えた');
+    expect(b.history.value[0].label).toBe('スタイルを「あかるく」に変更');
     sameDesign(p.all);
     // データベースの形
     expect(typeof p.hub.peek(p.roomId, 'design/layout')).toBe('string');
@@ -249,7 +249,7 @@ describe('design mutators reach everyone', () => {
     const ca = countChanges(a.design);
     const cb = countChanges(b.design);
     a.applyTheme(NOREN);
-    expect(a.design.value.theme.id).toBe('noren');
+    expect(a.design.value.theme.id).toBe('cobalt');
     expect(ca.n).toBe(1);
     await p.settle(20);
     expect(ca.n).toBe(1); // こだまで変わらない
@@ -299,12 +299,12 @@ describe('design mutators reach everyone', () => {
     expect(h.canEdit.value).toBe(true);
     g.applyTheme(NOREN);
     g.vote('title', 'katari');
-    g.toggleLike('noren');
+    g.toggleLike('cobalt');
     const rid = g.request('もっとあかるく', 'theme');
     await p.settle();
     expect(h.design.value.theme.id).toBe('shirokuro');
     expect(h.votes.value.title[g.uid]).toBe('katari');
-    expect(h.likes.value.noren).toEqual([g.uid]);
+    expect(h.likes.value.cobalt).toEqual([g.uid]);
     expect(h.requests.value[0].id).toBe(rid);
     g.setLocked(false); // ホストでないので何もしない
     await p.settle();
@@ -363,7 +363,7 @@ describe('dragging (transient)', () => {
     for (let i = 1; i < xs.length; i += 1) expect(xs[i]).toBeGreaterThanOrEqual(xs[i - 1]);
     for (const s of p.all) {
       expect(s.design.value.stickers[sid].x).toBe(1000);
-      expect(s.design.value.theme.id).toBe('noren');
+      expect(s.design.value.theme.id).toBe('cobalt');
     }
     sameDesign(p.all);
   });
@@ -484,7 +484,7 @@ describe('history and undo', () => {
     b.applyPreset(TATE);
     await p.settle();
     expect(b.history.value.map((h) => h.kind)).toEqual(['layout', 'title', 'theme']);
-    expect(b.history.value[2].label).toBe('ふんいきを「のれん」に変えた');
+    expect(b.history.value[2].label).toBe('スタイルを「コバルト」に変更');
     expect(b.undo()).toBe(true);
     expect(b.design.value.orientation).toBe('landscape'); // すぐに見える
     await p.settle(20);
@@ -568,7 +568,7 @@ describe('history and undo', () => {
     expect(b.undo()).toBe(true);
     await p.settle(200);
     for (const s of p.all) {
-      expect(s.design.value.theme.id).toBe('noren');
+      expect(s.design.value.theme.id).toBe('cobalt');
       expect(s.history.value.length).toBe(1);
     }
     // 少しずれて押した（相手の「消した」がまだ届いていない）
@@ -579,7 +579,7 @@ describe('history and undo', () => {
     b.undo();
     await p.settle(200);
     for (const s of p.all) {
-      expect(s.design.value.theme.id).toBe('noren');
+      expect(s.design.value.theme.id).toBe('cobalt');
       expect(s.history.value.length).toBe(1);
     }
     sameDesign(p.all);
@@ -615,13 +615,13 @@ describe('history and undo', () => {
     await p.settle();
     b.restoreSnapshot(snap);
     await p.settle();
-    expect(a.design.value.theme.id).toBe('noren');
+    expect(a.design.value.theme.id).toBe('cobalt');
     expect(a.design.value.stickers[sid]).toBeUndefined();
-    expect(a.history.value[0]).toMatchObject({ kind: 'restore', label: '「のれん版」にもどした' });
+    expect(a.history.value[0]).toMatchObject({ kind: 'restore', label: '「のれん版」を復元' });
     a.removeSnapshot(snap);
     await p.settle();
     // のこるのは、もどす前に自動でのこした形だけ
-    expect(b.snapshots.value.map((x) => [x.name, x.auto])).toEqual([['もどす前の形', true]]);
+    expect(b.snapshots.value.map((x) => [x.name, x.auto])).toEqual([['復元前のデザイン', true]]);
   });
 
   it('import / export round-trip; import drops missing assets and records history', async () => {
@@ -637,7 +637,7 @@ describe('history and undo', () => {
     const withGhost: DesignState = { ...file.design, stickers: { s1: { id: 's1', assetId: 'nope', anchor: 'page', x: 0, y: 0, w: 100, rot: 0, layer: 'front', z: 1, by: 'x' } }, slots: { group: 'nope' } };
     b.importDesign({ ...file, design: withGhost });
     await p.settle();
-    expect(a.design.value.theme.id).toBe('noren');
+    expect(a.design.value.theme.id).toBe('cobalt');
     expect(a.design.value.orientation).toBe('portrait');
     expect(a.design.value.stickers).toEqual({});
     expect(a.design.value.slots).toEqual({});
@@ -665,7 +665,7 @@ describe('missions (host only)', () => {
     await h.setMission('narabe', 0);
     await p.settle();
     expect(g.meta.value?.missionEndsAt).toBe(0);
-    expect(g.snapshots.value[0]).toMatchObject({ name: '「題目」のおわり', auto: true });
+    expect(g.snapshots.value[0]).toMatchObject({ name: '「タイトル」の終わり', auto: true });
     h.addMinutes(3);
     await p.settle();
     expect(Math.abs(g.meta.value!.missionEndsAt - (Date.now() + 3 * 60_000))).toBeLessThan(2000);
@@ -692,14 +692,14 @@ describe('missions (host only)', () => {
     g.vote('orientation', null);
     await p.settle();
     expect(g.votes.value.title).toEqual({});
-    g.toggleLike('noren');
-    h.toggleLike('noren');
+    g.toggleLike('cobalt');
+    h.toggleLike('cobalt');
     await p.settle();
-    expect(h.likes.value.noren).toEqual([h.uid, g.uid].sort());
-    g.toggleLike('noren');
+    expect(h.likes.value.cobalt).toEqual([h.uid, g.uid].sort());
+    g.toggleLike('cobalt');
     g.toggleLike('bad/key');
     await p.settle();
-    expect(h.likes.value.noren).toEqual([h.uid]);
+    expect(h.likes.value.cobalt).toEqual([h.uid]);
   });
 
   it('sealed pack and art style', async () => {
@@ -725,6 +725,34 @@ describe('missions (host only)', () => {
     await p.settle();
     expect(g.artStyle.value).toBeNull();
     expect(g.sealed.value).toBeNull();
+  });
+
+  it('art style: sampleId（タッチの棚の見本）は英小文字と数字 24 字以内だけ通し、決めた絵が消えても残る', async () => {
+    const p = await room(1);
+    const [h, g] = p.all;
+    const asset = await g.addAsset({ kind: 'drawing', label: 'え', mock: false }, tinyImages());
+    await p.settle();
+    g.setArtStyle({ label: 'ねんど', promptEn: 'clay', sampleId: 'clay', anchorAssetId: asset });
+    await p.settle();
+    expect(h.artStyle.value).toMatchObject({ label: 'ねんど', sampleId: 'clay', anchorAssetId: asset });
+    h.removeAsset(asset);
+    await p.settle();
+    expect(g.artStyle.value?.anchorAssetId).toBeUndefined();
+    expect(g.artStyle.value?.sampleId).toBe('clay');
+    for (const bad of ['Clay', '../x', 'a'.repeat(25), '', 'clay ', 'ねんど']) {
+      g.setArtStyle({ label: 'x', promptEn: 'x', sampleId: bad });
+      await p.settle();
+      expect(h.artStyle.value?.label).toBe('x');
+      expect(h.artStyle.value?.sampleId, bad).toBeUndefined();
+    }
+    g.setArtStyle({ label: 'y', promptEn: 'y', sampleId: 'a'.repeat(24) });
+    await p.settle();
+    expect(h.artStyle.value?.sampleId).toBe('a'.repeat(24));
+    // 書きこみの形が古い（sampleId 無し）ままでも読める
+    g.setArtStyle({ label: 'z', promptEn: 'z' });
+    await p.settle();
+    expect(h.artStyle.value).toMatchObject({ label: 'z' });
+    expect(h.artStyle.value?.sampleId).toBeUndefined();
   });
 });
 
@@ -772,10 +800,10 @@ describe('assets', () => {
     const [a] = p.all;
     const big = tinyImages();
     big.screen = { ...big.screen, data: `data:image/png;base64,${'A'.repeat(500_000)}` };
-    await expect(a.addAsset({ kind: 'upload', label: 'x', mock: false }, big)).rejects.toThrow(/大きすぎる/);
+    await expect(a.addAsset({ kind: 'upload', label: 'x', mock: false }, big)).rejects.toThrow(/大きすぎます/);
     const side = tinyImages();
     side.orig = { ...side.orig, w: 5000 };
-    await expect(a.addAsset({ kind: 'upload', label: 'x', mock: false }, side)).rejects.toThrow(/大きすぎる/);
+    await expect(a.addAsset({ kind: 'upload', label: 'x', mock: false }, side)).rejects.toThrow(/大きすぎます/);
     const jpeg = tinyImages();
     jpeg.screen = { ...jpeg.screen, mime: 'image/jpeg' as never };
     await expect(a.addAsset({ kind: 'upload', label: 'x', mock: false }, jpeg)).rejects.toThrow(/PNG/);
@@ -1016,7 +1044,7 @@ describe('history for small edits, and coalescing', () => {
     await p.settle(20);
     expect(b.history.value).toHaveLength(1);
     const h = b.history.value[0];
-    expect(h).toMatchObject({ kind: 'layout', label: 'ならべかえた', by: a.uid });
+    expect(h).toMatchObject({ kind: 'layout', label: 'ブロックを移動', by: a.uid });
     expect(normalizeDesign(JSON.parse(h.before), defaultDesign()).layout).toEqual(start);
     expect(b.design.value.layout).toEqual(dividerAt(start, 1100));
     b.undo();
@@ -1064,7 +1092,7 @@ describe('history for small edits, and coalescing', () => {
     a.patchTheme({ heading: 'band' });
     await p.settle();
     expect(b.history.value).toHaveLength(1);
-    expect(b.history.value[0]).toMatchObject({ kind: 'theme', label: 'ふんいきを少し変えた' });
+    expect(b.history.value[0]).toMatchObject({ kind: 'theme', label: 'スタイルを調整' });
     expect(b.design.value.theme.shape.radius).toBe(30);
     a.undo();
     await p.settle(20);
@@ -1072,20 +1100,28 @@ describe('history for small edits, and coalescing', () => {
     expect(b.history.value).toHaveLength(0);
   });
 
-  it('big operations repeated quickly by one person coalesce too (and the scope grows)', async () => {
+  // 第 3 段で変えた決まり: スタイル・色・フォントの「全員に反映」は、1 回ずつがはっきりした操作なので、10 秒以内に続けてもまとめない
+  //（まとめると「元に戻す」1 回で 3 つとも戻り、1 つ前に戻れない。flows-look で見つかった）
+  it('style / color / font applies by one person within 10 s are NOT coalesced: undo steps back one at a time', async () => {
     const p = await room(1);
     const [a, b] = p.all;
     a.applyTheme(NOREN);
     a.applyTheme(KAITEN);
     a.applyLook({ theme: NOREN, typeScale: 0.9 }, 'しずか');
     await p.settle();
-    expect(b.history.value).toHaveLength(1);
-    expect(b.history.value[0].label).toBe('ふんいきを「しずか」に変えた');
+    expect(b.history.value).toHaveLength(3);
+    expect(b.history.value[0].label).toBe('スタイルを「しずか」に変更');
     expect(b.design.value.type.scale).toBe(0.9);
     b.undo();
     await p.settle(20);
-    expect(a.design.value.theme.id).toBe('shirokuro');
+    expect(a.design.value.theme.id).toBe(KAITEN.id);
     expect(a.design.value.type.scale).toBe(1); // 足された欄もいっしょにもどる
+    b.undo();
+    await p.settle(20);
+    expect(a.design.value.theme.id).toBe(NOREN.id);
+    b.undo();
+    await p.settle(20);
+    expect(a.design.value.theme.id).toBe('shirokuro');
   });
 
   it('A then B editing the same kind within 10 s → two entries; another kind → its own entry', async () => {
@@ -1100,7 +1136,7 @@ describe('history for small edits, and coalescing', () => {
     b.setFigureMaxScale(1.0);
     await p.settle();
     expect(a.history.value.map((h) => h.kind)).toEqual(['size', 'theme', 'theme']);
-    expect(a.history.value[0].label).toBe('図の大きさを変えた');
+    expect(a.history.value[0].label).toBe('図のサイズを変更');
     a.undo(); // 文字と図の大きさがいっしょにもどる
     await p.settle(20);
     expect(b.design.value.type.scale).toBe(1);
@@ -1113,10 +1149,10 @@ describe('history for small edits, and coalescing', () => {
     const [a, b] = p.all;
     a.setFlag('anata', false);
     await p.settle();
-    expect(b.history.value[0]).toMatchObject({ kind: 'flag', label: 'シールの欄をしまった' });
+    expect(b.history.value[0]).toMatchObject({ kind: 'flag', label: 'シール欄を非表示に' });
     b.setFlag('participantNames', 'sushi');
     await p.settle();
-    expect(a.history.value[0].label).toBe('呼び名をすしにした');
+    expect(a.history.value[0].label).toBe('協力者の呼び方をすしの名前に変更');
     a.undo();
     await p.settle(20);
     expect(b.design.value.flags).toEqual({ anata: false, participantNames: 'letter' });
@@ -1513,9 +1549,10 @@ describe('undo: three-way, never wholesale', () => {
     const p = await room(1);
     const [a, b] = p.all;
     const orig = JSON.parse(JSON.stringify(a.design.value.theme));
-    a.applyTheme(NOREN);
-    a.applyTheme(KAITEN);
-    a.applyTheme(THEMES[3]);
+    // まとめられる操作（部分ごとの調整 patchTheme）で 3 回
+    a.patchTheme({ shape: { radius: 3 } });
+    a.patchTheme({ shape: { radius: 9 } });
+    a.patchTheme({ heading: 'marker' });
     await p.settle();
     expect(b.history.value).toHaveLength(1);
     const h = b.history.value[0];
@@ -1526,8 +1563,7 @@ describe('undo: three-way, never wholesale', () => {
     expect(b.undo()).toBe(true);
     await p.settle(20);
     for (const s of p.all) expect(s.design.value.theme).toEqual(orig);
-    // scope が広がったら、after にも広がった欄が入る
-    a.applyTheme(NOREN);
+    // 文字の大きさも当てる反映（applyLook）は、それだけで 1 件。after にその欄が入る
     a.applyLook({ theme: KAITEN, typeScale: 0.9 });
     await p.settle();
     const h2 = b.history.value[0];
@@ -1543,11 +1579,11 @@ describe('undo: three-way, never wholesale', () => {
     // 履歴に残らない形で theme が変わった（つまみの transient の最後の値、ほかの古い端末など）
     p.hub.poke(p.roomId, 'design/theme', JSON.parse(JSON.stringify(KAITEN)));
     await p.settle();
-    expect(a.design.value.theme.id).toBe('kaiten');
+    expect(a.design.value.theme.id).toBe('lemon');
     expect(b.undo()).toBe(true);
     await p.settle(20);
     for (const s of p.all) {
-      expect(s.design.value.theme.id).toBe('kaiten'); // 残す
+      expect(s.design.value.theme.id).toBe('lemon'); // 残す
       expect(s.design.value.type.scale).toBe(1); // こちらは after のままだったので、もどす
       expect(s.history.value).toHaveLength(0);
     }
@@ -1567,11 +1603,11 @@ describe('undo: three-way, never wholesale', () => {
     expect(b.undo()).toBe(false);
     await p.settle();
     expect(p.adapters[1].writes).toEqual([]);
-    expect(b.design.value.theme.id).toBe('noren');
+    expect(b.design.value.theme.id).toBe('cobalt');
     p.hub.setOnline(p.adapters[1], true);
     await p.settle(20);
     expect(b.canUndo.value).toBe(true);
-    expect(a.design.value.theme.id).toBe('noren');
+    expect(a.design.value.theme.id).toBe('cobalt');
   });
 
   it('7. the check times out: nothing written, the screen goes back, lastError says so', async () => {
@@ -1588,11 +1624,11 @@ describe('undo: three-way, never wholesale', () => {
     expect(b.canUndo.value).toBe(false); // 確かめている途中
     await sleep(3200);
     expect(ad.writes).toEqual([]);
-    expect(b.design.value.theme.id).toBe('noren');
+    expect(b.design.value.theme.id).toBe('cobalt');
     expect(b.history.value).toHaveLength(1);
-    expect(b.lastError.value).toBe('つながっていないので、もどせなかった');
+    expect(b.lastError.value).toBe('オフラインのため、元に戻せませんでした');
     expect(b.canUndo.value).toBe(true);
-    expect(a.design.value.theme.id).toBe('noren');
+    expect(a.design.value.theme.id).toBe('cobalt');
     p.destroy();
   });
 
@@ -1615,7 +1651,7 @@ describe('undo: three-way, never wholesale', () => {
     expect(b.undo()).toBe(true);
     await p.settle(200);
     for (const s of p.all) {
-      expect(s.design.value.theme.id).toBe('kaiten');
+      expect(s.design.value.theme.id).toBe('lemon');
       expect(s.design.value.stickers[sid]).toBeDefined();
       expect(s.history.value.map((h) => h.kind)).toEqual(['theme', 'theme']);
     }
@@ -1634,24 +1670,24 @@ describe('undo: three-way, never wholesale', () => {
     const autos = () => a.snapshots.value.filter((s) => s.auto).map((s) => s.name);
     b.restoreSnapshot(snap);
     await p.settle();
-    expect(autos()).toEqual(['もどす前の形']);
-    expect(JSON.parse(a.snapshots.value[0].design).theme.id).toBe('kaiten');
+    expect(autos()).toEqual(['復元前のデザイン']);
+    expect(JSON.parse(a.snapshots.value[0].design).theme.id).toBe('lemon');
     b.undo(); // restore の undo → もどす前の形（のれん）を 1 つ
     await p.settle(20);
-    expect(autos()).toEqual(['もどす前の形', 'もどす前の形']);
-    expect(JSON.parse(a.snapshots.value[0].design).theme.id).toBe('noren');
+    expect(autos()).toEqual(['元に戻す前のデザイン', '復元前のデザイン']);
+    expect(JSON.parse(a.snapshots.value[0].design).theme.id).toBe('cobalt');
     const file = a.exportDesign();
     a.applyTheme(THEMES[3]);
     await p.settle();
     a.importDesign(file);
     await p.settle();
-    expect(autos()).toEqual(['読みこむ前の形', 'もどす前の形', 'もどす前の形']);
+    expect(autos()).toEqual(['読み込む前のデザイン', '元に戻す前のデザイン', '復元前のデザイン']);
     // いちばん新しい「のこした形」と同じ形なら増やさない
     a.saveSnapshot('手で');
     await p.settle();
     a.restoreSnapshot(snap);
     await p.settle();
-    expect(a.snapshots.value.map((s) => s.name).slice(0, 2)).toEqual(['手で', '読みこむ前の形']);
+    expect(a.snapshots.value.map((s) => s.name).slice(0, 2)).toEqual(['手で', '読み込む前のデザイン']);
     // ふつうの undo（theme）の前には増やさない
     const n = a.snapshots.value.length;
     a.applyTheme(KAITEN);
@@ -1799,8 +1835,8 @@ describe('exportProject / importProject (S-6)', () => {
       expect(f.hub.peek(f.roomId, `assetOrig/${id}`)).toEqual(file.assets.find((x) => x.meta.id === id)!.orig);
     }
     expect(f.s.artStyle.value?.label).toBe('太い線の絵');
-    expect(f.s.history.value[0]).toMatchObject({ kind: 'restore', label: 'ファイルから読みこんだ' });
-    expect(f.s.snapshots.value.map((x) => x.name)).toEqual(['読みこむ前の形']);
+    expect(f.s.history.value[0]).toMatchObject({ kind: 'restore', label: 'ファイルから復元' });
+    expect(f.s.snapshots.value.map((x) => x.name)).toEqual(['読み込む前のデザイン']);
     // 同じ部屋にもう一度: 素材は増えない
     const again = await f.s.importProject(json);
     expect(again).toEqual({ ok: true, assets: 0, skipped: 0 });
@@ -1857,7 +1893,7 @@ describe('exportProject / importProject (S-6)', () => {
     const f = await fresh();
     const old = JSON.parse(JSON.stringify(a.exportDesign()));
     expect(await f.s.importProject(old)).toEqual({ ok: true, assets: 0, skipped: 0 });
-    expect(f.s.design.value.theme.id).toBe('noren');
+    expect(f.s.design.value.theme.id).toBe('cobalt');
     expect(f.s.design.value.stickers).toEqual({}); // 素材が無いので外れる
     const file = JSON.parse(JSON.stringify(await a.exportProject()));
     const bad: unknown[] = [
@@ -1905,7 +1941,7 @@ describe('exportProject / importProject (S-6)', () => {
       Object.keys(patch).some((k) => k.startsWith('assetOrig/')) ? new Promise(() => undefined) : realUpdate(path, patch);
     const pr = f.s.importProject(file);
     await vi.advanceTimersByTimeAsync(21_000);
-    expect(await pr).toEqual({ ok: false, reason: 'つながりが弱くて、絵を入れきれなかった。もう一度ためして' });
+    expect(await pr).toEqual({ ok: false, reason: '通信が不安定なため、イラストをすべて読み込めませんでした。もう一度お試しください' });
     expect(f.s.design.value.theme.id).toBe('shirokuro'); // デザインは当てない
     vi.useRealTimers();
     f.s.destroy();
@@ -2035,13 +2071,13 @@ describe('applyFit (紙におさめる)', () => {
       expect(s.design.value.type.scale).toBe(0.9);
       expect(s.design.value.figure.maxScale).toBe(1.1);
       expect(s.design.value.theme.density).toBe(0.94);
-      expect(s.design.value.theme.id).toBe('noren'); // 'custom' にしない
+      expect(s.design.value.theme.id).toBe('cobalt'); // 'custom' にしない
       expect(s.design.value.theme.name).toBe(NOREN.name);
     }
     expect(b.history.value).toHaveLength(histBefore + 1);
     const h = b.history.value[0];
     expect(h.kind).toBe('size');
-    expect(h.label).toBe('紙におさめた');
+    expect(h.label).toBe('はみ出しを自動調整');
     expect(h.by).toBe(a.uid);
     expect(Object.keys(JSON.parse(h.after!)).sort()).toEqual(['figure', 'theme', 'type']);
     const w = ad.writes.filter((x) => x.startsWith('update ')).join('\n');
@@ -2079,11 +2115,11 @@ describe('applyFit (紙におさめる)', () => {
     a.applyFit({ typeScale: 0.95, density: 0.92 });
     await p.settle();
     expect(b.history.value).toHaveLength(2);
-    expect(b.history.value[0].label).toBe('紙におさめた');
+    expect(b.history.value[0].label).toBe('はみ出しを自動調整');
     a.setFigureMaxScale(1.05);
     await p.settle();
     expect(b.history.value).toHaveLength(3);
-    expect(b.history.value[1].label).toBe('紙におさめた');
+    expect(b.history.value[1].label).toBe('はみ出しを自動調整');
     expect(b.undo()).toBe(true); // 図の大きさをもどす
     await p.settle(20);
     expect(b.undo()).toBe(true); // 紙におさめた をもどす → はみ出していた形
@@ -2131,7 +2167,7 @@ describe('history rows without before are swept', () => {
     a.applyTheme(NOREN);
     await p.settle();
     const good = b.history.value[0].id;
-    p.hub.poke(p.roomId, 'history/zzleftover000001', { label: 'ふんいきを「かいてん」に変えた', scope: ['theme'], after: '{}' } as never);
+    p.hub.poke(p.roomId, 'history/zzleftover000001', { label: 'スタイルを「レモンスカッシュ」に変更', scope: ['theme'], after: '{}' } as never);
     await p.settle(30);
     expect(p.hub.peek(p.roomId, 'history/zzleftover000001') ?? null).toBeNull();
     expect(p.hub.peek(p.roomId, `history/${good}`)).toBeTruthy();

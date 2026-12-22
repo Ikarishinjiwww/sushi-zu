@@ -1,6 +1,7 @@
 /**
- * パソコンの部屋: 上のバー / まんなかの台 / 右のパネル。進行役には引き出し。
+ * パソコンの部屋: 上のバー / まんなかの舞台 / 右のパネル。ホストにはホストメニュー。
  * それぞれが自分の境界（ErrorBoundary）を持つ。1 か所がこけても、ほかは動く。
+ * 案内の土台（いまの光・最初のヒント・ステップが変わったときのカード）は GuideLayer。
  */
 import { RoomFrame } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
@@ -9,6 +10,7 @@ import { HostDrawer } from '../host/HostDrawer.tsx';
 import { PANELS } from '../panels/registry.ts';
 import { StageArea } from '../stage/StageArea.tsx';
 import { Bar } from './Bar.tsx';
+import { GuideLayer } from './GuideLayer.tsx';
 import s from '../app.module.css';
 
 function PanelHost({ ctx }: { ctx: AppContextX }) {
@@ -39,6 +41,9 @@ export function RoomPC({ ctx }: { ctx: AppContextX }) {
         }
         panel={<PanelHost ctx={ctx} />}
       />
+      <ErrorBoundary where="guide" renderError={() => null}>
+        <GuideLayer ctx={ctx} />
+      </ErrorBoundary>
       {ctx.store.isHost.value && (
         <ErrorBoundary where="drawer" compact>
           <HostDrawer ctx={ctx} />

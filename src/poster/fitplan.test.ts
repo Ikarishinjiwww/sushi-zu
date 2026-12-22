@@ -104,7 +104,7 @@ describe('planFit', () => {
     expect(p?.fits).toBe(true);
     if (!p?.fits) return;
     expect(p.knobs).toEqual({ typeScale: 0.9, density: 1, figureMaxScale: 1.3 });
-    expect(p.changes.map((c) => c.text)).toEqual(['文字 10.6 → 9.5mm']);
+    expect(p.changes.map((c) => c.text)).toEqual(['文字サイズ：10.6→9.5mm']);
   });
 
   it('文字で足りなければ、文字は下限にして、すき間のいちばん変えない値', async () => {
@@ -112,7 +112,7 @@ describe('planFit', () => {
     const p = await planFit(design({ type: 1 }), measure);
     expect(p?.fits && p.knobs).toEqual({ typeScale: 0.85, density: 0.96, figureMaxScale: 1.3 });
     if (p?.fits) expect(p.changes.map((c) => c.kind)).toEqual(['type', 'density']);
-    if (p?.fits) expect(p.changes[1]!.text).toBe('すき間 ふつう → 96%');
+    if (p?.fits) expect(p.changes[1]!.text).toBe('余白：標準→96%');
   });
 
   it('図まで使うとき、見えている倍率から下げる', async () => {
