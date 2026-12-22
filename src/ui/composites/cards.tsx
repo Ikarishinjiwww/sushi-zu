@@ -67,7 +67,7 @@ export function ThemeCard({ name, hint, preview, orientation = 'landscape', tryi
   return (
     <div class={cx(s.theme, trying && s.themeTrying, compact && s.themeCompact, cls)} data-testid="theme-card">
       <div class={s.themeBox}>
-        <button type="button" class={s.themeThumb} aria-pressed={trying ? 'true' : 'false'} aria-label={applied ? `${name}（いまのスタイル）` : `${name}に変更`} onClick={onTry} data-guide={tryGuide}>
+        <button type="button" class={s.themeThumb} aria-pressed={trying ? 'true' : 'false'} aria-label={applied ? `${name}（今のスタイル）` : `${name}に変更`} onClick={onTry} data-guide={tryGuide}>
           <MiniSheet orientation={orientation}>{preview}</MiniSheet>
           {busy && (
             <span class={s.themeBusy} aria-hidden="true" data-testid="theme-busy">
@@ -217,8 +217,8 @@ export function VoteCard({ kind, preview, voters, total, voted, onVote, onTry, t
             disabled={decided}
             data-guide={voted ? undefined : voteGuide}
             class={voted ? s.votedBtn : undefined}
-            title={voted && !decided ? '押すと取り消します' : undefined}
-            aria-label={voted && !decided ? '投票済み（押すと取り消します）' : undefined}
+            title={voted && !decided ? 'クリックで取り消し' : undefined}
+            aria-label={voted && !decided ? '投票済み（クリックで取り消し）' : undefined}
           >
             {voted ? '投票済み' : '投票する'}
           </Button>}

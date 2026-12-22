@@ -79,7 +79,7 @@ export function PhoneHome({ me, mission, onShoot, shootBlocked, children, onHelp
         {!shootBlocked && (
           <div class={s.tip}>
             <Icon name="sheet" size={20} />
-            <span>白い紙に濃いペンで描いて、明るい場所で真上から撮影してください。白い部分は切り抜かれて、イラスト一覧に追加されます</span>
+            <span>白い紙に濃いペンで描いて、明るい場所で真上から撮影してください。白い部分を切り抜いて、イラスト一覧に追加します</span>
           </div>
         )}
         {children}

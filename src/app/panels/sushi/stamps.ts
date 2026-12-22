@@ -32,8 +32,8 @@ export interface StampDef {
 }
 
 export const STAMP_GROUPS: { id: StampGroup; label: string }[] = [
-  { id: 'mark', label: 'しるし' },
-  { id: 'frame', label: 'かこむ・ひく' },
+  { id: 'mark', label: '記号' },
+  { id: 'frame', label: '囲み・下線' },
   { id: 'icon', label: 'アイコン' },
 ];
 
@@ -70,7 +70,7 @@ export const STAMPS: StampDef[] = [
   },
   {
     id: 'arrow-loop',
-    label: 'くるっと矢印',
+    label: '回転矢印',
     group: 'mark',
     w: 32,
     h: 24,
@@ -89,7 +89,7 @@ export const STAMPS: StampDef[] = [
   { id: 'check', label: 'チェック', group: 'mark', w: 24, h: 24, body: '<path d="M3.8 12.9C5.9 14.6 7.7 16.4 9.4 18.6C12.4 13.4 15.9 9.1 20.6 5"/>' },
   {
     id: 'bang',
-    label: 'びっくり',
+    label: 'びっくりマーク',
     group: 'mark',
     w: 24,
     h: 24,
@@ -98,7 +98,7 @@ export const STAMPS: StampDef[] = [
   },
   {
     id: 'question',
-    label: 'はてな',
+    label: 'はてなマーク',
     group: 'mark',
     w: 24,
     h: 24,
@@ -116,7 +116,7 @@ export const STAMPS: StampDef[] = [
   },
   {
     id: 'oval',
-    label: 'だ円',
+    label: '楕円',
     group: 'frame',
     w: 56,
     h: 16,
@@ -143,7 +143,7 @@ export const STAMPS: StampDef[] = [
   { id: 'brackets', label: 'かっこ', group: 'frame', w: 32, h: 24, body: '<path d="M9.5 3H3.5V10"/><path d="M22.5 21H28.5V14"/>' },
   {
     id: 'bubble',
-    label: 'ふきだし',
+    label: '吹き出し',
     group: 'frame',
     w: 24,
     h: 24,
@@ -152,7 +152,7 @@ export const STAMPS: StampDef[] = [
   },
   {
     id: 'bubble-round',
-    label: '丸いふきだし',
+    label: '丸い吹き出し',
     group: 'frame',
     w: 24,
     h: 24,
@@ -191,7 +191,7 @@ export const STAMPS: StampDef[] = [
   { id: 'person', label: '人', group: 'icon', w: 24, h: 24, body: '<circle cx="12" cy="7.6" r="3.8"/><path d="M4.8 20.8C4.8 16.6 8 13.6 12 13.6C16 13.6 19.2 16.6 19.2 20.8"/>', tint: 'M8.2 7.6a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0ZM4.8 20.8C4.8 16.6 8 13.6 12 13.6C16 13.6 19.2 16.6 19.2 20.8Z' },
   {
     id: 'people',
-    label: '人たち',
+    label: 'グループ',
     group: 'icon',
     w: 24,
     h: 24,

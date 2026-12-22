@@ -112,21 +112,21 @@ dropShape.fn = (ctx, assetId) => {
 export async function placeStamp(ctx: AppContext, id: string, color: StampColor = STAMP_DEFAULT_COLOR): Promise<string | null> {
   const { store } = ctx;
   if (!store.canEdit.peek()) {
-    ctx.toast({ text: store.meta.peek()?.locked ? 'ホストがロック中のため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
+    ctx.toast({ text: store.meta.peek()?.locked ? '編集がロックされているため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
     return null;
   }
   const def = stampById(id);
   if (!def) return null;
   const d = store.design.peek();
   if (Object.keys(d.stickers).length >= STICKER_LIMITS.max) {
-    ctx.toast({ text: `イラストとスタンプは、あわせて${STICKER_LIMITS.max}個までです`, tone: 'warn' });
+    ctx.toast({ text: `イラストとスタンプは、合わせて${STICKER_LIMITS.max}個までです`, tone: 'warn' });
     return null;
   }
   let assetId: string;
   try {
     assetId = await stampAsset(ctx, def, color);
   } catch (e) {
-    ctx.toast({ text: e instanceof Error && /個まで/.test(e.message) ? e.message : 'スタンプを置けませんでした。もう一度押してください', tone: 'warn' });
+    ctx.toast({ text: e instanceof Error && /個まで/.test(e.message) ? e.message : 'スタンプを置けませんでした。もう一度お試しください', tone: 'warn' });
     return null;
   }
   const { w, h } = stampShape(def);
@@ -156,6 +156,6 @@ export async function recolorStamp(ctx: AppContext, stickerId: string, color: St
     // 素材だけ差しかえる（場所・大きさ・回転・重なりの順はそのまま。履歴は 1 件）
     store.updateSticker(stickerId, { assetId });
   } catch {
-    ctx.toast({ text: '色を変えられませんでした。もう一度押してください', tone: 'warn' });
+    ctx.toast({ text: '色を変更できませんでした。もう一度お試しください', tone: 'warn' });
   }
 }

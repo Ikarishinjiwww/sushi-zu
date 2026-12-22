@@ -12,6 +12,7 @@
 import { h, render as preactRender } from 'preact';
 import type { ContentPack } from '../contracts/content.ts';
 import { TYPE_SCALE } from '../contracts/design.ts';
+import { whenCalm } from './calm.ts';
 import type { DesignState } from '../contracts/design.ts';
 import type { PosterAssets, PosterMetrics, PosterProbe } from '../contracts/poster.ts';
 import { FONTS } from './fonts.ts';
@@ -231,6 +232,7 @@ export async function rasterize(root: HTMLElement, width: number, embedFonts = t
     const outW = Math.max(16, Math.min(8000, Math.round(width)));
     const outH = Math.round((outW * H) / W);
     const fonts = embedFonts ? await fontCss(root) : '';
+    await whenCalm();
     const clone = root.cloneNode(true) as HTMLElement;
     clone.querySelectorAll('.p-spill').forEach((n) => n.remove());
     clone.removeAttribute('data-measuring');
@@ -244,6 +246,7 @@ export async function rasterize(root: HTMLElement, width: number, embedFonts = t
     const img = new Image();
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     await img.decode();
+    await whenCalm();
     const canvas = document.createElement('canvas');
     canvas.width = outW;
     canvas.height = outH;
@@ -321,6 +324,9 @@ export function createPosterProbe(): PosterProbeEx {
 
   /** 描いて、書体が読めて fit が落ち着くまで待つ。打ち切られたら null */
   const settle = async (design: DesignState, pack: ContentPack, assets: PosterAssets, job: Job): Promise<PosterMetrics | null> => {
+    // 舞台を手で動かしているあいだは、描きはじめない
+    await whenCalm();
+    if (job.cancelled) return null;
     const el = ensureHost();
     if (!el) return null;
     const my = (token += 1);

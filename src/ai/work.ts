@@ -43,7 +43,7 @@ import type { CheckedPlan } from './plan.ts';
 import { base64ToBytes, blobToBase64 } from './png.ts';
 import { AUTO_POSTER_LABEL } from './prompts.auto.ts';
 import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
-import { IMAGE_LABELS, TEXT_LIMITS } from './prompts.ts';
+import { ART_REPERTOIRE, IMAGE_LABELS, TEXT_LIMITS } from './prompts.ts';
 import { repairColors } from './repair.ts';
 import type { ImageBlock, LabelledImage, ReaderMessage } from './services.ts';
 import { arrangeMessages, callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBlock, readerBody, reviewMessages } from './services.ts';
@@ -56,9 +56,9 @@ import { arrangeMessages, callPainter, callReader, dataUrlBlock, firstMessage, p
 export const NOTE = {
   waiting: '順番を待っています…',
   reading: 'ポスターを見ています…',
-  thinking: '案を3つ考えています…',
-  checking: '実際に当てて確かめています…',
-  fitting: '用紙に収まるか確かめています…',
+  thinking: '3つの案を考えています…',
+  checking: '実際に適用して確認しています…',
+  fitting: '用紙に収まるか確認しています…',
   drawing: (done: number, all: number) => `描いています（${done}/${all}）`,
 } as const;
 
@@ -71,11 +71,14 @@ export function drawingProgress(note: string | null | undefined): { done: number
 export const SAY_DEFAULT = {
   themes: '3つの案',
   art: 'イラストの案',
-  arrange: '配置の案です',
-  advice: '気になった点を挙げます',
+  arrange: '配置の案',
+  advice: '気になった点をまとめました',
   choices: 'どれのことですか？',
   refuse: '文章はここでは変更できません',
 } as const;
+
+/** アドバイスの数が分かっているとき */
+export const sayAdvice = (n: number) => `気になった点が${n}つあります`;
 
 /** 一部のイラストだけ描けたとき */
 export const sayPartial = (n: number) => `${n}つだけ描けました`;
@@ -102,7 +105,7 @@ export interface WorkContext {
   onSaved: (card: Extract<AiCard, { kind: 'image' }>) => void;
   /** 指さした絵の画面用の画像が届くまで待つ上限（ms） */
   pointedWaitMs: number;
-  /** タッチの見本の参照（白地の絵）を読む。読めなければ null */
+  /** 画風の見本の参照（白地の絵）を読む。読めなければ null */
   loadSample: (id: string, signal: AbortSignal) => Promise<string | null>;
   /** 門番が測った値を知らせる（確かめ用。無くてよい） */
   onGate?: (info: GateInfo) => void;
@@ -243,6 +246,12 @@ async function pngImage(b: Blob | null): Promise<ImageBlock | null> {
   }
 }
 
+/** 部屋に保存した画風の文は 600 字で切れる。持ち札の文の途中までなら、元の全文に戻す（末尾の決まりを落とさない） */
+export function fullStyleText(style: { label: string; promptEn: string }): string {
+  const r = ART_REPERTOIRE.find((x) => x.label === style.label);
+  return r && style.promptEn.length >= 100 && r.style.startsWith(style.promptEn) ? r.style : style.promptEn;
+}
+
 export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metrics: PosterMetrics | null) {
   const d = store.design.peek();
   const assets = store.assets.peek();
@@ -259,7 +268,7 @@ export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metr
       orientation: d.orientation,
       themeName: basis.theme.name,
       theme: tokensOf(basis.theme),
-      artStyle: style ? { label: style.label, promptEn: style.promptEn } : null,
+      artStyle: style ? { label: style.label, promptEn: fullStyleText(style) } : null,
       slots,
       assetLabels: assets.slice(0, 40).map((a) => a.label),
       typeScale: basis.typeScale,
@@ -408,12 +417,21 @@ async function doLooks(
 
 // ───── 絵 ─────
 
+const styleKey = (v: string) => cut(v, 24).normalize('NFKC').replace(/\s/g, '');
+
+/** 仕事の画風が、部屋の画風か（名前で見る。名前が空なら、部屋の画風のつもりとみなす） */
+export function inRoomStyle(job: Pick<ArtJob, 'styleLabel'>, style: { label: string } | null | undefined): boolean {
+  if (!style) return false;
+  return !styleKey(job.styleLabel) || styleKey(job.styleLabel) === styleKey(style.label);
+}
+
 /**
  * 描き役に添える参照。どれも白地にのせた不透明の絵（長辺 1024px まで）にしてから渡す
  * （透明つきのまま渡すと、返ってくる絵の透明がこわれる）。
- *   COMPANION … タッチを決めた絵（anchorAssetId。今も一覧にあれば）。無ければタッチの見本（sampleId）。どちらも無ければ添えない
+ *   COMPANION … 画風を決めた絵（anchorAssetId。今も一覧にあれば）。無ければ画風の見本（sampleId）。どちらも無ければ添えない
  *   EDIT      … 直す絵だけ
- *   FINISH    … 清書する絵（写真の下書き）と、タッチを決めた絵か見本（あれば）
+ *   FINISH    … 清書する絵（写真の下書き）と、画風を決めた絵か見本（あれば）
+ * 言葉で画風を名指しされて、仕事の画風が部屋の画風とちがうときは、部屋の手本を添えない（添えると、部屋の画風に引っぱられる）
  */
 async function refsFor(ctx: WorkContext, job: ArtJob, basis: Basis): Promise<string[]> {
   const exists = (id: string | null | undefined): id is string => !!id && ctx.store.assets.peek().some((a) => a.id === id);
@@ -433,8 +451,9 @@ async function refsFor(ctx: WorkContext, job: ArtJob, basis: Basis): Promise<str
   const style = ctx.store.artStyle.peek();
   const anchorId = style?.anchorAssetId;
   const sampleId = style?.sampleId;
-  /** タッチの手本: 決めた絵が今もあればそれ、無ければ見本。読めなければ添えない（落とさない） */
+  /** 画風の手本: 決めた絵が今もあればそれ、無ければ見本。読めなければ添えない（落とさない） */
   const styleRef = async (): Promise<string | null> => {
+    if (!inRoomStyle(job, style)) return null;
     if (exists(anchorId)) {
       const a = await load(anchorId);
       if (a) return a;
@@ -464,7 +483,7 @@ async function refsFor(ctx: WorkContext, job: ArtJob, basis: Basis): Promise<str
     case 'FINISH': {
       const a = await about();
       if (!a) throw new AiFailure('no-asset');
-      // 清書する絵そのものがタッチを決めた絵なら、2 枚目は添えない（同じ絵を 2 回渡さない）
+      // 清書する絵そのものが画風を決めた絵なら、2 枚目は添えない（同じ絵を 2 回渡さない）
       const b = anchorId && anchorId === basis.assetId && exists(anchorId) ? null : await styleRef();
       return b ? [a, b] : [a];
     }
@@ -509,7 +528,13 @@ async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: Direc
   // 絵を引きもどしてたのんだ（about.assetId）のに、読みとり役が NEW / COMPANION にしてきたときは、
   // その絵をもとに直す（EDIT）。そうしないと、直したい絵が描き役に渡らない（見本の絵だけが渡る）
   const fromAsset = !!basis.assetId && ctx.store.assets.peek().some((a) => a.id === basis.assetId);
-  const jobs = plan.art.map((j) => (fromAsset && (j.job === 'NEW' || j.job === 'COMPANION') ? { ...j, job: 'EDIT' as const } : j));
+  const room = ctx.store.artStyle.peek();
+  const jobs = plan.art.map((j) => {
+    if (fromAsset && (j.job === 'NEW' || j.job === 'COMPANION')) return { ...j, job: 'EDIT' as const };
+    // 部屋とちがう画風の COMPANION は、合わせる相手がいない（手本を添えない）ので NEW として描かせる
+    if (j.job === 'COMPANION' && room && !inRoomStyle(j, room)) return { ...j, job: 'NEW' as const };
+    return j;
+  });
   let settled = 0;
   ctx.note(NOTE.drawing(0, jobs.length));
   const results = await Promise.allSettled(
@@ -825,7 +850,10 @@ async function doAdvice(
     }
   }
   if (cards.length === 0) throw new AiFailure('bad-answer');
-  return { reqId: req.id, say: cut(say || SAY_DEFAULT.advice, TEXT_LIMITS.say), cards, at: ctx.store.now(), advice: true };
+  // 用紙に入らない案を落として数が変わったら、「3つ」と言ったままにしない
+  const said = /([0-9０-９])つ/.exec(say)?.[1].normalize('NFKC');
+  if (!say || (said && Number(said) !== cards.length)) say = sayAdvice(cards.length);
+  return { reqId: req.id, say: cut(say, TEXT_LIMITS.say), cards, at: ctx.store.now(), advice: true };
 }
 
 // ───── ひとまとめ ─────

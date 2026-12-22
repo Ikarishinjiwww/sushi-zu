@@ -131,7 +131,7 @@ export function LayoutTypes({ ctx }: { ctx: AppContextX }) {
   const list = useMemo(() => presetsFor(pack).filter((p) => p.orientation === d.orientation), [pack, d.orientation]);
   if (list.length < 2) return null;
   return (
-    <PanelSection title="レイアウトの型" note="のせると、のぞき見できます">
+    <PanelSection title="レイアウトの型">
       <div class={s.types} data-guide="layout-types" data-testid="layout-types">
         {list.map((p) => (
           <TypeCard key={p.id} ctx={ctx} preset={p} current={same(d.layout, normalizeLayout(p.layout, d.layout))} />

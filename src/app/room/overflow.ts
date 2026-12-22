@@ -10,7 +10,7 @@
  * - 「ならべる」のパネルが開いているときは出さない（パネルの目もりと、ポスターの下の赤い帯が同じことを言っている）。
  *   ほかのパネルのときだけ、気をつける知らせの席に 1 つ。
  */
-import { effect } from '@preact/signals';
+import { effect, signal } from '@preact/signals';
 import type { PosterMetrics } from '../../contracts/poster.ts';
 import type { HistoryEntry } from '../../contracts/room.ts';
 import type { AppContextX } from '../context.ts';
@@ -18,6 +18,9 @@ import { overflowCm } from '../panels/narabe/fix.ts';
 import { applyPlanKnobs, planFor, planKey } from '../panels/narabe/plan.ts';
 import { historyLabel } from './legacy.ts';
 import { undoMine } from './undoMark.ts';
+
+/** レイアウトのタブの「細かく調整」を開いてほしい（パネルが受けて false に戻す） */
+export const openFine = signal(false);
 
 /** 操作のあとで、はみ出しを見に行く時間（ms）。これより古い操作のせいにはしない */
 export const NUDGE_WINDOW_MS = 8000;
@@ -43,7 +46,12 @@ export async function runFitFromNudge(ctx: AppContextX): Promise<void> {
   const plan = await planFor(ctx, d);
   if (planKey(store.design.peek()) !== planKey(d)) return;
   if (plan && plan.fits && plan.changes.length > 0) applyPlanKnobs(store, plan.knobs);
-  else ctx.panel.value = 'narabe';
+  else {
+    // 自動調整だけでは決められない: レイアウトのタブの「細かく調整」で、収め方を選ぶ
+    ctx.board.value = null;
+    ctx.panel.value = 'narabe';
+    openFine.value = true;
+  }
 }
 
 /** はみ出させた操作（自分の、新しい、まだ知らせていないもの）。なければ null */

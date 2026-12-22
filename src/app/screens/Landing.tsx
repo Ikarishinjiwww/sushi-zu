@@ -100,7 +100,7 @@ export function Landing({ onCreate, busy }: LandingProps) {
           onEnter={submit}
           data-testid="firebase-paste"
         />
-        <p class={ls.dialogNote}>ホスト用リンクを開いた場合は、この画面は出ません</p>
+        <p class={ls.dialogNote}>ホスト用リンクから開いた場合、この画面は表示されません</p>
         {known && (
           <div class={s.dialogLine}>
             <Button

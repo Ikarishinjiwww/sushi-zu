@@ -18,7 +18,7 @@ describe('おすすめのタッチ', () => {
     const cobalt = THEMES.find((t) => t.id === 'cobalt')!;
     const recolored = { ...cobalt, id: 'custom', name: '青い', palette: { ...cobalt.palette, accent: '#123456', paper: '#fafafa' } };
     expect(baseThemeOf(recolored)?.id).toBe('cobalt');
-    expect(recommendedTouch(recolored)).toBe('kirie');
+    expect(recommendedTouch(recolored)).toBe('flat');
   });
 
   it('書体や飾りに手を入れたスタイルには、おすすめを出さない', () => {

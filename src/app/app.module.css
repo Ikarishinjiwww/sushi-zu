@@ -823,3 +823,36 @@
 .stageChips[data-hidden='true'] {
   visibility: hidden;
 }
+
+/* 〔使い方〕の札が出ているあいだの、「詳しい説明」（上のバーのボタンのすぐ下） */
+.helpMore {
+  position: fixed;
+  top: calc(var(--ui-bar-h, 60px) + 12px);
+  left: 18px;
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 12px 0 16px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-primary);
+  box-shadow: var(--ui-lift-2);
+  color: #fff;
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  cursor: pointer;
+}
+.helpMore:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+/* 札の文は素通し（下のポスターをさわれる）。札の中のボタンだけは押せる */
+.stageChips {
+  pointer-events: none;
+}
+.stageChips .fitChipBtn {
+  pointer-events: auto;
+}

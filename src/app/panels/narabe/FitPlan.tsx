@@ -146,11 +146,11 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
 }
 
 function optionResult(o: FitOption): string {
-  if (!o.fits && o.thenFits) return 'このあと「はみ出しを自動調整」で収まります';
+  if (!o.fits && o.thenFits) return '選んだあと「自動調整」で収まります';
   if (!o.fits) return `あと${o.overflowCm.toFixed(1)}cm`;
   if (o.readable) return '収まります';
   if (o.minBodyMm > 0 && o.minBodyMm < 8.95) return `収まります（本文が${o.minBodyMm.toFixed(1)}mmになります）`;
-  return `収まります（いちばん小さい文字が${o.minTextMm.toFixed(1)}mmになります）`;
+  return `収まります（最も小さい文字が${o.minTextMm.toFixed(1)}mmになります）`;
 }
 
 export function FitPlanView({ view }: { view: FitPlanViewModel }) {
@@ -185,7 +185,7 @@ export function FitPlanView({ view }: { view: FitPlanViewModel }) {
   if (!plan || plan.fits) return null;
   const head =
     plan.best.overflowY > 0
-      ? `文字サイズと余白を限界まで小さくしても、あと${plan.best.overflowCm.toFixed(1)}cm収まりません`
+      ? `文字サイズと余白を限界まで小さくしても、${plan.best.overflowCm.toFixed(1)}cmはみ出します`
       : '文字サイズと余白だけで収めると、文字が小さくなりすぎます';
   return (
     <div class={s.plan} data-testid="fit-plan-options">

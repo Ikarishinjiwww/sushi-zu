@@ -335,7 +335,7 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
             label: '文字の飾り',
             tiles: (['plain', 'marker', 'shadow', 'outline'] as const).map((k) => ({
               id: `title-style:${k}`,
-              caption: { plain: 'なし', marker: 'マーカー', shadow: '影', outline: 'ふちどり' }[k],
+              caption: { plain: 'なし', marker: 'マーカー', shadow: '影', outline: '縁取り' }[k],
               art: <TitleStyleArt style={k} p={p} />,
               selected: t.titleStyle === k,
               patch: { titleStyle: k },

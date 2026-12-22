@@ -6,17 +6,17 @@ import type { AppContext } from '../../contracts/app.ts';
 import type { SlotId } from '../../contracts/design.ts';
 import { POSTER_SIZE } from '../../contracts/design.ts';
 import { DROP_SELECTOR } from './gesture.ts';
-import { aspectOf, centreSticker, findStyleCard, slotLabels } from './model.ts';
+import { aspectOf, centreSticker, findStyleCard, slotLabels, swapShape, usesOf } from './model.ts';
 
 export const ABOUT_LABEL = 'このイラストについて';
 
 function cannotEdit(ctx: AppContext): boolean {
   if (ctx.store.canEdit.peek()) return false;
-  ctx.toast({ text: ctx.store.meta.peek()?.locked ? 'ホストがロック中のため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
+  ctx.toast({ text: ctx.store.meta.peek()?.locked ? '編集がロックされているため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
   return true;
 }
 
-/** 「タッチを変更」が押された回数（イラストのタブが見ていて、細かい設定のタッチの棚を開く） */
+/** 画風のお知らせの〔変更〕が押された回数（イラストのタブが見ていて、画風の棚を開く） */
 export const touchChangeAsk = signal(0);
 
 /** 少しのあいだ、同じ部屋で 2 回「ふんいきを決める」をしない */
@@ -36,13 +36,16 @@ export function afterUse(ctx: AppContext, assetId: string): void {
   lookGuard = { room: store.roomId, until: now + 4000 };
   store.setArtStyle({ label: card.style.label, promptEn: card.style.promptEn, anchorAssetId: assetId });
   ctx.toast({
-    text: `このあとのイラストは「${card.style.label}」のタッチにそろえます`,
+    text: `このあとのイラストは「${card.style.label}」の画風にそろえます`,
     tone: 'info',
     ttl: 7000,
     action: {
       label: '変更',
       run: () => {
         touchChangeAsk.value += 1;
+        // 案の一覧（ボード）が出ていたら、閉じてイラストのタブを見せる
+        ctx.board.value = null;
+        ctx.panel.value = 'sushi';
       },
     },
   });
@@ -194,6 +197,30 @@ export function placeDropped(ctx: AppContext, assetId: string, clientX: number, 
   return true;
 }
 
+/**
+ * ポスターで使っている絵 from を、その場で to に入れ替える（置いたもの・決まった場所のどちらも）。
+ * まんなか・おおよその大きさ・回転・重なりはそのまま。入れ替えたら true。使っていなければ何もしないで false
+ */
+export function swapAsset(ctx: AppContext, from: string, to: string): boolean {
+  const { store } = ctx;
+  if (from === to || cannotEdit(ctx)) return false;
+  const assets = store.assets.peek();
+  const next = assets.find((a) => a.id === to);
+  if (!next) return false;
+  const d = store.design.peek();
+  const uses = usesOf(d, from);
+  if (uses.stickers.length + uses.slots.length === 0) return false;
+  const before = aspectOf(assets.find((a) => a.id === from));
+  for (const id of uses.stickers) {
+    const st = d.stickers[id];
+    if (st) store.updateSticker(id, { assetId: to, ...swapShape(st, before, aspectOf(next)) });
+  }
+  for (const slot of uses.slots) store.setSlot(slot, to);
+  if (uses.stickers[0]) ctx.selectedSticker.value = uses.stickers[0];
+  afterUse(ctx, to);
+  return true;
+}
+
 /** 場所（協力者の印・図の行・グループの印）に使う */
 export function assignSlot(ctx: AppContext, slot: SlotId, assetId: string | null): boolean {
   if (cannotEdit(ctx)) return false;
@@ -204,7 +231,7 @@ export function assignSlot(ctx: AppContext, slot: SlotId, assetId: string | null
   if (assetId) {
     afterUse(ctx, assetId);
     const l = slotLabels(ctx.packs.pack.peek())[slot];
-    ctx.toast({ text: `${l.label}に入れました`, tone: 'good', ttl: 2600 });
+    ctx.toast({ text: `${l.label}に置きました`, tone: 'good', ttl: 2600 });
   }
   return true;
 }
@@ -242,8 +269,10 @@ export function askAboutAsset(ctx: AppContext, assetId: string, _label?: string)
 export function finishAsset(ctx: AppContext, assetId: string): string {
   ctx.askAbout.value = { assetId, label: ABOUT_LABEL };
   const id = ctx.ask('', 'sticker');
+  // 進みぐあいと、届いた案が見えるように、案の一覧を開く
+  if (id) ctx.board.value = { reqId: id };
   ctx.toast({
-    text: ctx.store.helperAlive.peek() ? '清書をたのみました。できた絵は、ポスターの下のリクエストの段に届きます' : '清書をたのみました。ホストのパソコンが受け付けると、ポスターの下に届きます',
+    text: ctx.store.helperAlive.peek() ? 'リクエストしました。描き直した絵が、案として届きます' : 'リクエストしました。ホストのパソコンが受け付けると、案が届きます',
     tone: 'info',
     ttl: 6000,
   });

@@ -12,7 +12,7 @@ import { FIGURE_SCALE, SLOT_IDS, TYPE_SCALE, clampNum, normalizeBlockScale, sani
 import type { SlotId, ThemeTokens } from '../contracts/design.ts';
 import { POSTER_PARTS } from '../contracts/poster.ts';
 import type { PosterPart } from '../contracts/poster.ts';
-import { MISSIONS, SUSHI_AVATARS } from '../contracts/room.ts';
+import { HOST_AVATAR, MISSIONS, SUSHI_AVATARS } from '../contracts/room.ts';
 import type {
   ArtStyle,
   Cursor,
@@ -86,8 +86,9 @@ export function readMeta(v: unknown): RoomMeta | null {
   return out;
 }
 
+/** 形だけを見る（ホストだけの 'shari' も通す。使ってよい人かどうかは room.ts が見る） */
 export function isAvatar(v: unknown): v is SushiAvatar {
-  return typeof v === 'string' && (SUSHI_AVATARS as readonly string[]).includes(v);
+  return v === HOST_AVATAR || (typeof v === 'string' && (SUSHI_AVATARS as readonly string[]).includes(v));
 }
 
 export const NAME_MAX = 8;
@@ -213,19 +214,19 @@ export function readAssetData(v: unknown, maxBytes: number): AssetData | null {
 /** 素材を入れる前の検査。だめなら日本語の短い理由 */
 export function checkAssetData(d: unknown, limit: { maxSide: number; maxBytes: number }, what: string): string | null {
   const x = rec(d);
-  if (x.mime !== 'image/png' && x.mime !== 'image/webp') return `${what}の画像はPNGかWebPにしてください。`;
-  if (typeof x.data !== 'string' || !x.data.startsWith(`data:${x.mime};base64,`) || !DATA_URL.test(x.data)) return `${what}の画像を読み込めませんでした。`;
-  if (dataUrlBytes(x.data) > limit.maxBytes) return `${what}の画像が大きすぎます。`;
+  if (x.mime !== 'image/png' && x.mime !== 'image/webp') return `${what}の画像はPNGかWebPにしてください`;
+  if (typeof x.data !== 'string' || !x.data.startsWith(`data:${x.mime};base64,`) || !DATA_URL.test(x.data)) return `${what}の画像を読み込めませんでした`;
+  if (dataUrlBytes(x.data) > limit.maxBytes) return `${what}の画像が大きすぎます`;
   const w = x.w;
   const h = x.h;
-  if (typeof w !== 'number' || typeof h !== 'number' || !Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) return `${what}の画像のサイズを読み取れませんでした。`;
-  if (Math.max(w, h) > limit.maxSide) return `${what}の画像が大きすぎます。`;
+  if (typeof w !== 'number' || typeof h !== 'number' || !Number.isFinite(w) || !Number.isFinite(h) || w < 1 || h < 1) return `${what}の画像のサイズを読み取れませんでした`;
+  if (Math.max(w, h) > limit.maxSide) return `${what}の画像が大きすぎます`;
   return null;
 }
 
 export function checkThumb(t: unknown): string | null {
-  if (!isImageDataUrl(t)) return 'サムネイル画像を読み込めませんでした。';
-  if (dataUrlBytes(t) > ASSET_LIMITS.thumb.maxBytes) return 'サムネイル画像が大きすぎます。';
+  if (!isImageDataUrl(t)) return 'サムネイル画像を読み込めませんでした';
+  if (dataUrlBytes(t) > ASSET_LIMITS.thumb.maxBytes) return 'サムネイル画像が大きすぎます';
   return null;
 }
 
@@ -311,11 +312,13 @@ export function readCard(v: unknown, base: ThemeTokens): AiCard | null {
           /* 落とす */
         }
       }
-      if (c.blockScale && typeof c.blockScale === 'object' && !Array.isArray(c.blockScale)) card.blockScale = normalizeBlockScale(c.blockScale) ?? {};
       if (typeof c.typeScale === 'number' && Number.isFinite(c.typeScale)) card.typeScale = clampNum(c.typeScale, TYPE_SCALE.min, TYPE_SCALE.max, 1);
       if (typeof c.figureMaxScale === 'number' && Number.isFinite(c.figureMaxScale)) card.figureMaxScale = clampNum(c.figureMaxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, FIGURE_SCALE.max);
       // 何も変えない案は出さない
-      if (!card.layout && !card.blockScale && card.typeScale === undefined && card.figureMaxScale === undefined) return null;
+      const bs = normalizeBlockScale(c.blockScale);
+      if (!card.layout && !bs && card.typeScale === undefined && card.figureMaxScale === undefined) return null;
+      // 案を書く側は、いつも全部の欄を書く。空の {}（全部ふつう）はデータベースで消えるので、無いときは {} として読む
+      card.blockScale = bs ?? {};
       return card;
     }
     case 'theme': {

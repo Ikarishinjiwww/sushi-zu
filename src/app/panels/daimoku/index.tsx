@@ -13,7 +13,7 @@ import type { TitleVariant, TitleVariantId } from '../../../contracts/content.ts
 import type { SushiAvatar } from '../../../contracts/room.ts';
 import { packFor } from '../../../content/index.ts';
 import { ensureFonts, fontStack, nearestWeight } from '../../../poster/index.ts';
-import { Button, Icon, PanelSection, PanelShell, TabAbilities, VoteCard, cx } from '../../../ui/index.ts';
+import { Button, Icon, PanelSection, PanelShell, VoteCard, cx } from '../../../ui/index.ts';
 import type { AppContextX } from '../../context.ts';
 import { guideFor, isTitleDecided } from '../../guide/index.ts';
 import { useLowScreen } from '../../parts/lowScreen.ts';
@@ -170,21 +170,6 @@ const Daimoku: PanelComponent = ({ ctx: c }) => {
     <PanelShell
       mission="daimoku"
       title="タイトル"
-      guide={
-        <TabAbilities
-          memory="daimoku"
-          lead="ポスターのタイトルを、3つの案から決めます（投票 → ホストが決定）"
-          items={
-            decided
-              ? [{ id: 'decided', icon: 'check', text: 'タイトルは決まりました', sub: isHost ? '変えるときは、別の案をプレビューして「この案に決定」' : '変えたいときは、ホストに伝えてください' }]
-              : [
-                  { id: 'preview', icon: 'far', text: 'カードを押すと、自分の画面のポスターで見られます', target: 'title-cards' },
-                  { id: 'vote', icon: 'vote', text: isHost ? '票を見て、ホストが決定します' : '良いと思う案に投票します', target: isHost ? 'decide-title' : 'title-cards' },
-                  { id: 'ask', icon: 'ask', text: '下の「言葉でたのむ」でも変えられます', sub: '例：タイトルをもっと大きく', onClick: () => ctx.askWith() },
-                ]
-          }
-        />
-      }
       primary={foot}
       data-testid="panel-daimoku"
     >
@@ -231,12 +216,6 @@ const Daimoku: PanelComponent = ({ ctx: c }) => {
             );
           })}
         </div>
-        {pack.kind === 'dummy' && (
-          <p class={d.dummy} data-testid="dummy-note">
-            <Icon name="sheet" size={14} />
-            いまはサンプルの文章です
-          </p>
-        )}
         {isHost && anyVotes && !decided && (
           <Button size="sm" variant="quiet" icon="close" class={d.clear} onClick={() => store.clearVotes('title')} data-testid="clear-votes">
             投票をリセット

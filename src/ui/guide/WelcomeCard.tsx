@@ -12,7 +12,7 @@ export interface WelcomeCardProps {
   open: boolean;
   /** 〔はじめる〕・閉じる */
   onStart: () => void;
-  /** 〔できることを見る〕 */
+  /** 〔使い方を見る〕 */
   onShow: () => void;
   /** 押せる例（言葉でたのめるときだけ。空なら例を出さない） */
   examples?: string[];
@@ -34,7 +34,7 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
       actions={
         <>
           <Button variant="plain" onClick={onShow} data-testid="welcome-show">
-            できることを見る
+            使い方を見る
           </Button>
           <Button variant="primary" onClick={onStart} data-testid="welcome-start">
             はじめる
@@ -49,7 +49,7 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
               <Sushi kind="maguro" size={40} class={s.askChar} />
               <span>
                 <b>このポスターを見て、気になった点が3つ届いています</b>
-                <small>カードにカーソルをのせると、自分の画面で試せます</small>
+                <small>カードにカーソルを合わせると、自分の画面だけで試せます</small>
               </span>
             </p>
             <div class={s.examples}>
@@ -63,13 +63,13 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
             <p class={s.askHead}>
               <Sushi kind="maguro" size={40} class={s.askChar} />
               <span>
-                <b>ホストメニューでキーを入れると、言葉でたのめます</b>
-                <small>たのむと、ポスターがその場で変わります</small>
+                <b>ホストメニューでAPIキーを入力すると、言葉でリクエストできます</b>
+                <small>「夜の回転ずしみたいに」のように入力すると、ポスターの案が届きます</small>
               </span>
             </p>
             <div class={s.examples}>
               <Button variant="primary" size="sm" onClick={onKeys} data-testid="welcome-keys-open">
-                キーを入力
+                APIキーを入力
               </Button>
             </div>
           </section>
@@ -78,8 +78,8 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
             <p class={s.askHead}>
               <Sushi kind="maguro" size={40} class={s.askChar} />
               <span>
-                <b>言葉でたのむと、ポスターがその場で変わります</b>
-                <small>ポスターの下の「言葉でたのむ」に書くだけ。たとえば：</small>
+                <b>言葉でリクエストすると、ポスターの案が3つ届きます</b>
+                <small>ポスターの下の欄に入力します。例をクリックすると、そのまま送れます</small>
               </span>
             </p>
             <div class={s.examples}>
@@ -92,9 +92,9 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
           </section>
         ) : null}
         <ul class={s.list}>
-          <li>ブロックは、つかんで動かせます。角を引くと大きさが変わります</li>
-          <li>だれかが変えると、全員のポスターが変わります。〔元に戻す〕でいつでも戻せます</li>
-          <li>文章は変わりません。上のタブは、どれからでも開けます</li>
+          <li>ブロックはドラッグして動かせます。角をドラッグすると、文字の大きさが変わります</li>
+          <li>誰かが変更すると、全員のポスターに反映されます。「元に戻す」でいつでも戻せます</li>
+          <li>文章の内容は変わりません。上のタブは、どれからでも開けます</li>
         </ul>
       </div>
     </Dialog>

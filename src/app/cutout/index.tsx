@@ -49,7 +49,7 @@ let kept: Kept | null = null;
 const KEEP_MS = 30 * 60_000;
 
 const PHONE_MAX = 760;
-const TIP = '紙全体が入るように、明るい所で真上から撮ります';
+const TIP = '紙全体が入るように、明るい場所で真上から撮影します';
 const TIP_FILE = '紙全体が写った写真を選ぶと、きれいに切り抜けます';
 
 /** このページを開いた時刻（ms）。カメラの印がそれより前なら、カメラのあいだにページが開き直した */
@@ -218,7 +218,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
     const d = makeDisplay(session);
     k.display = d;
     setDisplay(d);
-    // 紙の角を自信をもって見つけられたら、角の画面は飛ばす（「角を直す」で戻れる）。飛ばしたら、進みの点からも外す
+    // 紙の角を自信をもって見つけられたら、角の画面は飛ばす（「角を調整」で戻れる）。飛ばしたら、進みの点からも外す
     const skip = !session.needsCorners.peek();
     setSkipCorners(skip);
     setStep(skip ? 'result' : 'corners');
@@ -529,7 +529,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
               setSkipCorners(false);
               setStep('corners');
             }} data-testid="cutout-corners">
-            角を直す
+            角を調整
           </Button>
         </div>
       </div>

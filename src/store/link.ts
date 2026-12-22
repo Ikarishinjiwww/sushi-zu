@@ -5,10 +5,11 @@
  * こわれた部分は落とす（例外を投げない）。部屋が読めなければ null。
  * h=（進行役の合いことば）は進行役用のリンクにだけ入る。招待の URL（inviteUrl）には、渡されても絶対に入れない。
  */
-import { HOST_KEY_LEN, SUSHI_AVATARS, isRoomId } from '../contracts/room.ts';
+import { HOST_KEY_LEN, isRoomId } from '../contracts/room.ts';
 import type { SushiAvatar } from '../contracts/room.ts';
 import type { RoomLink } from '../contracts/store.ts';
 import type { FirebaseConfig } from '../contracts/sync.ts';
+import { isAvatar } from './sanitize.ts';
 import { b64urlToBytes, bytesToB64url, fromUtf8, utf8 } from './b64.ts';
 
 const MAX_HASH = 4000;
@@ -112,8 +113,9 @@ function readOwner(o: string | null, on: string | null, oa: string | null): { ui
   if (typeof o !== 'string' || !OWNER_UID_RE.test(o)) return null;
   const name = ownerName(on);
   if (!name) return null;
-  if (!(SUSHI_AVATARS as readonly string[]).includes(oa ?? '')) return null;
-  return { uid: o, name, avatar: oa as SushiAvatar };
+  // ホストのスマホなら oa=shari（ホストだけのアバター）もある
+  if (!isAvatar(oa)) return null;
+  return { uid: o, name, avatar: oa };
 }
 
 export function encodeFirebase(cfg: FirebaseConfig): string {

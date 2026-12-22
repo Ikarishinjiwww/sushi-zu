@@ -22,10 +22,10 @@ export interface HintDef {
 
 export const HINTS: Record<HintId, HintDef> = {
   // 作り直し 2: 最初のヒントは 1 人 3 つまで（like = のぞき見・undo = 元に戻せる・lane = 引いて動かせる）。ほかは出さない
-  preview: { id: 'preview', target: 'apply-all', text: 'いまは自分の画面だけのプレビューです' },
-  undo: { id: 'undo', target: 'undo', text: '変えたものは、ここからいつでも元に戻せます' },
-  like: { id: 'like', target: 'theme-cards', text: 'カードにポインタをのせると、のぞき見できます（自分の画面だけ）。クリックすると、みんなのポスターが変わります' },
-  lane: { id: 'lane', target: 'stamps', text: 'スタンプやイラストは、ポスターの上で引いて動かせます' },
+  preview: { id: 'preview', target: 'apply-all', text: 'プレビュー中です（自分の画面だけ）' },
+  undo: { id: 'undo', target: 'undo', text: '変更は、ここからいつでも元に戻せます' },
+  like: { id: 'like', target: 'theme-cards', text: 'カードにカーソルを合わせると、自分の画面だけで試せます。クリックすると、全員のポスターに反映されます' },
+  lane: { id: 'lane', target: 'stamps', text: 'スタンプやイラストは、ポスターの上でドラッグして動かせます' },
   parts: { id: 'parts', target: 'poster', text: 'ポスターの変えたい部分を選ぶと、その部分だけ調整できます' },
   distance: { id: 'distance', target: 'zoom', text: '3m離れて見たときの大きさです' },
 };

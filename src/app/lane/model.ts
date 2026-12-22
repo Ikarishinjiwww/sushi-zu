@@ -45,7 +45,7 @@ export function slotLabels(pack: ContentPack | null | undefined): Record<SlotId,
     out[id] = { label: name ? `図の「${name}」` : `図の行${i + 1}`, sub: `図の行${i + 1}のマーク`, group: 'rows' };
   });
   out.group = { label: 'グループのマーク', sub: 'タイトルの横', group: 'group' };
-  out.hero = { label: 'タイトルの横の大きい絵', sub: 'いちばん目立つ場所', group: 'group' };
+  out.hero = { label: 'タイトルの横の大きい絵', sub: '一番目立つ場所', group: 'group' };
   return out;
 }
 
@@ -151,6 +151,31 @@ export function findStyleCard(options: Record<string, AiOptions> | null | undefi
     }
   }
   return null;
+}
+
+/**
+ * ポスターで使っていて、いまの画風とちがう画風で描かれた絵（リクエストで届いた絵だけ。写真や画像には画風の記録が無いので数えない）。
+ * 画風が決まっていなければ空
+ */
+export function otherStyleArt(
+  design: DesignState,
+  assets: readonly AssetMeta[],
+  options: Record<string, AiOptions> | null | undefined,
+  now: string | null | undefined,
+): { asset: AssetMeta; style: string }[] {
+  if (!now) return [];
+  const out: { asset: AssetMeta; style: string }[] = [];
+  for (const a of assets) {
+    const style = findStyleCard(options, a.id)?.style?.label;
+    if (style && style !== now && inUse(design, a.id)) out.push({ asset: a, style });
+  }
+  return out;
+}
+
+/** 絵を入れ替えるときの形: まんなかと、おおよその大きさ（面積）を保つ（縦横の比がちがう絵に替えても、ずれたり小さくなったりしない） */
+export function swapShape(st: Pick<Sticker, 'x' | 'y' | 'w'>, before: number, after: number): { x: number; y: number; w: number } {
+  const w = Math.round(Math.min(STICKER_LIMITS.maxW, Math.max(STICKER_LIMITS.minW, st.w * Math.sqrt(before / after))));
+  return { w, x: Math.round(st.x + st.w / 2 - w / 2), y: Math.round(st.y + (st.w * before) / 2 - (w * after) / 2) };
 }
 
 // ───── だれが入れたか ─────

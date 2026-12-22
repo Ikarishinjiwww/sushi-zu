@@ -1,19 +1,8 @@
 /**
- * カウンター（AskDock）— 「言葉でたのむ」の入口。舞台（ポスター）のすぐ下に、どのタブでも同じ場所に出る（置くのは役 P）。
- *
- *   皿の段（開いているときだけ。高さ 190px くらい）: ルームのみんなのリクエスト（新しいものが左）。
- *     1 件 = 見出し（アイコン・名前・言葉か「アドバイス」・何分前）+ カードの列
- *     カード 4 種: theme（見た目）/ arrange（配置）/ image（絵）/ choice（言葉でたのみ直す）
- *       theme・arrange … のせる = のぞき見（自分の画面だけ）、クリック = 全員のポスターが変わる
- *       image          … クリック = ポスターに置く（引いて置くこともできる）
- *       choice         … クリック = その言葉でたのみ直す
- *       why（アドバイス）… カードのいちばん上に、店のキャラクターの声として出す
- *     どのカードにも、のせたとき〔これをもとに頼む〕と、いいね
- *   カウンター（いつも。高さ 60px くらい）: キャラクター・入力・〔手がきを清書〕〔アドバイスをもらう〕
- *     たのめないときも、同じ大きさで、中に理由を 1 行
- *   例の言葉: ルームにまだ 1 件もリクエストが無いあいだと、欄にカーソルを入れて空のあいだ（タブごとに変える）
- *
- * ぜんぶ store の signal から決まる（読みこみ直しても、ほかの端末でも同じ）。開いている・たたんでいるは、この画面だけ。
+ * カウンター（AskDock）— 「言葉でリクエスト」の入口。舞台（ポスター）のすぐ下に、どのタブでも同じ場所に出る（置くのは役 P）。
+ *   キャラクター（ふきだし）・入力・〔手描きを清書〕〔アドバイスをもらう〕。使えないときも、同じ大きさで、中に理由を 1 行。
+ *   その下に 1 段: 例の言葉（リクエストがまだ無いあいだ・欄が空でカーソルが入っているあいだ）か、いちばん新しいリクエストの札 1 つ。
+ *   案は右のパネルのボード（AskBoard）に出す。送ると、ボードに切りかわる。
  */
 import { signal, useComputed } from '@preact/signals';
 import type { Signal } from '@preact/signals';
@@ -23,10 +12,13 @@ import { REQUEST_TEXT_MAX } from '../../contracts/ai.ts';
 import type { AskAbout } from '../../contracts/app.ts';
 import type { MissionId } from '../../contracts/room.ts';
 import { Avatar, Button, Icon, Spinner, Sushi, cx, motionReduced } from '../../ui/index.ts';
+import { THEMES } from '../../presets/themes.ts';
 import type { AppContextX } from '../context.ts';
+import { withDensity } from '../panels/funiki/look.ts';
 import { summaryOf, words } from './AskBoard.tsx';
 import { viewOf } from './logic.ts';
 import { askOffReason } from './offReason.ts';
+import { prewarmThumbs, thumbDesign } from './preview.tsx';
 import { sentHere } from './sent.ts';
 import s from './dock.module.css';
 
@@ -39,10 +31,10 @@ export const EXAMPLES: Record<MissionId, string[]> = {
   narabe: ['図をもっと目立たせて', 'すっきり並べて', '文献は小さくていい'],
   funiki: ['夜の回転ずしみたいに', '落ち着いた大人っぽい感じ', 'ポップで元気に'],
   sushi: ['えびの握りのイラスト', '湯のみと急須の絵', '流れてくるおすしの絵'],
-  shiage: ['離れても読めるように', '全体をもう少し引きしめて'],
+  shiage: ['離れても読めるように', '全体をもう少し引き締めて'],
 };
 
-const HELLO = 'どんなポスターにしたいですか。言葉でたのめます';
+const HELLO = 'どんなポスターにしたいですか？ 言葉でリクエストできます';
 const ROTATE_MS = 3500;
 
 // ───── この画面だけの状態（ctx ごと） ─────
@@ -90,6 +82,15 @@ export function AskDock({ ctx }: { ctx: AppContextX }) {
   ).value;
   const all = store.requests.value ?? [];
   const bubble = useBubble(ctx, all);
+  // いつも出ている部品なので、ここで「スタイル」のはじめの 8 枚を、手が空いているあいだに作っておく
+  useEffect(
+    () =>
+      prewarmThumbs(ctx, () => {
+        const d = store.design.peek();
+        return THEMES.slice(0, 8).map((t) => thumbDesign(d, { theme: withDensity(t, d.theme.density) }));
+      }),
+    [ctx],
+  );
   const boardOpen = !!ctx.board.value;
   return (
     <div class={s.dock} data-testid="ask-dock">
@@ -144,8 +145,9 @@ function useBubble(ctx: AppContextX, list: readonly AiRequest[]): { value: Bubbl
         show({ text: o.say || 'できました', action: { label: '見る', run: look } }, 8000);
       } else {
         const m = store.members.peek().find((x) => x.uid === r.by);
-        const what = r.text ? `「${Array.from(r.text).slice(0, 12).join('')}」` : 'アドバイス';
-        show({ text: `${m ? m.name : 'ほかのメンバー'}の${what}に、案が届きました`, action: { label: '見る', run: look } }, 6000);
+        const w = words(r, store.assets.peek());
+        const what = Array.from(w).length > 14 ? `${Array.from(w).slice(0, 13).join('')}…${w.endsWith('」') ? '」' : ''}` : w;
+        show({ text: `${m ? `${m.name}さん` : 'ほかのメンバー'}の${what}に、案が届きました`, action: { label: '見る', run: look } }, 6000);
       }
     }
   }, [list, options]);
@@ -208,7 +210,7 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
           ...(a.block ? { block: a.block } : {}),
         }
       : null;
-    // カウンターから送るものは、基本ぜんぶ 'auto'（何のたのみかは読みとり役が決める）。場所あてだけは、その場所
+    // カウンターから送るものは、基本ぜんぶ 'auto'（何のリクエストかは読みとり役が決める）。場所あてだけは、その場所
     const id = store.request(t, a?.slot ?? 'auto', ab && Object.keys(ab).length > 0 ? { about: ab } : undefined);
     ctx.askAbout.value = null;
     sentHere.add(id);
@@ -253,13 +255,13 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
             </div>
           )}
         </div>
-        <span class={s.title}>言葉でたのむ</span>
+        <span class={s.title}>言葉でリクエスト</span>
         {off ? (
           <p class={s.offLine} data-testid="ask-off">
             <span>{off.text}</span>
             {off.hostAction && (
               <Button size="sm" variant="plain" onClick={() => (ctx.hostDrawer.value = true)} data-testid="ask-off-key">
-                キーを入力
+                APIキーを入力
               </Button>
             )}
           </p>
@@ -274,7 +276,7 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
             {about && (
               <span class={s.about} data-testid="ask-about">
                 <span class={s.aboutText}>{about.label}</span>
-                <button type="button" class={s.aboutX} aria-label="札をはずす" onClick={() => (ctx.askAbout.value = null)}>
+                <button type="button" class={s.aboutX} aria-label="対象を外す" onClick={() => (ctx.askAbout.value = null)}>
                   <Icon name="close" size={12} stroke={2.6} />
                 </button>
               </span>
@@ -285,7 +287,7 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
               value={text}
               maxLength={REQUEST_TEXT_MAX * 2}
               placeholder={placeholder}
-              aria-label="言葉でたのむ"
+              aria-label="言葉でリクエスト"
               data-testid="ask-input"
               onInput={(e) => {
                 setText((e.currentTarget as HTMLInputElement).value);
@@ -302,7 +304,7 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
                 if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault();
               }}
             />
-            <button type="submit" class={s.send} disabled={!text.trim()} aria-label="送る" data-testid="ask-send">
+            <button type="submit" class={s.send} disabled={!text.trim()} aria-label="送信" data-testid="ask-send">
               <Icon name="send" size={18} stroke={2.4} />
             </button>
           </form>
@@ -310,7 +312,7 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
         <div class={s.tools}>
           <button type="button" class={s.tool} onClick={() => ctx.openSketch()} disabled={!!off} data-testid="dock-sketch">
             <Icon name="pencil" size={16} />
-            手がきを清書
+            手描きを清書
           </button>
           <button type="button" class={s.tool} onClick={advice} disabled={!!off} data-testid="dock-advice">
             <Icon name="eye" size={16} />
@@ -347,7 +349,7 @@ function Latest({ ctx, req }: { ctx: AppContextX; req: AiRequest }) {
   return (
     <button type="button" class={s.latest} onClick={() => (ctx.board.value = { reqId: req.id })} data-testid="dock-latest">
       {m ? <Avatar kind={m.avatar} name={m.name} size={20} ring={false} /> : null}
-      <span class={s.latestWords}>{words(req)}</span>
+      <span class={s.latestWords}>{words(req, store.assets.value)}</span>
       <span class={s.latestState}>
         {live && <Spinner size={12} />}
         {summaryOf(view)}

@@ -1,7 +1,7 @@
 /**
- * ステップ 6「仕上げ」。
- *   見出し → いまやること → 離れて見る → 色覚シミュレーション → チェック（通らないものだけ大きく）
- *   → 保存したデザイン →（完成したら）記念カード・最初のデザインと比べる
+ * 「仕上げ」のタブ。
+ *   見出しと 1 行 → 気をつける点（あるときだけ）→ 保存したデザイン → 色覚シミュレーション
+ *   （完成したら、いちばん上に）記念の画像・最初のデザインと比べる
  *   下に固定: ホストの「完成にする」（保存 + ロック）→ 完成したら「PDFを作成」
  */
 import { useComputed } from '@preact/signals';
@@ -9,10 +9,9 @@ import { useEffect, useState } from 'preact/hooks';
 import type { PanelComponent } from '../../../contracts/app.ts';
 import { normalizeDesign } from '../../../contracts/design.ts';
 import type { DesignState } from '../../../contracts/design.ts';
-import type { ViewDistance } from '../../../contracts/poster.ts';
 import type { Snapshot } from '../../../contracts/room.ts';
 import { rasterize, thumbUrl } from '../../../poster/index.ts';
-import { Avatar, Button, Dialog, Icon, IconButton, PanelSection, PanelShell, Segmented, Spinner, TabAbilities, TextField, countChars, flashGuide, sushiSrc } from '../../../ui/index.ts';
+import { Avatar, Button, Dialog, Icon, IconButton, PanelSection, PanelShell, Segmented, Spinner, TextField, countChars, flashGuide, sushiSrc } from '../../../ui/index.ts';
 import { useThumb } from '../../ask/preview.tsx';
 import type { AppContextX } from '../../context.ts';
 import { isTitleDecided } from '../../guide/facts.ts';
@@ -20,19 +19,11 @@ import { FINISH_NAME } from '../../room/events.ts';
 import { snapshotName } from '../../room/legacy.ts';
 import { ProjectControls } from '../../shared/ProjectControls.tsx';
 import { PdfButton } from '../../print/index.tsx';
-import { askOffReason } from '../../ask/offReason.ts';
 import { planFor, planKey, plannedFor } from '../narabe/plan.ts';
 import { checksFor, checksLeft, defaultSnapshotName, evaluateChecks, quoteName, timeLabel, type CheckRow } from './checks.ts';
 import { drawMemento, mementoFileName, saveBlob } from './memento.ts';
 import s from './shiage.module.css';
 
-
-const DISTANCES: { value: ViewDistance; label: string; text: string }[] = [
-  { value: 'fit', label: '全体表示', text: '用紙全体を表示しています' },
-  { value: '3m', label: '3m', text: '3m離れて見たときの目安です。タイトルと図が分かりますか' },
-  { value: '1.5m', label: '1.5m', text: 'ポスターの前に立ったときの目安です。本文が読めますか' },
-  { value: 'actual', label: '実寸', text: '印刷したときと同じ大きさです' },
-];
 
 /** はみ出しているとき、レイアウトの「はみ出しを自動調整」で直せるか（レイアウトのパネルと同じ答えを使う） */
 function useFitPlanKind(ctx: AppContextX): 'fits' | 'options' | null {
@@ -91,18 +82,7 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
     store.setLocked(true);
   };
   // 「!」が残っているときだけ、完成にする前に 1 回たずねる（残っていなければ、今までどおりすぐ）
-  const leftRaw = checksLeft(rows, isHost);
-  const left = leftRaw ?? 0;
-  const checksDone = leftRaw !== null;
-  const savedN = store.snapshots.value.filter((x) => !x.auto).length;
-  // たたんだまとまりのうち、開いているもの（1 つだけ）。「このタブでできること」の行・確認の窓からも開く
-  const [fold, setFold] = useState<FoldId | null>(null);
-  const toggle = (id: FoldId) => setFold((f) => (f === id ? null : id));
-  const openFold = (id: FoldId) => {
-    setFold(id);
-    // 開いてから、そこへ動いて光らせる
-    setTimeout(() => flashGuide(id === 'checks' ? 'checks' : id === 'save' ? 'save' : 'cvd'), 60);
-  };
+  const left = checksLeft(rows, isHost) ?? 0;
   const [askFinish, setAskFinish] = useState(false);
   const pressFinish = () => {
     if (left > 0) setAskFinish(true);
@@ -130,51 +110,24 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
       mission="shiage"
       kicker=""
       title="仕上げ"
-      goal="印刷の前に確かめて、PDFを作ります"
-      who={isHost ? undefined : 'PDFの作成はホストが行います'}
-      // 完成したあとは、完成の 1 行と、すぐ押せる「記念の画像を保存」「PDFを作成」。それまでは「いまやること」は出さない（タブは順番に進むものではないため）
-      guide={
-        locked ? (
-          <FinishedCard ctx={ctx} />
-        ) : (
-          <TabAbilities
-            items={[
-              { id: 'distance', icon: 'eye', text: '離れて見る', sub: '3mや1.5mから読めるか', target: 'distance' },
-              { id: 'checks', icon: 'check', text: 'チェックを見る', sub: 'はみ出し・文字の大きさ', onClick: () => openFold('checks') },
-              { id: 'save', icon: 'save', text: '保存する', sub: 'いまのデザインに名前を付けて', onClick: () => openFold('save') },
-            ]}
-          />
-        )
-      }
+      // 説明は、この 1 行だけ（くわしい説明は右上の〔使い方〕）
+      goal={isHost ? '印刷の前に確認して、PDFを作ります' : '印刷の前に確認します。PDFはホストが作成します'}
+      guide={locked ? <FinishedCard ctx={ctx} /> : undefined}
       primary={primary}
       primaryNote={isHost && !locked ? '保存して、編集をロックします' : undefined}
       data-testid="panel-shiage"
     >
-      {/* 最初に目に入るのは「離れて見る」（押すとすぐ結果が見える）。チェック・保存・色覚は、たたんで下へ */}
-      <DistanceSection ctx={ctx} />
-      <Fold
-        id="checks"
-        title="チェック"
-        note={left > 0 ? `あと${left}件` : left === 0 && checksDone ? 'すべてOK' : undefined}
-        warn={left > 0}
-        open={fold === 'checks'}
-        onToggle={toggle}
-      >
-        <ChecksSection ctx={ctx} rows={rows} isHost={isHost} />
-      </Fold>
-      <Fold id="save" title="保存したデザイン" note={savedN > 0 ? `${savedN}件` : undefined} open={fold === 'save'} onToggle={toggle}>
-        <SaveSection ctx={ctx} />
-      </Fold>
-      <Fold id="cvd" title="色覚シミュレーション" note={ctx.cvd.value ? '表示中' : undefined} open={fold === 'cvd'} onToggle={toggle}>
-        <CvdSection ctx={ctx} />
-      </Fold>
+      {/* 気をつける点は、あるときだけ。見え方（離れて見る）は舞台の道具、アドバイスはカウンターにある */}
+      <ChecksSection ctx={ctx} rows={rows} isHost={isHost} />
+      <SaveSection ctx={ctx} />
+      <CvdSection ctx={ctx} />
       <div class={s.files}>
         <ProjectControls ctx={ctx} testid="shiage-project" linkClass={s.link} />
       </div>
       <Dialog
         open={askFinish}
         onClose={() => setAskFinish(false)}
-        title={`確認が必要な項目が${left}件残っています。このまま完成にしますか？`}
+        title="確認したい点が残っています。このまま完成にしますか？"
         text="完成にすると、保存して編集をロックします。ロックはあとで解除できます"
         actions={
           <>
@@ -182,11 +135,11 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
               variant="quiet"
               onClick={() => {
                 setAskFinish(false);
-                openFold('checks');
+                setTimeout(() => flashGuide('checks'), 60);
               }}
               data-testid="finish-see-checks"
             >
-              項目を見る
+              戻って確認する
             </Button>
             <Button
               variant="primary"
@@ -206,86 +159,10 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
   );
 };
 
-/**
- * 「アドバイスをもらう」への 1 行（離れて見たあとに、次に何をすればよいかを聞ける所）。
- * カウンター（役 S）の〔アドバイスをもらう〕と同じ: 文字なしの auto を送る。答えはカウンターの上の段に出る
- */
-function AdviceLine({ ctx }: { ctx: AppContextX }) {
-  const off = askOffReason(ctx);
-  const [sent, setSent] = useState(false);
-  return (
-    <div class={s.advice} data-testid="shiage-advice">
-      <p class={s.adviceText}>{off ? off.text : sent ? '送りました。ポスターの下に、気になる点が3つ届きます' : 'いまのポスターを見て、気になる点を3つ教えてもらえます'}</p>
-      {off?.hostAction ? (
-        <Button size="sm" variant="plain" onClick={() => (ctx.hostDrawer.value = true)}>
-          キーを入力
-        </Button>
-      ) : (
-        <Button
-          size="sm"
-          variant="plain"
-          icon="ask"
-          disabled={!!off}
-          onClick={() => {
-            ctx.store.request('', 'auto');
-            setSent(true);
-          }}
-          data-testid="shiage-advice-go"
-        >
-          アドバイスをもらう
-        </Button>
-      )}
-    </div>
-  );
-}
-
-type FoldId = 'checks' | 'save' | 'cvd';
-
-/** たたんだまとまり（見出しの行を押すと開く。中身は今までの PanelSection のまま） */
-function Fold({ id, title, note, warn, open, onToggle, children }: { id: FoldId; title: string; note?: string; warn?: boolean; open: boolean; onToggle: (id: FoldId) => void; children: preact.ComponentChildren }) {
-  return (
-    <div class={s.fold} data-open={open ? 'true' : 'false'} data-fold={id}>
-      <button type="button" class={s.foldHead} aria-expanded={open ? 'true' : 'false'} onClick={() => onToggle(id)} data-testid={`fold-${id}`}>
-        <span class={s.foldTitle}>{title}</span>
-        {note && <span class={warn ? `${s.foldNote} ${s.foldWarn}` : s.foldNote}>{note}</span>}
-        <Icon name="chevronDown" size={18} class={open ? s.turned : undefined} />
-      </button>
-      {open && <div class={s.foldBody}>{children}</div>}
-    </div>
-  );
-}
-
-function DistanceSection({ ctx }: { ctx: AppContextX }) {
-  const d = ctx.distance.value;
-  const cur = DISTANCES.find((x) => x.value === d) ?? DISTANCES[0]!;
-  return (
-    <PanelSection title="離れて見る">
-      <div data-guide="distance" data-testid="distance" class={s.seg}>
-        <Segmented<ViewDistance>
-          block
-          label="見る距離"
-          value={d}
-          onChange={(v) => {
-            ctx.distance.value = v;
-            // 「やること」の「離れて確かめる」に印（3m・1.5m を開いたとき。店の口が入るまでは ?. で）
-            if (v === '3m' || v === '1.5m') (ctx.store as { markJob?: (job: 'check') => void }).markJob?.('check');
-            if (v === 'fit') ctx.editor.peek()?.fit();
-          }}
-          options={DISTANCES.map((x) => ({ value: x.value, label: x.label }))}
-        />
-      </div>
-      <p class={s.line} data-testid="distance-note">
-        {cur.text}
-      </p>
-      <AdviceLine ctx={ctx} />
-    </PanelSection>
-  );
-}
-
 function CvdSection({ ctx }: { ctx: AppContextX }) {
   const v = ctx.cvd.value;
   return (
-    <PanelSection>
+    <PanelSection title="色覚シミュレーション">
       <div data-testid="cvd" class={s.seg}>
         <Segmented<'none' | 'p' | 'd'>
           block
@@ -299,21 +176,19 @@ function CvdSection({ ctx }: { ctx: AppContextX }) {
           ]}
         />
       </div>
-      <p class={s.line}>P型・D型は、赤と緑の区別がつきにくい見え方です。色だけで区別している所がないか確認できます</p>
+      <p class={s.line}>P型・D型は、赤と緑の区別がつきにくい見え方です。色だけで区別している箇所がないか確認できます</p>
     </PanelSection>
   );
 }
 
+/** 気をつける点（あるときだけ、1 つずつ。件数は出さない。通ったものも並べない） */
 function ChecksSection({ ctx, rows: all, isHost }: { ctx: AppContextX; rows: CheckRow[]; isHost: boolean }) {
   const trying = ctx.trying.value;
-  // 本番の文章を読み込めるのはホストだけ。メンバーには、直せない「!」を見せない。
-  // 件数は「いまやること」の「あとN件」と同じ関数で数える（checks.ts）
-  const rows = checksFor(all, isHost);
-  const bad = rows.filter((r) => r.state !== 'ok');
-  const good = rows.filter((r) => r.state === 'ok');
-  const [openGood, setOpenGood] = useState(false);
+  // 本番の文章を読み込めるのはホストだけ。メンバーには、直せない「!」を見せない
+  const rows = checksFor(all, isHost).filter((r) => r.state === 'warn');
+  if (rows.length === 0) return null;
   return (
-    <PanelSection>
+    <PanelSection title="確認したい点">
       <div data-guide="checks" class={s.checksWrap}>
         {trying && (
           <p class={s.tryNote} data-testid="checks-trying">
@@ -322,54 +197,28 @@ function ChecksSection({ ctx, rows: all, isHost }: { ctx: AppContextX; rows: Che
           </p>
         )}
         <ul class={s.checks} data-testid="checks">
-          {bad.map((r) => (
-            <li class={s.bad} data-state={r.state} data-check={r.id}>
+          {rows.map((r) => (
+            <li class={s.bad} data-state={r.state} data-check={r.id} key={r.id}>
               <span class={s.mark} aria-hidden="true">
-                {r.state === 'warn' ? '!' : <Spinner size={14} />}
+                !
               </span>
               <span class={s.text}>
-                <span class={s.main}>
-                  {r.state === 'warn' ? r.miss : r.main}
-                  <span class="ui-visually-hidden">{r.state === 'warn' ? '（要確認）' : '（確認中）'}</span>
-                </span>
+                <span class={s.main}>{r.miss}</span>
                 <span class={s.sub}>{r.sub}</span>
-                {r.state === 'warn' && (
-                  <Button size="sm" variant="plain" iconEnd="chevronRight" onClick={() => (ctx.panel.value = r.panel)} class={s.fix} data-testid={`fix-${r.id}`}>
-                    {r.go}
-                  </Button>
-                )}
+                <Button
+                  size="sm"
+                  variant="plain"
+                  iconEnd="chevronRight"
+                  // 本番の文章を読み込む所は、ホストメニューの 1 か所だけ
+                  onClick={() => (r.id === 'realText' ? (ctx.hostDrawer.value = true) : (ctx.panel.value = r.panel))}
+                  class={s.fix}
+                  data-testid={`fix-${r.id}`}
+                >
+                  {r.go}
+                </Button>
               </span>
             </li>
           ))}
-          {good.length > 0 && (
-            <li class={s.goodRow}>
-              <button type="button" class={s.goodToggle} aria-expanded={openGood ? 'true' : 'false'} onClick={() => setOpenGood((o) => !o)} data-testid="checks-ok">
-                <span class={s.okMark} aria-hidden="true">
-                  <Icon name="check" size={13} stroke={3} />
-                </span>
-                <span class={s.goodText}>
-                  {good.map((r, i) => (
-                    <span class={s.goodItem}>
-                      {r.main}
-                      {i < good.length - 1 ? '・' : ''}
-                    </span>
-                  ))}
-                </span>
-                <Icon name="chevronDown" size={16} class={openGood ? s.turned : undefined} />
-              </button>
-              <ul class={s.goodList} hidden={!openGood}>
-                {good.map((r) => (
-                  <li class={s.good} data-state="ok" data-check={r.id}>
-                    <span class={s.main}>
-                      {r.main}
-                      <span class="ui-visually-hidden">（OK）</span>
-                    </span>
-                    <span class={s.sub}>{r.sub}</span>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          )}
         </ul>
       </div>
     </PanelSection>
@@ -403,7 +252,7 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
   };
   const now = store.now();
   return (
-    <PanelSection>
+    <PanelSection title="保存したデザイン">
       {/* ロック中は、保存の欄を出さない（押せない欄を見せない。下に理由の 1 行） */}
       <div class={s.saveRow} data-testid="snap-form" data-guide="save" hidden={!canEdit}>
         <TextField
@@ -425,7 +274,7 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
         </Button>
       </div>
       {snaps.length === 0 ? (
-        <p class={s.line}>{canEdit ? '保存しておくと、いつでもこの状態に復元できます' : '編集がロックされているため、保存できません'}</p>
+        <p class={s.line}>{canEdit ? '保存しておくと、いつでもこの状態に戻せます' : '編集がロックされているため、保存できません'}</p>
       ) : (
         <>
           {named.length > 0 && (
@@ -439,7 +288,7 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
             <div class={s.autoBox}>
               <button type="button" class={s.autoToggle} aria-expanded={openAuto ? 'true' : 'false'} onClick={() => setOpenAuto((o) => !o)} data-testid="snaps-auto">
                 <Icon name="clock" size={15} />
-                <span>自動保存（{autos.length}件）</span>
+                <span>自動保存</span>
                 <Icon name="chevronDown" size={16} class={openAuto ? s.turned : undefined} />
               </button>
               {openAuto && (

@@ -49,10 +49,10 @@ export type RequestView =
 export const WORDS = {
   queued: '受け付けました。順番を待っています',
   working: '案を考えています…',
-  paused: 'ホストの画面が開くと、続きから再開します',
+  paused: 'ホストがルームを開くと、続きから再開します',
   error: 'うまくいきませんでした。もう一度リクエストできます',
   arriving: '案を受け取っています…',
-  refusedLead: 'その操作はここではできません。代わりにこんなことができます',
+  refusedLead: 'その操作はここではできません。代わりに、次のことができます',
   omakase: 'おまかせ',
 } as const;
 
@@ -218,7 +218,7 @@ export function lookTrialLabel(name: string, from: number, to: number, fits: boo
   const brief = `「${short(name || '案', 5)}」`;
   if (checking) return `${brief}・サイズを確認中`;
   // 文字をいちばん小さくしても入りきらない（「はみ出します」だけでは、何をすればよいか分からない）
-  if (fits === false) return `${brief}は入りきりません`;
+  if (fits === false) return `${brief}は収まりません`;
   const d = sizeDelta(from, to);
   if (d) return `${brief}・${d}`;
   return `${WHAT_WORD[what] ?? WHAT_WORD.style}「${short(name || '案', 8)}」`;
@@ -227,7 +227,7 @@ export function lookTrialLabel(name: string, from: number, to: number, fits: boo
 export function presetTrialLabel(name: string, from: number, to: number, fits: boolean | null, checking = false): string {
   const brief = short(name || 'レイアウト', 6);
   if (checking) return `${brief}・サイズを確認中`;
-  if (fits === false) return `${brief}は入りきりません`;
+  if (fits === false) return `${brief}は収まりません`;
   const d = sizeDelta(from, to);
   // 記号の並びに見えないよう、文字の大きさはかっこに入れて添える（「縦・図が中央（文字10.6→9.0mm）」）
   if (d) return `${brief}（${d}）`;

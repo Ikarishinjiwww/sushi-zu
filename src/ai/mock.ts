@@ -121,7 +121,7 @@ function slightlyOff(hex: string): string {
   return oklchToHex({ ...c, L: Math.min(0.97, c.L + 0.18) });
 }
 
-const HINTS = ['台紙と文字に色味をのせて、やわらかく', '見出しに目がいくように、ほかを控えめに', '語りが目立つように、背景を落ち着かせて'];
+const HINTS = ['台紙と文字に色味を加えて、やわらかく', '見出しに目がいくように、ほかを控えめに', '語りが目立つように、背景を落ち着かせて'];
 
 function lookPlan(s: Situation): DirectorPlan {
   const text = s.request?.text ?? '';
@@ -193,7 +193,7 @@ function subjectsOf(text: string): { label: string; subject: string }[] {
 }
 
 /**
- * タッチが無いときの 3 つ: 台本の決まりどおり、ちがう 3 つの group から 1 つずつ（ひとつは solid）。
+ * 画風が無いときの 3 つ: 台本の決まりどおり、ちがう 3 つの group から 1 つずつ（ひとつは solid）。
  * 題材の文字で選び方を変える（同じ 3 つばかりにならないように）
  */
 export function threeApart(text: string): typeof ART_REPERTOIRE {
@@ -207,6 +207,20 @@ export function threeApart(text: string): typeof ART_REPERTOIRE {
       const pool = ART_REPERTOIRE.filter((r) => r.group === g);
       return pool[(h >>> (i * 3)) % pool.length];
     });
+}
+
+/** 言葉で名指しされた画風（練習用。持ち札の名前と、よくある言い方だけ。本物は読みとり役が読む） */
+export function namedStyle(text: string): (typeof ART_REPERTOIRE)[number] | null {
+  const alias: [RegExp, string][] = [
+    [/ドット/, 'pixel'],
+    [/マンガ|漫画/, 'manga'],
+    [/ゆる/, 'yuru'],
+    [/粘土|ねんど/, 'clay'],
+    [/ちぎり/, 'chigiri'],
+    [/浮世絵/, 'ukiyoe'],
+  ];
+  const id = alias.find(([re]) => re.test(text))?.[1];
+  return ART_REPERTOIRE.find((r) => (id ? r.id === id : text.includes(r.label))) ?? null;
 }
 
 function artPlan(s: Situation): DirectorPlan {
@@ -227,8 +241,20 @@ function artPlan(s: Situation): DirectorPlan {
     notes,
   });
   const roomStyle = style ? { label: style.label, style: style.promptEn } : null;
+  const named = namedStyle(text);
+  if (named && !assetId) {
+    // 名指しが先（部屋の画風があっても）
+    const sub = subjectsOf(text)[0];
+    return fullPlan({
+      kind: 'art',
+      say: `${named.label}で3つ描きました`,
+      themes: [],
+      choices: [],
+      art: ['front view', 'three-quarter view', 'slightly from above'].map((v) => job(sub.label, 'NEW', `${sub.subject}, ${v}`, named)),
+    });
+  }
   if (assetId && (!text || /きれい|しあげ|仕上|清書/.test(text))) {
-    const looks = roomStyle ? [roomStyle] : ART_REPERTOIRE.slice(0, 3);
+    const looks = named ? [named] : roomStyle ? [roomStyle] : ART_REPERTOIRE.slice(0, 3);
     return fullPlan({
       kind: 'art',
       say: '清書しました',
@@ -238,7 +264,7 @@ function artPlan(s: Situation): DirectorPlan {
     });
   }
   if (assetId) {
-    const st = roomStyle ?? ART_REPERTOIRE[0];
+    const st = named ?? roomStyle ?? ART_REPERTOIRE[0];
     return fullPlan({
       kind: 'art',
       say: `「${text.slice(0, 8)}」を3通り`,
@@ -248,17 +274,18 @@ function artPlan(s: Situation): DirectorPlan {
     });
   }
   const subs = subjectsOf(text);
-  if (roomStyle) {
+  if (roomStyle && !/(ほかの|他の|ちがう|違う)画風/.test(text)) {
     const jobs =
       subs.length > 1
         ? subs.map((x) => job(x.label, 'COMPANION', x.subject, roomStyle))
         : ['front view', 'three-quarter view', 'slightly from above'].map((v) => job(subs[0].label, 'COMPANION', `${subs[0].subject}, ${v}`, roomStyle));
     return fullPlan({ kind: 'art', say: '今のイラストにそろえました', themes: [], choices: [], art: jobs });
   }
-  const looks = threeApart(text);
+  // 「ほかの画風で」のときは、部屋の画風と同じものを外す
+  const looks = threeApart(text).map((l) => (l.label === roomStyle?.label ? (ART_REPERTOIRE.find((r) => r.group === l.group && r.id !== l.id) ?? l) : l));
   return fullPlan({
     kind: 'art',
-    say: '3つのタッチで描きました',
+    say: '3つの画風で描きました',
     themes: [],
     choices: [],
     art: looks.map((l) => job(subs[0].label, 'NEW', subs[0].subject, l)),
@@ -295,7 +322,7 @@ export function mockPlan(s: Situation): DirectorPlan {
   }
   if (target === 'auto') {
     // 鍵が無くても画面を動かせるように、言葉で振り分ける（本物は読みとり役が決める）
-    if (/イラスト|絵|描/.test(text) || s.request?.about?.assetId) return artPlan(s);
+    if (/イラスト|絵|描|画風/.test(text) || namedStyle(text) || s.request?.about?.assetId) return artPlan(s);
     if (/アドバイス/.test(text)) return advicePlan(s);
     if (/大き|小さ|目立|並|となり|配置|余|はみ|収ま/.test(text) || s.request?.about?.block) return arrangePlan(s);
     if (!text.trim() || /アドバイス|どう|足りない/.test(text)) return advicePlan(s);
@@ -345,12 +372,12 @@ function arranges(s: Situation): ArrangeProposal[] {
       figureMaxScale: 0,
     });
   }
-  if (other) out.push({ label: other.name.slice(0, 8), hint: 'ならべ方の型に入れかえ', why: '', layout: other.layout, blockScale: [], typeScale: 0, figureMaxScale: 0 });
+  if (other) out.push({ label: other.name.slice(0, 8), hint: 'レイアウトの型を変更', why: '', layout: other.layout, blockScale: [], typeScale: 0, figureMaxScale: 0 });
   out.push({ label: '文献を小さく', hint: '文献と謝辞を小さく。問いを大きく', why: '', layout: '', blockScale: [{ block: 'toi', scale: 1.1 }, { block: 'refs', scale: 0.7 }, { block: 'shaji', scale: 0.7 }], typeScale: 0, figureMaxScale: 0 });
   out.push({ label: 'すっきり', hint: '文字を1段小さく。図はそのまま', why: '', layout: '', blockScale: [], typeScale: 0.9, figureMaxScale: 0 });
   // 「全部大きく」: わざと入らない案を 1 つ先頭に（測って直させる道を、練習用でも通すため）
   if (/全部大きく/.test(s.request?.text ?? '')) {
-    out.unshift({ label: '全部大きく', hint: '文字をぜんぶ大きく', why: '', layout: '', blockScale: (['toi', 'houhou', 'kousatsu', 'genkai', 'dokomade', 'chuumoku'] as const).map((block) => ({ block, scale: 1.6 })), typeScale: 1.15, figureMaxScale: 1.3 });
+    out.unshift({ label: '全部大きく', hint: '文字をすべて大きく', why: '', layout: '', blockScale: (['toi', 'houhou', 'kousatsu', 'genkai', 'dokomade', 'chuumoku'] as const).map((block) => ({ block, scale: 1.6 })), typeScale: 1.15, figureMaxScale: 1.3 });
   }
   return out.slice(0, 3);
 }
@@ -382,7 +409,7 @@ function advicePlan(s: Situation): DirectorPlan {
       : { label: '色を落ち着かせる', hint: '全体を大人っぽく', why: '色の数が多く、目が散ります', followText: '落ち着いた大人っぽい感じ' };
   return fullPlan({
     kind: 'advice',
-    say: '気になった点を3つ挙げます',
+    say: '気になった点が3つあります',
     themes: [look],
     art: [],
     choices: [choice],

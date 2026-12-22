@@ -16,16 +16,17 @@ import type { DesignState, LayoutPreset, Orientation } from '../../../contracts/
 import { READABLE_MM } from '../../../contracts/poster.ts';
 import type { SushiAvatar } from '../../../contracts/room.ts';
 import { presetFor } from '../../../presets/layouts.ts';
-import { AvatarStack, Badge, Button, Card, Dialog, FitMeter, Icon, LayoutSketch, MiniSheet, OutlookBadge, PanelSection, PanelShell, Spinner, Stepper, Switch, TabAbilities } from '../../../ui/index.ts';
+import { AvatarStack, Badge, Button, Card, Dialog, Icon, LayoutSketch, MiniSheet, OutlookBadge, PanelSection, PanelShell, Spinner, Stepper, Switch } from '../../../ui/index.ts';
 import type { AppContextX } from '../../context.ts';
-import { fitFor, fittingKey, overflowOf, stepAt, tryPreset } from '../../ask/look.ts';
+import { fitFor, fittingKey, stepAt, tryPreset } from '../../ask/look.ts';
 import { ThumbOrSketch, thumbDesign, useThumb, useVisible } from '../../ask/preview.tsx';
 import { estimateBoxes } from '../../ask/sketch.ts';
 import { guideFor, isOrientationDecided, orientationOutlook, reportOrientationFit, sharedMetrics } from '../../guide/index.ts';
 import type { Outlook } from '../../guide/index.ts';
-import { DENSITY, FIGURE_STEP, bodyMm, densityText, figureStepper, figureText, fitTolerance, growCandidate, overflowCm, round2, snapTo } from './fix.ts';
+import { DENSITY, FIGURE_STEP, bodyMm, densityText, figureStepper, figureText, round2, snapTo } from './fix.ts';
 import { FitPlanView, useFitPlan } from './FitPlan.tsx';
 import { LayoutTypes } from './LayoutTypes.tsx';
+import { openFine } from '../../room/overflow.ts';
 import { applyPresetWith, planFor } from './plan.ts';
 import { decideHooks } from '../../guide/voteTrial.ts';
 import type { FitKnobs } from '../../../poster/fitplan.ts';
@@ -34,7 +35,7 @@ import s from './narabe.module.css';
 export const ORIENT_NAME: Record<Orientation, string> = { landscape: '横向き', portrait: '縦向き' };
 const ORIENT_SHORT: Record<Orientation, string> = { landscape: '横', portrait: '縦' };
 const ORIENTS: Orientation[] = ['landscape', 'portrait'];
-export const CHANGE_NOTE = 'ブロックの並びは、この向きの標準に戻ります。スタイルとイラストはそのままです';
+export const CHANGE_NOTE = 'ブロックの並びは、この向きの標準の配置に戻ります。スタイルとイラストは変わりません';
 
 /** 確認の窓の文: 当たる形（文字の大きさ）と合わせる。測れていないあいだ・収まらないときは、並びのことだけ */
 function changeNote(m: { knobs: { typeScale: number } | null; checking: boolean }): string {
@@ -61,8 +62,8 @@ export function readOnlyReason(ctx: AppContextX): string | null {
   const { store } = ctx;
   if (store.canEdit.value) return null;
   if (!store.me.value) return 'ルームに参加すると編集できます';
-  if (store.meta.value?.locked) return 'ホストがロック中です。編集はできません';
-  return 'いまは閲覧のみです';
+  if (store.meta.value?.locked) return 'ホストが編集をロックしています';
+  return '今は閲覧のみです';
 }
 
 // ───── 向きの見こみ ─────
@@ -101,9 +102,9 @@ export function outlookForCard(o: Outlook | null, typeScale: number | null): Out
   const mm = bodyMm(typeScale);
   // mm だけでは良いか悪いか分からないので、言葉を先に。読める下限（本文 9mm）まで下がったら、そう言う
   if (!o.steps) return { ...o, text: `文字サイズ：標準（${mm}mm）` };
-  if (o.steps === 1) return { ...o, text: `文字が少し小さめ（${mm}mm）` };
+  if (o.steps === 1) return { ...o, text: `文字サイズ：やや小さめ（${mm}mm）` };
   const floor = Number(mm) <= READABLE_MM.body + 0.05;
-  return { ...o, text: floor ? `読める下限の文字（${mm}mm）` : `文字が小さめ（${mm}mm）` };
+  return { ...o, text: floor ? `文字サイズ：最小（${mm}mm）` : `文字サイズ：小さめ（${mm}mm）` };
 }
 
 /** 片方の向きだけが入りきらないとき、その向き（両方入りきらない・分からないときは null） */
@@ -313,7 +314,7 @@ function OrientationCard({
                   ctx.toast({ text: '投票を取り消しました', tone: 'info', ttl: 3000 });
                 } else store.vote('orientation', preset.orientation);
               }}
-              title={mine ? '押すと取り消します' : undefined}
+              title={mine ? 'クリックで取り消し' : undefined}
               disabled={!store.me.value || decided}
               data-testid="preset-vote"
             >
@@ -386,75 +387,19 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
   // ───── 収まり ─────
   // はみ出したら、少し待って「収め方」を測って探す（./FitPlan.tsx）。押すと 1 回で当たる
   const fitPlan = useFitPlan(ctx, !trying && canEdit);
-  const planRef = useRef(fitPlan);
-  planRef.current = fitPlan;
-
-  // はっきり余っていたら、文字を 1 段大きくできるか、測る係でたしかめる
-  const grow = !trying && canEdit ? growCandidate(d, m) : null;
-  const [growOk, setGrowOk] = useState<{ key: string; ok: boolean } | null>(null);
-  const growKey = grow !== null ? JSON.stringify([grow, d.layout, d.theme, d.orientation, d.figure, d.flags, d.titleVariant]) : '';
-  useEffect(() => {
-    if (grow === null || !ctx.probe.value) return;
-    if (growOk?.key === growKey) return;
-    let alive = true;
-    const t = setTimeout(() => {
-      void overflowOf(ctx, { ...store.design.peek(), type: { scale: grow }, stickers: {}, slots: {} }, 'narabe-grow').then((o) => {
-        if (alive && o !== null) setGrowOk({ key: growKey, ok: o <= 0 });
-      });
-    }, 700);
-    return () => {
-      alive = false;
-      clearTimeout(t);
-    };
-  }, [growKey, ctx.probe.value]);
-  const canGrow = grow !== null && growOk?.key === growKey && growOk.ok;
 
   const overflowY = m?.overflowY ?? 0;
-  // 「文字を大きくできる」と言うのは、測る係がたしかめたときだけ。それ以外の余りは「ぴったり」と言う
-  const meterTolerance = overflowY <= 0 && !canGrow ? Math.max(fitTolerance(overflowY), Math.abs(overflowCm(overflowY)) + 0.1) : fitTolerance(overflowY);
-  // 〔はみ出しを自動調整〕は、ここ（目もりの下）だけに置く。「いまやること」の行は文だけで、このボタン（data-guide="autofit"）が光る
-  const meterFix =
-    overflowY > 0
-      ? fitPlan.meterFix
-      : canGrow
-        ? { label: `文字を大きくする（${bodyMm(d.type.scale)}→${bodyMm(grow!)}mm）`, onClick: () => store.setTypeScale(grow!), busy: false }
-        : undefined;
-
-  const fit = m ? (
-    <div
-      class={s.fit}
-      data-testid="narabe-fit"
-      data-overflow={Math.round(overflowY)}
-      data-plan={overflowY > 0 && !trying ? fitPlan.state : undefined}
-      // はみ出しているのに〔はみ出しを自動調整〕のボタンが無いとき（プレビュー中・自動では収まらず方法を選ぶとき）は、
-      // このまとまりが「いまやること」の光の相手（ボタンがあるときは、ボタンが相手）
-      data-guide={overflowY > 0 && !(trying ? undefined : meterFix) ? 'autofit' : undefined}
-    >
-      {trying && (
-        <p class={s.quiet} data-testid="narabe-fit-trying">
-          プレビュー中のレイアウトで確認しています
-        </p>
-      )}
-      <FitMeter
-        // 2 行目の「下のボタンで…」は、ボタンがあるときだけ（方法を選ぶとき・プレビュー中は、下の文が言う）
-        sub={overflowY > 0 && (fitPlan.ownSub || !!trying) ? '' : undefined}
-        overflowCm={overflowCm(overflowY)}
-        tolerance={meterTolerance}
-        orientation={trying?.patch.orientation ?? d.orientation}
-        fix={trying ? undefined : meterFix}
-      />
-      {trying && overflowY > 0 && (
-        <p class={s.quiet} data-testid="narabe-trial-note">
-          {/はみ出/.test(trying.label) ? '文字をいちばん小さくしても、用紙からはみ出します' : '全員に反映すると、ここで調整できます'}
-        </p>
-      )}
-      {!trying && overflowY > 0 && canEdit && <FitPlanView view={fitPlan} />}
-    </div>
-  ) : (
-    <p class={s.quiet} data-testid="narabe-fit-wait">
-      <Spinner size={14} /> 用紙に収まるか確認しています
-    </p>
-  );
+  // 状態（収まっているか）は舞台の札だけ（AI-FIRST 8-1）。ここに出すのは、自動調整だけでは決められないときの「収め方を選ぶ」だけ
+  const chooseFit = !trying && canEdit && overflowY > 0 && (fitPlan.state === 'none' || fitPlan.state === 'failed');
+  // 舞台の札の〔収め方を選ぶ〕を押したら、「細かく調整」を開いて見せる
+  const fineRef = useRef<HTMLElement>(null);
+  const askedFine = openFine.value;
+  useEffect(() => {
+    if (!askedFine) return;
+    openFine.value = false;
+    setFineOpen(true);
+    setTimeout(() => fineRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
+  }, [askedFine]);
 
   // ───── 決定（ホスト） ─────
   const tryingOrient: Orientation | null = trying?.patch.orientation && trying.patch.layout ? trying.patch.orientation : null;
@@ -471,7 +416,7 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
   const decideTo = (o: Orientation) => {
     if (!store.isHost.peek()) return;
     if (d.orientation !== o && outlooks[o].checking) {
-      ctx.toast({ text: '文字の大きさを確認しています。少し待ってから、もう一度押してください', tone: 'info', ttl: 4000 });
+      ctx.toast({ text: '文字の大きさを確認しています。少し待ってから、もう一度お試しください', tone: 'info', ttl: 4000 });
       return;
     }
     ctx.stopTrying();
@@ -539,11 +484,6 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
         </Button>
       );
 
-  // 「いまやること」が「用紙に収まっているか確認する」（はみ出している）のときは、そのまとまりを上に出す（スクロールせずに直せる）
-  const fitFirst = false;
-  void nowGuide;
-  const fitSection = <PanelSection title="用紙に収まるか">{fit}</PanelSection>;
-
   // ───── 細かく ─────
   const scale = d.type.scale;
   const atFloor = scale <= TYPE_SCALE.min + 1e-6;
@@ -556,17 +496,6 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
     <PanelShell
       mission="narabe"
       title="レイアウト"
-      guide={
-        <TabAbilities
-          memory="narabe"
-          lead="用紙の向きと、ブロックの並べ方・大きさを決めます"
-          items={[
-            { id: 'orient', icon: 'vote', text: '用紙の向き（横・縦）を投票で決めます', target: 'orientation' },
-            { id: 'blocks', icon: 'fit', text: 'ブロックは、動かす・幅・大きさを自由に変えられます', target: 'blocks-howto' },
-            { id: 'ask', icon: 'ask', text: '下の「言葉でたのむ」でも変えられます', sub: '例：図をもっと目立たせて', onClick: () => ctx.askWith() },
-          ]}
-        />
-      }
       primary={foot}
       data-testid="panel-narabe"
     >
@@ -577,7 +506,6 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
         </p>
       )}
 
-      {fitFirst && fitSection}
       <PanelSection title="用紙の向き">
         {!showCards && (
           <div class={s.summary} data-testid="orientation-summary" data-guide="orientation">
@@ -618,29 +546,7 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
 
       <LayoutTypes ctx={ctx} />
 
-      <PanelSection title="ブロックを動かす・大きさを変える">
-        <ul class={s.howto} data-guide="blocks-howto" data-testid="blocks-howto">
-          {(
-            [
-              ['move', 'ブロックをつかんで、好きな場所へ動かせます。ほかのブロックの上に落とすと、入れ替わります'],
-              ['width', '左右のふちを引くと、幅が変わります'],
-              ['size', '角を引くと、そのブロックの文字が大きく・小さくなります'],
-            ] as const
-          ).map(([k, text]) => (
-            <li class={s.howtoRow} key={k}>
-              <span class={s.howtoText}>{text}</span>
-              <button type="button" class={s.howtoDemo} onClick={() => ctx.demo(k)} data-testid={`demo-${k}`}>
-                見本を見る
-              </button>
-            </li>
-          ))}
-        </ul>
-        <p class={s.howtoNote}>まわりのブロックは自動でよけます。はみ出したら〔自動調整〕で直せます</p>
-      </PanelSection>
-
-      {!fitFirst && fitSection}
-
-      <section class={s.fine}>
+      <section class={s.fine} ref={fineRef}>
         <button type="button" class={s.fineHead} aria-expanded={fineOpen ? 'true' : 'false'} onClick={() => setFineOpen(!fineOpen)} data-testid="fine-toggle">
           <span class={s.fineTitle}>細かく調整</span>
           <span class={s.fineNow}>
@@ -652,6 +558,7 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
         </button>
         {fineOpen && (
           <div class={s.fineBody} data-testid="fine-body">
+            {chooseFit && <FitPlanView view={fitPlan} />}
             <div>
               <Stepper
                 label="文字サイズ"
@@ -665,7 +572,7 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
               />
               {atFloor && (
                 <p class={s.quiet} data-testid="type-floor">
-                  いちばん小さいサイズです
+                  これより小さくできません
                 </p>
               )}
             </div>
@@ -690,7 +597,7 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
                 format={figureText}
                 onChange={(v) => store.setFigureMaxScale(snapTo(v, FIGURE_SCALE.min, FIGURE_SCALE.max, FIGURE_STEP))}
               />
-              {fig.limited && <p class={s.quiet}>いまは用紙の幅いっぱいです</p>}
+              {fig.limited && <p class={s.quiet}>用紙の幅いっぱいです</p>}
             </div>
             <Switch
               label="シール欄"

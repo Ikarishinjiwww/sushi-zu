@@ -1,26 +1,35 @@
 /**
- * ヘルプ「使い方」（案内の設計 7 章）。右上の「？」から、いつでも開ける 1 枚。
- * 中身: 3 つの約束・5 つのタブ（名前と一言）・困ったときは。
+ * ヘルプ「使い方」（案内の設計 7 章）。右上の〔使い方〕→「詳しい説明」で開く 1 枚。
+ * 中身: 大事なこと・できること・5 つのタブ・困ったときは。
  */
 import { Sheet } from '../primitives/overlay.tsx';
-import { cx } from '../util.ts';
+import { TAB_LINES } from '../composites/panel.tsx';
 import type { StepView } from './types.ts';
 import s from './guide.module.css';
 
-/** 3 つの約束（作り直し 2。はじめのカードと同じこと） */
+/** 大事なこと（はじめての札と同じこと） */
 export const PROMISES: readonly string[] = [
-  '文章は変わりません。変えられるのは、並べ方と大きさ・色とフォント・絵です',
-  'だれかが変えると、全員のポスターが変わります。〔元に戻す〕でいつでも戻せます',
-  '上のタブは、どれからでも、いつでも開けます',
+  '文章の内容は変わりません。変えられるのは、並べ方・大きさ・色・フォント・イラストです',
+  '誰かが変更すると、全員のポスターに反映されます。「元に戻す」でいつでも戻せます',
+  'タブは、どれからでも開けます',
 ];
 
-/** 5 つのタブ（それぞれのタブの上の説明と同じ文） */
+/** ポスターの上でできること・試し方 */
+export const HELP_HOW: readonly { name: string; line: string }[] = [
+  { name: '言葉でリクエスト', line: 'ポスターの下の欄に入力すると、案が届きます。「アドバイスをもらう」をクリックすると、今のポスターの気になる点が届きます' },
+  { name: 'プレビュー', line: 'スタイルや案のカードにカーソルを合わせると、自分の画面だけで試せます。クリックすると、全員のポスターに反映されます' },
+  { name: 'ブロックを動かす', line: 'ドラッグして動かします。ほかのブロックの上で離すと、入れ替わります' },
+  { name: '幅と大きさを変える', line: '左右の端をドラッグすると幅が、角をドラッグすると文字の大きさが変わります' },
+  { name: 'はみ出したとき', line: 'ポスターの左下に出るボタンで、用紙に収められます' },
+];
+
+/** 5 つのタブ（文は、タブの名前の下の 1 行と同じ） */
 export const HELP_STEPS: readonly StepView[] = [
-  { no: 1, name: 'タイトル', line: 'ポスターのタイトルを、3つの案から決めます（投票 → ホストが決定）' },
-  { no: 2, name: 'レイアウト', line: '用紙の向きと、ブロックの並べ方・大きさを決めます' },
-  { no: 3, name: 'スタイル', line: '色・フォント・かたちを決めます。もとになるスタイルを選んでから、自由に変えられます' },
-  { no: 4, name: 'イラスト', line: 'ポスターにスタンプや絵を足せます。足さなくてもかまいません' },
-  { no: 5, name: '仕上げ', line: '印刷の前に確かめて、PDFを作ります' },
+  { no: 1, name: 'タイトル', line: TAB_LINES.daimoku! },
+  { no: 2, name: 'レイアウト', line: TAB_LINES.narabe! },
+  { no: 3, name: 'スタイル', line: TAB_LINES.funiki! },
+  { no: 4, name: 'イラスト', line: TAB_LINES.sushi! },
+  { no: 5, name: '仕上げ', line: TAB_LINES.shiage! },
 ];
 
 export interface HelpFaq {
@@ -31,9 +40,9 @@ export interface HelpFaq {
 }
 
 export const HELP_FAQ: readonly HelpFaq[] = [
-  { q: '間違えて変えてしまった', a: '右上の「元に戻す」で、ひとつ前の状態に戻せます' },
+  { q: '間違えて変えてしまった', a: '右上の「元に戻す」で、1つ前の状態に戻せます' },
   { q: '画面が動かなくなった', a: 'ページを再読み込みしてください。続きから再開できます' },
-  { q: 'スマホでイラストを撮りたい', a: '「イラスト」のタブでQRコードを表示して、スマホで読み取ります' },
+  { q: 'スマホでイラストを撮りたい', a: '右上のメンバー一覧を開いて、QRコードをスマホで読み取ります' },
   { q: 'ホストの画面を閉じてしまった', a: '保存しておいたホスト用リンクを開くと、ホストとして戻れます', hostOnly: true },
 ];
 
@@ -51,34 +60,41 @@ export interface HelpSheetProps {
   'data-testid'?: string;
 }
 
-export function HelpSheet({ open, onClose, steps = HELP_STEPS, current, isHost, promises = PROMISES, faq = HELP_FAQ, ...rest }: HelpSheetProps) {
+export function HelpSheet({ open, onClose, steps = HELP_STEPS, isHost, promises = PROMISES, faq = HELP_FAQ, ...rest }: HelpSheetProps) {
   const rows = faq.filter((f) => !f.hostOnly || isHost);
   return (
     <Sheet open={open} onClose={onClose} title="使い方" width={420} data-testid={rest['data-testid'] ?? 'help-sheet'}>
       <div class={s.help}>
-        <ol class={s.promises}>
-          {promises.map((p, i) => (
-            <li key={p}>
-              <span class={s.promiseNo} aria-hidden="true">
-                {i + 1}
+        <ul class={s.promises}>
+          {promises.map((p) => (
+            <li key={p}>{p}</li>
+          ))}
+        </ul>
+
+        {/* 順番ではないので、番号は付けない */}
+        <h3 class={s.helpH}>できること</h3>
+        <ul class={s.helpSteps}>
+          {HELP_HOW.map((h) => (
+            <li key={h.name}>
+              <span class={s.helpStepBody}>
+                <span class={s.helpStepName}>{h.name}</span>
+                <span class={s.helpStepLine}>{h.line}</span>
               </span>
-              <span>{p}</span>
             </li>
           ))}
-        </ol>
+        </ul>
 
-        <h3 class={s.helpH}>5つのタブ</h3>
-        <ol class={s.helpSteps}>
+        <h3 class={s.helpH}>タブ</h3>
+        <ul class={s.helpSteps}>
           {steps.map((st) => (
-            <li key={st.no} class={cx(st.no === current && s.helpStepNow)} aria-current={st.no === current ? 'step' : undefined}>
-              <span class={s.helpStepNo}>{st.no}</span>
+            <li key={st.no}>
               <span class={s.helpStepBody}>
                 <span class={s.helpStepName}>{st.name}</span>
                 <span class={s.helpStepLine}>{st.line}</span>
               </span>
             </li>
           ))}
-        </ol>
+        </ul>
 
         <h3 class={s.helpH}>困ったときは</h3>
         <dl class={s.faq}>

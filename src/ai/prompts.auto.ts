@@ -103,13 +103,13 @@ Rules of advice:
 - If the sheet overflows (\`overflowY\` > 0), fixing that is the first card.
 - If there is no illustration on the sheet at all, one card may suggest the first one. Their motif is sushi; the place beside the title and the markers of the three interviewees are the natural places.
 - What is already good stays untouched. If the whole sheet is already strong, say so in \`say\` (「大きな直しはいりません。仕上げに3つ」) and offer refinements.
-\`say\` ≤ 24 characters (「気になった点を3つ挙げます」).
+\`say\` ≤ 24 characters (「気になった点が3つあります」).
 For a wish with two parts, use the same form with one card per part; \`why\` may then be "".`;
 
 /** 「# The words you write」の箇条書きの最後に足す行 */
 export const AUTO_WORDS = `- \`label\` of an arrangement: what it is, ≤ 8 characters: 図を主役に, 図を左に大きく, 文献を小さく, 2段で読む.
 - \`why\` (advice only; "" everywhere else): one polite sentence, ≤ 36 characters, stating what you saw on their sheet. Like \`say\`, it ends without 。
-- Their words for things: 用紙 (the sheet), ブロック (a block), 図 (the diagram), 文字 (text), スタイル (a look), イラスト (a picture), 配置 (the arrangement).`;
+- Their words for things: 用紙 (the sheet), ブロック (a block), 図 (the diagram), 文字 (text), スタイル (a look), イラスト (a picture), 画風 (the style a picture is drawn in — never タッチ), 配置 (the arrangement), リクエスト (what they send you).`;
 
 /** 「# Output」の章と入れかえる */
 export const AUTO_OUTPUT = `# Output

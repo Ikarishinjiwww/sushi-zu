@@ -12,21 +12,21 @@ import { ART_STYLES } from '../../../ai/styles.ts';
 import { THEMES } from '../../../presets/themes.ts';
 
 export const TOUCH_FOR_THEME: Readonly<Record<string, string>> = {
-  cobalt: 'kirie',
+  cobalt: 'flat',
   katsuji: 'pen',
   keiko: 'pen',
   retro: 'retro',
   ai: 'ukiyoe',
-  note: 'pencil',
+  note: 'yuru',
   shinbun: 'hanko',
   lemon: 'sticker',
   mint: 'clay',
   yuuyake: 'gloss3d',
-  soda: 'gouache',
+  soda: 'watercolor',
   gallery: 'real',
   shinya: 'vector',
   retrogame: 'pixel',
-  yoru: 'anime',
+  yoru: 'chigiri',
 };
 
 /** 色・id・名前・協力者の色を除いた形（構成と書体と飾り）。同じなら同じ文字列になる */

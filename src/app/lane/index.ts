@@ -10,6 +10,6 @@
 export { LaneStrip, AssetMenu, RemoveConfirm, type LaneStripProps } from './LaneStrip.tsx';
 export { beginAssetDrag, assetDrag, isAssetDragging, shouldSwallowClick, cancelAssetDrag, type DragSource } from './drag.ts';
 export { DROP_ATTR, DROP_SELECTOR, GESTURE, decide, resolveDrop } from './gesture.ts';
-export { afterUse, dropShape, touchChangeAsk, visibleCentre, freeSpot, placeOnSheet, placeDropped, assignSlot, askAboutAsset, finishAsset, focusAsk, removeAsset, removeStickerUndoable, ABOUT_LABEL } from './actions.ts';
-export { slotLabels, isStampAsset, ownArt, usesOf, inUse, describeUses, scaleAboutCentre, rotateBy, centreSticker, findStyleCard, aspectOf, type SlotLabel } from './model.ts';
+export { afterUse, dropShape, touchChangeAsk, visibleCentre, freeSpot, placeOnSheet, placeDropped, swapAsset, assignSlot, askAboutAsset, finishAsset, focusAsk, removeAsset, removeStickerUndoable, ABOUT_LABEL } from './actions.ts';
+export { slotLabels, isStampAsset, ownArt, usesOf, inUse, describeUses, scaleAboutCentre, rotateBy, centreSticker, findStyleCard, otherStyleArt, swapShape, aspectOf, type SlotLabel } from './model.ts';
 export { usePaperThumbs, paperThumb } from './thumbs.ts';

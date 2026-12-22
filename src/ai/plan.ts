@@ -77,7 +77,8 @@ export function validJob(v: unknown): ArtJob | null {
     job,
     subject: cut(subject, 1200),
     styleLabel: text(j.styleLabel),
-    style: cut(style, 600),
+    // 持ち札の文（450 字ほど）に、題材に合わせた書き足しが付く。末尾の決まり（影なし・色なし）が切れない長さに
+    style: cut(style, 1600),
     colors: cut(text(j.colors), 400),
     notes: cut(text(j.notes), 600),
   };

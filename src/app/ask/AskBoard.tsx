@@ -1,14 +1,14 @@
 /**
- * ボード（AskBoard）— 言葉でたのんだ 1 件の、進みぐあいと案。右のパネルに、タブの中身のかわりに出る（置くのは役 P。ctx.board が null でないとき）。
+ * ボード（AskBoard）— リクエスト 1 件の、進みぐあいと案。右のパネルに、タブの中身のかわりに出る（置くのは役 P。ctx.board が null でないとき）。
  *
- *   ← ◯◯にもどる
+ *   ← ◯◯に戻る
  *   だれが・何を（アドバイスのときは「アドバイス」）
  *   進みぐあい（出た言葉を上から積む。終わったものに ✓、いまのものは動く点）
  *   say（店のキャラクターの声）
  *   カード（横長: 左に小さなポスター 128px、右に名前・ひとこと。折り返して切らない）
- *     theme・arrange … のせる = のぞき見（大きいままのポスターで）、クリック = 全員に反映
+ *     theme・arrange … カーソルを合わせる = プレビュー（大きいままのポスターで）、クリック = 全員に反映
  *     image          … 3 つ横並び。クリック = ポスターに置く（引いて置くこともできる）
- *     choice         … 幅いっぱいの文字のカード。クリック = その言葉でたのみ直す
+ *     choice         … 幅いっぱいの文字のカード。クリック = そのリクエストし直す
  *     アドバイス     … 理由（why）が先。キャラクターの声で切らずに → その下に絵・名前・ひとこと
  *   はじめの 2 回だけ、使い方の 1 行
  *   これまでのリクエスト（ほかの人のものも。押すと、そのボードに）
@@ -16,13 +16,14 @@
 import { useComputed } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AiCard, AiOptions, AiRequest } from '../../contracts/ai.ts';
+import { REQUEST_TEXT_MAX } from '../../contracts/ai.ts';
+import type { AssetMeta } from '../../contracts/assets.ts';
 import type { DesignState } from '../../contracts/design.ts';
 import { PART_NAMES } from '../../contracts/poster.ts';
 import type { Member } from '../../contracts/room.ts';
 import { Avatar, Button, DRAG_ASSET, DRAG_OPTION, Icon, LikeButton, MiniSheet, Spinner, Sushi, cx } from '../../ui/index.ts';
 import { drawingProgress } from '../../ai/work.ts';
 import type { AppContextX } from '../context.ts';
-import { placeOnSheet } from '../lane/index.ts';
 import { sameTokens } from '../parts/draft.ts';
 import { applyArrange, arrangeFromCard, arrangePatch, peekArrange } from './arrange.ts';
 import { applyPick, confirmOverflow, markClicked, peekHandlers, peekKeyOf } from './hoverPeek.ts';
@@ -31,10 +32,14 @@ import type { LookPick } from './look.ts';
 import { fittingKey } from './look.ts';
 import { ThemeSketch, ThumbOrSketch, sketchBoxes, thumbDesign, useThumb, useVisible } from './preview.tsx';
 import { sentHere } from './sent.ts';
+import { swapTarget, applyImage } from './swap.ts';
 import s from './board.module.css';
 
-const HINT = 'カードにカーソルをのせると、自分の画面だけで試せます。クリックすると、全員のポスターに反映します';
+const HINT = 'カードにカーソルを合わせると、自分の画面だけでプレビューできます。クリックすると、全員のポスターに反映されます';
 const HINT_IMAGE = 'クリックすると、ポスターに置けます。ドラッグして好きな場所に置くこともできます';
+const HINT_SWAP = 'クリックすると、ポスターのイラストと入れ替わります';
+/** 同じ内容を、部屋の画風とは別の画風でもう一度リクエストリクエストするときに付ける（読みとり役がこの言葉を知っている） */
+const OTHER_STYLES = '（ほかの画風で）';
 
 /** 届いた文の終わりの「。」は取って出す（ふきだし・理由は言い切りの短い声なので） */
 function noStop(t: string): string {
@@ -65,8 +70,19 @@ export function ago(now: number, at: number): string {
 
 export const isAdvice = (req: AiRequest): boolean => !req.text && req.target === 'auto' && !req.follow;
 
-export function words(req: AiRequest): string {
-  return isAdvice(req) ? 'アドバイス' : `「${req.text}」`;
+/**
+ * 見出しに出す、リクエストの内容。
+ * 絵についての空のリクエストは「清書」（もとが写真・手描き・自分の画像）か「描き直し」（言葉で描いた絵）。
+ */
+export function words(req: AiRequest, assets: readonly AssetMeta[]): string {
+  const from = req.about?.assetId;
+  const other = req.text === OTHER_STYLES;
+  if (from && (!req.text || other)) {
+    const kind = assets.find((a) => a.id === from)?.kind;
+    return `${kind === 'drawing' || kind === 'upload' ? '清書' : '描き直し'}${other ? OTHER_STYLES : ''}`;
+  }
+  if (isAdvice(req)) return 'アドバイス';
+  return req.text ? `「${req.text}」` : WORDS.omakase;
 }
 
 function aboutText(req: AiRequest): string | null {
@@ -74,7 +90,7 @@ function aboutText(req: AiRequest): string | null {
   if (a?.part && PART_NAMES[a.part]) return `${PART_NAMES[a.part]}について`;
   if (a?.block) return 'ブロックについて';
   if (a?.assetId) return 'このイラストについて';
-  if (a?.card) return '前の案をもとに';
+  if (a?.card) return '前の案をもとにリクエスト';
   return null;
 }
 
@@ -90,9 +106,9 @@ export function summaryOf(view: RequestView): string {
     case 'arriving':
       return WORDS.arriving;
     case 'refused':
-      return '代わりの方法';
+      return '代わりの案';
     case 'done':
-      return view.options.advice ? `気になった点 ${cardCount(view.options)}つ` : `${cardCount(view.options)}つの案`;
+      return view.options.advice ? `気になった点が${cardCount(view.options)}つ` : `${cardCount(view.options)}つの案`;
   }
 }
 
@@ -159,7 +175,7 @@ function HistoryRow({ ctx, req }: { ctx: AppContextX; req: AiRequest }) {
   return (
     <button type="button" class={s.histRow} onClick={() => (ctx.board.value = { reqId: req.id })} data-testid="board-history-row">
       {m ? <Avatar kind={m.avatar} name={m.name} size={22} ring={false} /> : <span class={s.dot} />}
-      <span class={s.histWords}>{words(req)}</span>
+      <span class={s.histWords}>{words(req, store.assets.value)}</span>
       <span class={s.histState}>{summaryOf(view)}</span>
       <span class={s.histAgo}>{ago(store.now(), req.at)}</span>
     </button>
@@ -203,7 +219,7 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
         <span>{name}</span>
         <span class={s.ago}>{ago(store.now(), req.at)}</span>
       </p>
-      <h2 class={s.words}>{words(req)}</h2>
+      <h2 class={s.words}>{words(req, store.assets.value)}</h2>
       {about && <p class={s.about}>{about}</p>}
 
       {/* 進みぐあい: 出た言葉を上から積む */}
@@ -231,7 +247,7 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
           <p>{friendlyError(view.message)}</p>
           {canAsk && (
             <Button size="sm" variant="plain" icon="retry" onClick={again} data-testid="ask-again">
-              もう一度
+              もう一度リクエスト
             </Button>
           )}
         </div>
@@ -246,8 +262,19 @@ function Done({ ctx, req, options, refused, hint }: { ctx: AppContextX; req: AiR
   const images = cards.filter((c) => c.kind === 'image');
   const say = noStop(options.say || (refused ? '' : 'できました'));
   // カードの下の 1 行（はじめの 2 回だけ）は、カードの種類で言い分ける。言葉のカードだけのときは出さない
+  const swap = images.length > 0 && !!swapTarget(ctx, req, options);
+  const { store } = ctx;
+  // 部屋の画風が決まっていると 3 つとも同じ画風で届くので、ほかの画風でも見られるように
+  const canOther = images.length > 0 && !!store.artStyle.value && !!store.me.value && store.helperAlive.value;
+  const others = () => {
+    const base = req.text.split(OTHER_STYLES).join('').trim();
+    const room = REQUEST_TEXT_MAX - Array.from(OTHER_STYLES).length;
+    const id = store.request(`${Array.from(base).slice(0, room).join('')}${OTHER_STYLES}`, req.target, req.about ? { about: req.about } : undefined);
+    sentHere.add(id);
+    ctx.board.value = { reqId: id };
+  };
   const looks = cards.some((c) => c.kind === 'theme' || c.kind === 'arrange');
-  const hintText = !hint ? null : looks ? HINT : images.length > 0 ? HINT_IMAGE : null;
+  const hintText = !hint ? null : looks ? HINT : images.length > 0 ? (swap ? HINT_SWAP : HINT_IMAGE) : null;
   return (
     <div class={s.done} data-testid="ask-done">
       {(say || refused) && (
@@ -257,14 +284,19 @@ function Done({ ctx, req, options, refused, hint }: { ctx: AppContextX; req: AiR
           </span>
           <span class={s.sayText}>
             {say}
-            {refused && (options.cards.length > 0 ? `${say ? '。' : ''}代わりにこんなことができます` : '')}
+            {refused && (options.cards.length > 0 ? `${say ? '。' : ''}代わりに、次のことができます` : '')}
           </span>
         </p>
       )}
       {images.length > 0 && (
         <div class={s.pics}>
-          {cards.map((c, i) => (c.kind === 'image' ? <ImageCard ctx={ctx} req={req} card={c} index={i} /> : null))}
+          {cards.map((c, i) => (c.kind === 'image' ? <ImageCard ctx={ctx} req={req} options={options} card={c} index={i} /> : null))}
         </div>
+      )}
+      {canOther && (
+        <button type="button" class={s.other} onClick={others} data-testid="ask-other-styles">
+          ほかの画風でも見る
+        </button>
       )}
       <div class={s.cards}>
         {cards.map((c, i) =>
@@ -290,7 +322,7 @@ function hereLikers(uids: readonly string[] | undefined, members: readonly Membe
   return [...new Set(uids.filter((u) => here.has(u)))];
 }
 
-/** 〔これをもとに頼む〕といいね（どのカードにも） */
+/** 〔これをもとにリクエスト〕といいね（どのカードにも） */
 function Extras({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest; card: AiCard; index: number }) {
   const { store } = ctx;
   const likeId = optionLikeId(req.id, index);
@@ -304,7 +336,8 @@ function Extras({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest; c
   return (
     <span class={s.extras}>
       <button type="button" class={s.base} onClick={base} data-no-peek data-testid="ask-base">
-        これをもとに頼む
+        <span class={s.phrase}>これをもとに</span>
+        <span class={s.phrase}>リクエスト</span>
       </button>
       <LikeButton liked={likers.includes(store.uid)} count={likers.length} onToggle={() => store.toggleLike(likeId)} of={card.label} />
     </span>
@@ -381,7 +414,7 @@ function Row({
         onFocus={(e) => hover.onFocusIn(e as unknown as FocusEvent)}
         onBlur={(e) => hover.onFocusOut(e as unknown as FocusEvent)}
         disabled={disabled}
-        aria-label={applied ? `${card.label}（いまのポスター）` : `${card.label}に変更`}
+        aria-label={applied ? `${card.label}（適用中）` : `${card.label}に変更`}
       >
         <span class={s.thumbWrap}>
           <Thumb ctx={ctx} design={design} />
@@ -474,7 +507,7 @@ function setDrag(e: DragEvent, entries: [string, string][], text: string) {
   dt.effectAllowed = 'copy';
 }
 
-function ImageCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest; card: Extract<AiCard, { kind: 'image' }>; index: number }) {
+function ImageCard({ ctx, req, options, card, index }: { ctx: AppContextX; req: AiRequest; options: AiOptions; card: Extract<AiCard, { kind: 'image' }>; index: number }) {
   const { store } = ctx;
   const src = store.assetSrc(card.assetId).value;
   const paper = store.design.value.theme.palette.paper;
@@ -495,7 +528,9 @@ function ImageCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest
           )
         }
         onClick={() => {
-          if (placeOnSheet(ctx, card.assetId)) ctx.toast({ text: `「${card.label}」をポスターに置きました。引いて動かせます`, tone: 'info', ttl: 4000 });
+          const r = applyImage(ctx, req, options, card.assetId);
+          if (r === 'placed') ctx.toast({ text: `「${card.label}」をポスターに置きました。ドラッグで動かせます`, tone: 'info', ttl: 4000 });
+          else if (r === 'swapped') ctx.toast({ text: `イラストを「${card.label}」に入れ替えました`, tone: 'info', ttl: 4000 });
         }}
         aria-label={`${card.label}をポスターに置く`}
       >
@@ -528,7 +563,7 @@ function ChoiceCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiReques
           {card.hint && <span class={s.sub}>{card.hint}</span>}
         </span>
         <span class={s.choiceGo}>
-          この言葉でたのむ
+          この内容でリクエスト
           <Icon name="chevronRight" size={14} />
         </span>
       </button>

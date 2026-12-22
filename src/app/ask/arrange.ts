@@ -60,7 +60,7 @@ export function peekArrange(ctx: AppContextX, label: string, a: ArrangeLook): vo
 export function applyArrange(ctx: AppContextX, label: string, a: ArrangeLook): void {
   const { store } = ctx;
   if (!store.canEdit.peek()) {
-    ctx.toast({ text: 'いまは変更できません（閲覧のみ）', tone: 'info', ttl: 3000 });
+    ctx.toast({ text: '今は変更できません（閲覧のみ）', tone: 'info', ttl: 3000 });
     return;
   }
   try {

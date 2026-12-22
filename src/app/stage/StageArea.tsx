@@ -350,7 +350,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
         applyDisabled={vote ? !store.me.value || voteDecided : !canEdit}
         applyLabel={vote ? (isHostNow ? 'この案に決定' : myVote === vote.value ? '投票済み' : 'この案に投票') : undefined}
         applyDone={!!vote && !isHostNow && myVote === vote.value}
-        applyHint={vote && !isHostNow && myVote === vote.value ? '押すと取り消します' : undefined}
+        applyHint={vote && !isHostNow && myVote === vote.value ? 'クリックで取り消し' : undefined}
       />
     ) : null,
   ];
@@ -370,7 +370,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     locked:
       store.meta.value?.mission === 'shiage'
         ? { icon: 'lock', text: '完成しました。編集はロックされています', testid: 'locked-note' }
-        : { icon: 'lock', text: 'ホストがロック中です。編集はできません', testid: 'locked-note' },
+        : { icon: 'lock', text: 'ホストが編集をロックしています', testid: 'locked-note' },
     'host-away': { icon: 'people', text: 'ホストが一時的に離れています。作業は続けられます', testid: 'host-away-note' },
     'view-only': { icon: 'lock', text: 'ルームに参加していないため、閲覧のみです', testid: 'view-only-note' },
   };
@@ -415,7 +415,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   const fitUndo = !!fitKey && noFit === fitKey && topMine;
   const textNote = (
     // お知らせが出ているあいだは見えなくするだけ（取りのぞくと、下の空きが変わってポスターが動く）
-    <div class={s.stageChips} data-hidden={toasts.length > 0 ? 'true' : undefined}>
+    <div class={s.stageChips} data-hidden={toasts.length > 0 || ctx.abilities.value ? 'true' : undefined}>
       <p class={s.textSource} data-testid="text-source" data-source={source === 'dummy' ? 'sample' : 'real'}>
         <Icon name="sheet" size={14} />
         {source === 'dummy' ? 'サンプルの文章を表示中' : store.isHost.value && !store.sealed.value ? '本番の文章を表示中（このパソコンだけ）' : '本番の文章を表示中'}
@@ -423,7 +423,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
       {fitOver !== null && (
         <p class={cx(s.textSource, s.fitChip, fitOver > 0 && s.fitChipOver)} data-testid="fit-chip" data-over={fitOver > 0 ? 'true' : 'false'}>
           <Icon name={fitOver > 0 ? 'alert' : 'check'} size={14} stroke={2.6} />
-          {fitOver > 0 ? `${overflowCm(fitOver).toFixed(1)}cm はみ出しています` : '用紙に収まっています'}
+          {fitOver > 0 ? `用紙から${overflowCm(fitOver).toFixed(1)}cmはみ出しています` : '用紙に収まっています'}
           {fitOver > 0 && store.canEdit.value && (
             fitUndo ? (
               <button
@@ -438,7 +438,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
               </button>
             ) : (
               <button type="button" class={s.fitChipBtn} onClick={() => void runFitFromNudge(ctx)} data-testid="fit-chip-fix">
-                自動調整
+                {noFit === fitKey ? '収め方を選ぶ' : '自動調整'}
               </button>
             )
           )}
@@ -450,7 +450,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   const peekNote = trying?.peek ? (
     <p class={s.peekNote} data-testid="peek-note" role="status">
       <Icon name="far" size={14} />
-      のぞき見中（自分だけ）：{trying.label}
+      プレビュー中（自分の画面だけ）：{trying.label}
     </p>
   ) : null;
   // お知らせ: 左下の 2 つの席。ためし中の帯の上に出るときは 1 つだけ（紙の上にかかるのは 1 行まで）
@@ -498,12 +498,12 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
       <Dialog
         open={askOverflow && !!trying}
         onClose={() => setAskOverflow(false)}
-        title="この向きでは、文章が入りきりません"
-        text={`${trying?.label ?? ''}。文字をいちばん小さくしても、用紙からはみ出します。このまま全員に反映しますか？`}
+        title="この向きでは、文章が収まりません"
+        text={`${trying?.label ?? ''}。文字を最小にしても、用紙からはみ出します。このまま全員に反映しますか？`}
         actions={
           <>
             <Button variant="quiet" onClick={() => setAskOverflow(false)}>
-              やめる
+              キャンセル
             </Button>
             <Button
               variant="primary"
@@ -535,7 +535,7 @@ function AskSlot({ ctx }: { ctx: AppContextX }) {
       {ctx.abilities.value && (
         <p class={s.askAbility} data-testid="ability-ask">
           <Icon name="arrowDown" size={14} stroke={2.6} />
-          ここに書くと、言葉でたのめます（例：夜の回転ずしみたいに）
+          ここに入力すると、言葉でリクエストできます（例：図をもっと目立たせて）
         </p>
       )}
       <ErrorBoundary where="ask-dock" compact>

@@ -74,6 +74,9 @@
   z-index: 2;
   padding: 0 20px 2px;
 }
+.guide:empty {
+  display: none;
+}
 .scroll {
   position: relative;
   flex: 1;

@@ -147,9 +147,9 @@ export function AssetMenu({ ctx, assetId, anchor, onClose }: { ctx: AppContext; 
 
   const rows: Row[] = [
     { icon: 'image', label: 'ポスターに置く', testid: 'menu-place', disabled: !canEdit, run: () => (placeOnSheet(ctx, a.id), onClose()) },
-    { icon: 'people', label: '絵の場所に入れる', testid: 'menu-slots', more: true, disabled: !canEdit, run: () => setView('slots') },
+    { icon: 'people', label: '決まった場所に入れる', testid: 'menu-slots', more: true, disabled: !canEdit, run: () => setView('slots') },
     { icon: 'fan', label: '清書する', testid: 'menu-finish', run: () => (finishAsset(ctx, a.id), onClose()) },
-    { icon: 'ask', label: '言葉で修正', testid: 'menu-ask', run: () => (askAboutAsset(ctx, a.id, a.label), onClose()) },
+    { icon: 'ask', label: '言葉で変える', testid: 'menu-ask', run: () => (askAboutAsset(ctx, a.id, a.label), onClose()) },
     { icon: 'sheet', label: '名前を変更', testid: 'menu-rename', run: () => setView('rename') },
     { icon: 'close', label: '削除', testid: 'menu-remove', danger: true, disabled: !canEdit, run: () => setConfirm(true) },
   ];
@@ -199,7 +199,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
     <div class={s.sub}>
       <button type="button" class={s.back} onClick={onBack} data-autofocus="">
         <Icon name="chevronLeft" size={16} />
-        どの場所に入れますか？
+        どの場所に置きますか？
       </button>
       <ul class={s.menuList} role="menu">
         {SLOT_IDS.map((id: SlotId) => {
@@ -222,7 +222,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
                 </span>
                 <span class={s.slotText}>
                   {labels[id].label}
-                  <small>{here ? 'このイラストが入っています。もう一度押すと外します' : taken ? `${labels[id].sub}（今のイラストと入れ替わります）` : labels[id].sub}</small>
+                  <small>{here ? 'このイラストを使用中です。もう一度クリックすると外れます' : taken ? `${labels[id].sub}（今のイラストと入れ替わります）` : labels[id].sub}</small>
                 </span>
               </button>
             </li>
@@ -266,7 +266,7 @@ export function RemoveConfirm({ ctx, asset, onClose }: { ctx: AppContext; asset:
       open
       onClose={onClose}
       title={`「${asset.label}」を削除しますか？`}
-      text={text ?? 'イラスト一覧から削除されます。全員の画面からも消えます'}
+      text={text ?? 'イラスト一覧から削除されます。全員の画面からも削除されます'}
       actions={
         <>
           <Button variant="quiet" onClick={onClose}>

@@ -44,7 +44,9 @@ import type { TitleVariantId } from './content.ts';
 
 /** すしの種類（アバターとカーソル）。部屋の中で重ならないように選ぶ */
 export const SUSHI_AVATARS = ['maguro', 'ebi', 'tamago', 'ikura', 'kappa', 'salmon', 'ika', 'anago'] as const;
-export type SushiAvatar = (typeof SUSHI_AVATARS)[number];
+/** ホストだけのアバター（ネタの無い、白いシャリだけのすし）。メンバーが選ぶ 8 つの列（SUSHI_AVATARS）には入れない */
+export const HOST_AVATAR = 'shari' as const;
+export type SushiAvatar = (typeof SUSHI_AVATARS)[number] | typeof HOST_AVATAR;
 
 export const SUSHI_LABEL: Record<SushiAvatar, string> = {
   maguro: 'まぐろ',
@@ -55,6 +57,7 @@ export const SUSHI_LABEL: Record<SushiAvatar, string> = {
   salmon: 'サーモン',
   ika: 'いか',
   anago: 'あなご',
+  shari: 'シャリ',
 };
 
 export type MissionId = 'lobby' | 'daimoku' | 'narabe' | 'funiki' | 'sushi' | 'shiage';

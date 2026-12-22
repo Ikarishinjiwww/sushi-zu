@@ -67,7 +67,7 @@ export function SinceLast({ ctx }: { ctx: AppContextX }) {
     <div class={s.sinceLast} role="status" data-testid="since-last">
       <p class={s.sinceHead}>
         <Icon name="undo" size={15} />
-        前回（{when(since)}）のあとに、{list.length}件の変更がありました
+        前回（{when(since)}）以降に、{list.length}件の変更がありました
       </p>
       <ul class={s.sinceList}>
         {list.slice(0, 3).map((h) => (

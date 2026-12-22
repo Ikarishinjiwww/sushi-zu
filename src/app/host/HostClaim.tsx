@@ -102,7 +102,7 @@ export function HostClaim({ ctx, claim }: { ctx: AppContextX; claim: string | nu
       open={state === 'ask'}
       onClose={() => setState('done')}
       title="ホストを引き継ぎますか？"
-      text="いま別のパソコンがホストになっています。このパソコンに引き継ぎますか？"
+      text="今は別のパソコンがホストになっています。このパソコンに引き継ぎますか？"
       actions={
         <>
           <Button variant="quiet" onClick={() => setState('done')} data-testid="claim-skip">
@@ -116,7 +116,7 @@ export function HostClaim({ ctx, claim }: { ctx: AppContextX; claim: string | nu
       modal
     >
       <p class={h.claimNote} data-testid="claim-ask">
-        引き継ぐと、前のパソコンはメンバーの画面になります
+        引き継ぐと、元のパソコンはメンバーの画面に切り替わります
       </p>
     </Dialog>
   );

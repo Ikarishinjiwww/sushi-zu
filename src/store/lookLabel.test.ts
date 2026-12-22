@@ -25,6 +25,7 @@ describe('lookHistoryLabel ↔ lookHistoryKind', () => {
     expect(lookHistoryLabel('style', '見出しの色を変更')).toBe('見出しの色を変更');
     expect(lookHistoryLabel('style', '本文のフォントと文字サイズを変更')).toBe('本文のフォントと文字サイズを変更');
     expect(lookHistoryKind('見出しの色を変更')).toBeNull();
+    expect(lookHistoryLabel('style', 'ブロックの枠の色と形を変更')).toBe('ブロックの枠の色と形を変更');
     expect(lookHistoryLabel('style', 'プレーン＋')).toBe('スタイルを「プレーン＋」に変更');
   });
 

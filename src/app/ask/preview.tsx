@@ -4,7 +4,8 @@
  *
  * 絵を作るのは重いので、
  *   - 見えているカードだけ（IntersectionObserver）
- *   - 同時に 2 枚まで（全体で）
+ *   - 1 枚ずつ、間をあけて（舞台を動かしている・ドラッグしているあいだは休む。舞台がかくつかないように）
+ *   - 見た目に効かない変化では作り直さない。一度できた絵は覚えておき、タブを開き直したらすぐ出す
  *   - デザインが続けて変わるあいだ（ブロックを引っぱっている途中など）は待ってから作り直す。前の絵は出したまま
  */
 import type { ComponentChildren } from 'preact';
@@ -25,30 +26,71 @@ const thumbFn: ThumbFn | null = (() => {
   return typeof f === 'function' ? (f as ThumbFn) : null;
 })();
 
-// ───── 全体で 2 枚まで ─────
+// ───── 1 枚ずつ、間をあけて ─────
 
-export const THUMB_PARALLEL = 2;
+/** 1 枚できてから、次を始めるまで（ms） */
+const THUMB_GAP_MS = 60;
+/** 手を止めてから、また作り始めるまで（ms） */
+const THUMB_QUIET_MS = 450;
 let running = 0;
+let pumpTimer: ReturnType<typeof setTimeout> | null = null;
 const waiting: { run: () => Promise<void>; alive: () => boolean }[] = [];
 
+// 舞台を動かしている・ドラッグしているあいだは、重い仕事を始めない
+let pressed = false;
+let busyUntil = 0;
+if (typeof window !== 'undefined') {
+  const o = { capture: true, passive: true } as const;
+  window.addEventListener('pointerdown', () => (pressed = true), o);
+  const up = () => {
+    pressed = false;
+    busyUntil = Date.now() + THUMB_QUIET_MS;
+  };
+  window.addEventListener('pointerup', up, o);
+  window.addEventListener('pointercancel', up, o);
+  window.addEventListener('dragend', up, o);
+  window.addEventListener('blur', up);
+  window.addEventListener('wheel', () => (busyUntil = Date.now() + THUMB_QUIET_MS), o);
+}
+
+function pumpLater(ms: number): void {
+  if (pumpTimer) return;
+  pumpTimer = setTimeout(() => {
+    pumpTimer = null;
+    pump();
+  }, ms);
+}
+
 function pump(): void {
-  while (running < THUMB_PARALLEL && waiting.length > 0) {
-    const job = waiting.shift()!;
-    if (!job.alive()) continue;
-    running += 1;
-    void job
-      .run()
-      .catch(() => undefined)
-      .finally(() => {
-        running -= 1;
-        pump();
-      });
+  if (running > 0 || waiting.length === 0) return;
+  if (pressed || Date.now() < busyUntil) {
+    pumpLater(150);
+    return;
   }
+  let job = waiting.shift();
+  while (job && !job.alive()) job = waiting.shift();
+  if (!job) return;
+  running += 1;
+  void job
+    .run()
+    .catch(() => undefined)
+    .finally(() => {
+      running -= 1;
+      pumpLater(THUMB_GAP_MS);
+    });
 }
 
 function enqueue(run: () => Promise<void>, alive: () => boolean): void {
   waiting.push({ run, alive });
   pump();
+}
+
+/** できた絵（同じ内容包・同じデザイン・同じ幅）。タブを開き直したとき、待たずに出す */
+const made = new WeakMap<ContentPack, Map<string, string>>();
+function madeOf(pack: ContentPack): Map<string, string> {
+  let m = made.get(pack);
+  if (!m) made.set(pack, (m = new Map()));
+  return m;
 }
 
 /** いくつ描いているか（テスト・確かめ用） */
@@ -58,7 +100,8 @@ export function thumbsInFlight(): number {
 
 /** 見本に使うデザイン（絵と場所は外す。測る係は絵を読まないので、空いた枠だけが出てしまう） */
 export function thumbDesign(d: DesignState, patch?: Partial<DesignState>): DesignState {
-  return { ...d, ...(patch ?? {}), stickers: {}, slots: {} };
+  // jobs（だれが何をしたかの印）は見た目に効かない。残すと、だれかが何かするたびに全部の絵を作り直す
+  return { ...d, ...(patch ?? {}), stickers: {}, slots: {}, jobs: undefined };
 }
 
 /** 画面に入っているか（少し手前から true） */
@@ -87,20 +130,27 @@ export function useVisible(ref: { current: Element | null }, margin = '160px'): 
 export function useThumb(ctx: AppContextX, design: DesignState | null, visible: boolean, width = 480): { url: string | null; broken: () => void } {
   const probeOn = !!ctx.probe.value && !!thumbFn;
   const pack = ctx.packs.pack.value;
-  const [url, setUrl] = useState<string | null>(null);
+  const key = design ? `${width}|${safeKey(design)}` : '';
+  const [url, setUrl] = useState<string | null>(() => madeOf(pack).get(key) ?? null);
   const [retry, setRetry] = useState(0);
-  const key = design ? safeKey(design) : '';
   const shown = useRef<string | null>(null);
   shown.current = url;
 
   useEffect(() => {
     if (!design || !visible || !probeOn || !thumbFn) return;
+    const hit = madeOf(pack).get(key);
+    if (hit) {
+      setUrl(hit);
+      return;
+    }
     let alive = true;
     const go = () =>
       enqueue(
         async () => {
           const u = await thumbFn(design, pack, width);
-          if (alive && u) setUrl(u);
+          if (!u) return;
+          madeOf(pack).set(key, u);
+          if (alive) setUrl(u);
         },
         () => alive,
       );
@@ -114,10 +164,49 @@ export function useThumb(ctx: AppContextX, design: DesignState | null, visible: 
 
   // 古くなって捨てられた絵（URL が無効になった）は、もう一度作る
   const broken = () => {
+    madeOf(pack).delete(key);
     setUrl(null);
     setRetry((r) => (r < 3 ? r + 1 : r));
   };
   return { url: probeOn ? url : null, broken };
+}
+
+/**
+ * 手が空いているあいだに、先に作っておく（スタイルのタブを開いた瞬間から、本物の小さな姿が見えるように）。
+ * 見えているカードの分がいつも先（列に 1 つずつしか入れない）。返す関数でやめる。
+ */
+export function prewarmThumbs(ctx: AppContextX, designs: () => DesignState[], width = 480): () => void {
+  let on = true;
+  let i = 0;
+  const step = () => {
+    if (!on || !thumbFn) return;
+    if (!ctx.probe.peek() || running > 0 || waiting.length > 0) {
+      setTimeout(step, 600);
+      return;
+    }
+    const pack = ctx.packs.pack.peek();
+    const d = designs()[i];
+    i += 1;
+    if (!d) return;
+    const key = `${width}|${safeKey(d)}`;
+    if (madeOf(pack).has(key)) {
+      step();
+      return;
+    }
+    enqueue(
+      async () => {
+        const u = await thumbFn(d, pack, width);
+        if (u) madeOf(pack).set(key, u);
+        if (on) setTimeout(step, 300);
+      },
+      () => on,
+    );
+  };
+  const t = setTimeout(step, 4000);
+  return () => {
+    on = false;
+    clearTimeout(t);
+  };
 }
 
 function safeKey(d: DesignState): string {

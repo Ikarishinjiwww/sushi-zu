@@ -6,7 +6,7 @@
 import { useComputed } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { MissionId } from '../../contracts/room.ts';
-import { Button, Dialog, HelpSheet, RoomBar, TAB_IDS, type TabPerson } from '../../ui/index.ts';
+import { Button, Dialog, HelpSheet, Icon, RoomBar, TAB_IDS, type TabPerson } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { MembersSheet } from '../members/index.ts';
 import { useConnection, useMemberViews, useRecentError, usePendingSlow, WRITE_FAILED } from './hooks.ts';
@@ -14,6 +14,7 @@ import { undoText } from './events.ts';
 import { undoMine } from './undoMark.ts';
 import { historyLabel } from './legacy.ts';
 import { welcomeDone } from './welcome.ts';
+import s from '../app.module.css';
 
 /** 〔できること〕を一度でも押したか（このブラウザ）。押したら、もう光らせない */
 const ABILITIES_KEY = 'sushi:abilities-used';
@@ -95,7 +96,7 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
     if (!abilitiesOn) return;
     const off = (e: Event) => {
       const t = e.target as Element | null;
-      if (t && typeof t.closest === 'function' && t.closest('[data-testid=abilities]')) return;
+      if (t && typeof t.closest === 'function' && t.closest('[data-testid=abilities], [data-testid=help-more]')) return;
       ctx.abilities.value = false;
     };
     const id = setTimeout(() => window.addEventListener('pointerdown', off, true), 0);
@@ -149,7 +150,6 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
         onAbilities={onAbilities}
         abilitiesOn={ctx.abilities.value}
         abilitiesGlow={glow}
-        onHelp={() => setHelpOpen(true)}
         onUndoBlocked={() => ctx.toast({ text: offline ? '接続が切れているため、元に戻せません' : '元に戻せる操作がありません', tone: 'info', ttl: 3000 })}
         endsAt={endsAt}
         members={members}
@@ -177,21 +177,35 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
         }
       />
       <MembersSheet ctx={ctx} open={membersOpen} onClose={() => setMembersOpen(false)} firstRun={firstRun} />
+      {/* 〔使い方〕を押すと、ポスターの上に札が重なる（舞台は役 E）。すみのボタンから、文章の説明へ */}
+      {abilitiesOn && (
+        <button
+          type="button"
+          class={s.helpMore}
+          onClick={() => {
+            ctx.abilities.value = false;
+            setHelpOpen(true);
+          }}
+          data-testid="help-more"
+        >
+          詳しい説明
+          <Icon name="chevronRight" size={14} stroke={2.6} />
+        </button>
+      )}
       <HelpSheet
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
-        current={Math.max(0, TAB_IDS.indexOf(viewing)) + 1}
         isHost={isHost}
       />
       <Dialog
         open={askUndo}
         onClose={() => setAskUndo(false)}
         title="元に戻しますか？"
-        text={undoTop ? `${undoWho ? `${undoWho}さん` : 'ほかのメンバー'}の変更（${historyLabel(undoTop.label)}）を元に戻します。全員のポスターが変わります` : ''}
+        text={undoTop ? `${undoWho ? `${undoWho}さん` : 'ほかのメンバー'}の変更（${historyLabel(undoTop.label)}）を元に戻します。全員のポスターに反映されます` : ''}
         actions={
           <>
             <Button variant="quiet" onClick={() => setAskUndo(false)}>
-              やめる
+              キャンセル
             </Button>
             <Button
               variant="primary"

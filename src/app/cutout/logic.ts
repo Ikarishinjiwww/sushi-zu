@@ -108,8 +108,8 @@ export function shrinkPixels(src: Uint8ClampedArray, w: number, h: number, maxSi
 
 export const MODE_TEXT: Record<CutoutMode, { label: string; text: string }> = {
   line: { label: '線画', text: '線だけを残します。線はポスターの文字の色になります' },
-  color: { label: '色つき', text: 'まわりの紙だけを透明にします。塗った色は残ります' },
-  none: { label: 'そのまま', text: '写真のまま、四角い形で置きます' },
+  color: { label: '色つき', text: '周りの紙だけを透明にします。塗った色は残ります' },
+  none: { label: 'そのまま', text: '写真を、四角い形のまま使います' },
 };
 
 /** できあがりの見本の色: 線の絵は、その地の上でのポスターの文字の色にする */

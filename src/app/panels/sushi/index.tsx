@@ -1,15 +1,12 @@
 /**
- * 「イラスト」のタブ。ポスターにスタンプや絵を足す所（足さなくてもよい）。
+ * 「イラスト」のタブ。イラストやスタンプを足す所。
  *
- *   このタブでできること（1 行）→ スタンプ（押したらすぐポスターに出る）→ 絵を足す（3 つの入口）
- *   → イラスト一覧（自分たちで足した絵）→ 絵を置ける場所 →（リクエストしたイラスト）→ 細かい設定（たたむ）
- *   いちばん下に「言葉でリクエスト」の欄（例の札は、欄にカーソルがあるときだけ）
+ *   イラストの画風（このポスターの絵を、どの画風でそろえるか）→ 紙に描いた絵を清書する → スタンプ
+ *   → イラスト一覧（1 枚でもあるときだけ）
  *
- * - 舞台の道具は 'free'（ブロックもイラストも、同時にさわれる）
- * - このタブを開いているあいだ ctx.slotHints = true（舞台の空いている「絵を置ける場所」に点線の枠と「＋」）。
- *   舞台でその場所が押されたら（ctx.slotPicked）、ここの〔選ぶ〕と同じ窓を開く
- * - 選んだイラストの操作は、舞台の上の帯（src/editor）。ここからは ctx.stickerTools で足す:
- *   スタンプなら色の 3 つ、自分たちの絵なら「前面へ」「清書する」「言葉で修正」
+ * - 言葉でリクエストの入口は、ポスターの下のカウンター 1 つ（ここには置かない）
+ * - 舞台の道具は 'free'。絵を引いているあいだだけ、決まった場所（タイトルの横・図の行など）が光る
+ * - 選んだイラストの操作は、舞台の上の帯（src/editor）。ここからは ctx.stickerTools で足す
  */
 import { useComputed } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
@@ -19,17 +16,15 @@ import type { SlotId } from '../../../contracts/design.ts';
 import { SLOT_IDS } from '../../../contracts/design.ts';
 import { ART_GROUPS, ART_STYLES, styleFromSample } from '../../../ai/styles.ts';
 import { camLinkFor } from '../../phone/camLink.ts';
-import { Button, Dialog, Icon, Popover, PanelSection, PanelShell, QRCard, StyleShelf, TabAbilities, type Box } from '../../../ui/index.ts';
+import { Button, Dialog, Icon, Popover, PanelSection, PanelShell, QRCard, StyleShelf, type Box } from '../../../ui/index.ts';
 import type { AppContextX } from '../../context.ts';
 import { useCutoutSheet } from '../../shared/cutoutSheet.ts';
-import { LaneStrip, beginAssetDrag, shouldSwallowClick, touchChangeAsk, assetDrag, assignSlot, finishAsset, ownArt, slotLabels } from '../../lane/index.ts';
+import { LaneStrip, beginAssetDrag, shouldSwallowClick, touchChangeAsk, assetDrag, assignSlot, finishAsset, otherStyleArt, ownArt, slotLabels } from '../../lane/index.ts';
 import { recommendedTouch } from './touch.ts';
 import { STAMPS, STAMP_GROUPS, stampSvg, parseStampTag, type StampColor, type StampDef, type StampGroup } from './stamps.ts';
 import { STAMP_DEFAULT_COLOR, placeStamp, recolorStamp, stampAsset, stampHex } from './stampPlace.ts';
 import s from './sushi.module.css';
 
-/** 内容包に例が無いときの、言葉でリクエストの例（どのポスターにも合うもの） */
-const EMPTY_LANE = 'まだありません。紙の絵を写真で入れるか、ポスターの下の「言葉でたのむ」でたのめます';
 
 type Ctx = AppContextX;
 
@@ -75,7 +70,7 @@ const Sushi: PanelComponent = ({ ctx: c }) => {
   const count = ownArt(store.assets.value).length;
 
   // 自分のスマホ（カメラとしてつないだもの）からイラストが届いたら、気づけるように:
-  // 「スマホで撮る」の窓を閉じ、お知らせを出し、イラスト一覧のその 1 枚が見える所までスクロールして、短く光らせる。
+  // 「スマホで撮影」の窓を閉じ、お知らせを出し、イラスト一覧のその 1 枚が見える所までスクロールして、短く光らせる。
   // ほかの人が足したイラストは、今までどおり（一覧に並ぶだけ）
   const known = useRef<Set<string> | null>(null);
   useEffect(() => {
@@ -109,7 +104,7 @@ const Sushi: PanelComponent = ({ ctx: c }) => {
   }, [dragging]);
   useEffect(() => () => void (ctx.slotHints.value = false), []);
 
-  // 〔手がきを清書〕（カウンター・はじめの札など、どこから押されても）: 写真で入れる窓を開く
+  // 〔手描きを清書〕（カウンター・はじめの札など、どこから押されても）: 写真で入れる窓を開く
   // openSketch はタブを替えてから数を上げるので、このパネルが出る前に上がっていることがある。
   // 見た数はモジュールに覚えておき（パネルを開き直しても同じ）、まだ見ていない数なら開く
   const sketchN = (ctx as SketchCtx).sketchOpen?.value ?? 0;
@@ -123,32 +118,33 @@ const Sushi: PanelComponent = ({ ctx: c }) => {
     <PanelShell
       mission="sushi"
       title="イラスト"
-      guide={<TabAbilities title="このタブでできること" lead={<>紙にかいた絵を清書したり、スタンプを押したりできます。<b>足さなくてもかまいません。</b></>} items={[]} />}
       data-testid="panel-sushi"
     >
+      <StyleSection ctx={ctx} />
       <SketchHero onPhoto={() => setCutout(true)} onPhone={() => setPhoneQr(true)} />
       <StampSection ctx={ctx} />
-      <PanelSection title="イラスト一覧" note={count > 0 ? `${count}個` : undefined}>
-        <div data-guide="lane" class={s.lane}>
-          {count > 0 ? <LaneStrip ctx={ctx} /> : <p class={s.empty} data-testid="lane-empty">{EMPTY_LANE}</p>}
-        </div>
-        {count > 0 && <p class={s.hint}>ポスターへ引いて置けます。タイトルの横や図の中の決まった場所に引くと、そこに入ります</p>}
-      </PanelSection>
+      {count > 0 && (
+        <PanelSection title="イラスト一覧">
+          <div data-guide="lane" class={s.lane}>
+            <LaneStrip ctx={ctx} />
+          </div>
+          <OtherStyles ctx={ctx} />
+        </PanelSection>
+      )}
       <SlotPicked ctx={ctx} />
-      <MoreSettings ctx={ctx} />
       {phoneQr && <PhoneDialog ctx={ctx} onClose={() => setPhoneQr(false)} />}
       {cutout && CutoutSheet && <CutoutSheet ctx={ctx} source="file" onClose={() => setCutout(false)} />}
     </PanelShell>
   );
 };
 
-/** 〔手がきを清書〕の数（ctx.sketchOpen）を、どこまで見たか */
+/** 〔手描きを清書〕の数（ctx.sketchOpen）を、どこまで見たか */
 let sketchSeen = 0;
 
 /** P が足す口（入るまでは無くても動く） */
 type SketchCtx = Ctx & { sketchOpen?: { value: number }; askWith?: (about?: { slot?: SlotId; assetId?: string; label: string } | null) => void };
 
-// ───── 紙にかいた絵を、清書する（いちばん上） ─────
+// ───── 紙に描いた絵を清書する（いちばん上） ─────
 
 const SKETCH_BEFORE = `${import.meta.env.BASE_URL}art-examples/sketch-before.webp`;
 const SKETCH_AFTER = `${import.meta.env.BASE_URL}art-examples/sketch-after.webp`;
@@ -158,7 +154,7 @@ function SketchHero({ onPhoto, onPhone }: { onPhoto: () => void; onPhone: () => 
   const [pics, setPics] = useState(true);
   return (
     <section class={s.hero} data-guide="sketch" data-testid="sketch-hero">
-      <h3 class={s.heroTitle}>紙にかいた絵を、清書する</h3>
+      <h3 class={s.heroTitle}>紙に描いた絵を清書する</h3>
       {pics && (
         <div class={s.heroPics} aria-hidden="true">
           <figure class={s.heroPic}>
@@ -174,13 +170,13 @@ function SketchHero({ onPhoto, onPhone }: { onPhoto: () => void; onPhone: () => 
           </figure>
         </div>
       )}
-      <p class={s.heroLead}>写真を入れると、まわりを切り抜いて、きれいに描き直した絵が届きます</p>
+      <p class={s.heroLead}>写真を追加すると、周りを切り抜いて、きれいに描き直した絵が届きます</p>
       <div class={s.heroBtns}>
         <Button variant="primary" icon="image" onClick={onPhoto} data-testid="sketch-photo">
-          写真で入れる
+          写真を追加
         </Button>
         <Button variant="plain" icon="phone" onClick={onPhone} data-testid="sketch-phone">
-          スマホで撮る
+          スマホで撮影
         </Button>
       </div>
     </section>
@@ -251,7 +247,7 @@ function StampSection({ ctx }: { ctx: Ctx }) {
       // はじめの 1 回だけ、置いた所と、そのあとできることを知らせる（元に戻すつき）
       if (sid && !firstStampTold) {
         firstStampTold = true;
-        ctx.toast({ text: 'スタンプを置きました。引くと動かせます', tone: 'good', ttl: 4000, action: { label: '元に戻す', run: () => ctx.store.removeSticker(sid) } });
+        ctx.toast({ text: 'スタンプを置きました。ドラッグで動かせます', tone: 'good', ttl: 4000, action: { label: '元に戻す', run: () => ctx.store.removeSticker(sid) } });
       }
     } finally {
       setBusy(null);
@@ -277,7 +273,7 @@ function StampSection({ ctx }: { ctx: Ctx }) {
             data-wide={d.w > 40 ? 'true' : undefined}
             data-busy={busy === d.id ? 'true' : undefined}
             disabled={!canEdit}
-            title={`${d.label}（押すか、引いてポスターに置けます）`}
+            title={`${d.label}`}
             aria-label={`スタンプ「${d.label}」をポスターに置く`}
             onClick={(e) => {
               if (shouldSwallowClick()) {
@@ -295,12 +291,12 @@ function StampSection({ ctx }: { ctx: Ctx }) {
           />
         ))}
       </div>
-      <p class={s.stampNote}>押すと、ポスターのいま見えている所に置かれます。ポスターへ引いて置くこともできます</p>
+      <p class={s.stampNote}>押すとポスターに置けます。ドラッグして、好きな場所に置くこともできます</p>
     </section>
   );
 }
 
-/** 「スマホで撮る」: QR コードだけを大きく。読み取ると、スマホが撮影の画面で開く */
+/** 「スマホで撮影」: QR コードだけを大きく。読み取ると、スマホが撮影の画面で開く */
 function PhoneDialog({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
   // 自分のパソコンに出す QR には、自分を入れる（読んだスマホは、別のメンバーではなく自分のカメラになる。役 P2）
   const me = ctx.store.me.value;
@@ -309,7 +305,7 @@ function PhoneDialog({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
     <Dialog
       open
       onClose={onClose}
-      title="スマホで撮る"
+      title="スマホで撮影"
       actions={
         <Button variant="primary" onClick={onClose} data-testid="cam-close">
           閉じる
@@ -317,10 +313,10 @@ function PhoneDialog({ ctx, onClose }: { ctx: Ctx; onClose: () => void }) {
       }
     >
       <div class={s.camQr} data-testid="cam-qr">
-        <QRCard url={camUrl} size={typeof window !== 'undefined' && window.innerHeight < 600 ? 120 : 168} caption="スマホのカメラで読み取ると、撮影の画面が開きます" />
+        <QRCard url={camUrl} size={typeof window !== 'undefined' && window.innerHeight < 600 ? 120 : 168} caption="スマホのカメラで読み取ると、撮影画面が開きます" />
         <p class={s.camTip}>
           <PaperIcon />
-          <span>紙に描いたイラストを撮ると、全員のイラスト一覧に届きます</span>
+          <span>紙に描いた絵を撮影すると、全員のイラスト一覧に追加されます</span>
         </p>
       </div>
     </Dialog>
@@ -338,100 +334,122 @@ function PaperIcon() {
   );
 }
 
-// ───── 細かい設定（たたむ）: 協力者の表し方・イラストのタッチ ─────
+// ───── イラストの画風（いちばん上） ─────
 
-function MoreSettings({ ctx }: { ctx: Ctx }) {
+const SHELF_ITEMS = ART_STYLES.map((x) => ({ id: x.id, label: x.label, group: x.group, url: x.thumb }));
+/** まだ決まっていないときに見せる 5 つ（組がちがって、ひと目でちがいが分かるもの） */
+const PEEK_STYLES = ['gloss3d', 'watercolor', 'manga', 'pixel', 'yuru'].flatMap((id) => ART_STYLES.find((x) => x.id === id) ?? []);
+/** お知らせの〔変更〕を、どこまで見たか（タブが閉じているときに押されても、開いたときに棚が出るように） */
+let styleAskSeen = 0;
+
+function StyleSection({ ctx }: { ctx: Ctx }) {
+  const { store } = ctx;
+  const style = store.artStyle.value;
+  // 棚から選んだもの。リクエストの絵から決まったときは id が無いので、名前で見本を探す
+  const sample = style ? ART_STYLES.find((x) => (style.sampleId ? x.id === style.sampleId : x.label === style.label)) ?? null : null;
+  const anchor = style?.anchorAssetId ? store.assets.value.find((a) => a.id === style.anchorAssetId) ?? null : null;
+  const pic = anchor?.thumb ?? sample?.thumb ?? null;
+  const rec = useComputed(() => recommendedTouch(store.design.value.theme)).value;
+  const canEdit = store.canEdit.value;
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  // お知らせの〔変更〕（タッチ）が押されたら、開いて、タッチの棚まで動く
+  const root = useRef<HTMLElement>(null);
   const ask = touchChangeAsk.value;
-  const first = useRef(ask);
   useEffect(() => {
-    if (ask === first.current) return;
+    if (ask <= styleAskSeen) return;
+    styleAskSeen = ask;
     setOpen(true);
-    setTimeout(() => ref.current?.querySelector('[data-guide="touch"]')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 60);
+    setTimeout(() => root.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 60);
   }, [ask]);
+
   return (
-    <div class={s.more} data-open={open ? 'true' : undefined} ref={ref} data-testid="art-more">
-      <button type="button" class={s.moreHead} aria-expanded={open ? 'true' : 'false'} onClick={() => setOpen(!open)} data-testid="art-more-toggle">
-        <Icon name="chevronRight" size={16} class={s.moreChevron} />
-        細かい設定
-        <small>イラストのタッチ</small>
-      </button>
+    <section ref={root} class={s.style} data-guide="art-style" data-testid="art-style">
+      <div class={s.styleHead}>
+        <h3 class={s.stampTitle}>イラストの画風</h3>
+        <Button size="sm" variant="plain" onClick={() => setOpen(!open)} disabled={!canEdit} data-testid="art-style-change">
+          {open ? '閉じる' : style ? '変える' : '画風を選ぶ'}
+        </Button>
+      </div>
+      {!open &&
+        (style ? (
+          <div class={s.styleNow}>
+            <span class={s.touchThumb}>{pic ? <img src={pic} alt="" draggable={false} /> : <Icon name="image" size={22} />}</span>
+            <span class={s.touchText}>
+              <b>{style.label}</b>
+              <span>これから描くイラストは、この画風でそろいます</span>
+            </span>
+          </div>
+        ) : (
+          <>
+            <p class={s.styleLead}>まだ決まっていません。リクエストするたびに、3つの画風で届きます。最初にポスターに置いた絵の画風にそろいます</p>
+            <div class={s.stylePeek} aria-hidden="true">
+              {PEEK_STYLES.map((x) => (
+                <img key={x.id} src={x.thumb} alt="" draggable={false} />
+              ))}
+            </div>
+          </>
+        ))}
       {open && (
-        <div class={s.moreBody}>
-          <TouchSection ctx={ctx} openShelf={ask !== first.current} />
+        <div class={s.shelfWrap}>
+          <StyleShelf
+            columns={4}
+            title=""
+            items={SHELF_ITEMS}
+            groups={ART_GROUPS}
+            value={sample?.id ?? null}
+            recommended={rec ? [rec] : []}
+            disabled={!canEdit}
+            onPick={(id) => {
+              if (id !== sample?.id || !style?.sampleId) store.setArtStyle(styleFromSample(id));
+              setOpen(false);
+              root.current?.scrollIntoView({ block: 'nearest' });
+            }}
+          />
+          {style && (
+            <div class={s.shelfFoot}>
+              <Button
+                size="sm"
+                variant="quiet"
+                onClick={() => {
+                  store.setArtStyle(null);
+                  setOpen(false);
+                }}
+                disabled={!canEdit}
+                data-testid="art-style-reset"
+              >
+                画風を決めない
+              </Button>
+            </div>
+          )}
         </div>
       )}
-    </div>
+    </section>
   );
 }
 
-// ───── タッチを選ぶ ─────
+// ───── 前の画風の絵を、いまの画風で描き直す ─────
 
-const SHELF_ITEMS = ART_STYLES.map((x) => ({ id: x.id, label: x.label, group: x.group, url: x.thumb }));
-
-function TouchSection({ ctx, openShelf }: { ctx: Ctx; openShelf?: boolean }) {
+/** 画風を変えたあと、前の画風の絵がポスターに残っているときだけ出る。届いた案を押すと、その場で入れ替わる（src/app/ask） */
+function OtherStyles({ ctx }: { ctx: Ctx }) {
   const { store } = ctx;
-  const style = store.artStyle.value;
-  const sampleId = style?.sampleId ?? null;
-  const sample = sampleId ? ART_STYLES.find((x) => x.id === sampleId) ?? null : null;
-  const rec = useComputed(() => recommendedTouch(store.design.value.theme)).value;
-  const canEdit = store.canEdit.value;
-  // 選んだあとは、1 行にたたむ（棚は大きいので、ほかのものを下に押しやらない）
-  const [open, setOpen] = useState(!style || !!openShelf);
-  // 外れたら棚を開く。ほかの人が選んだ・リクエストの案から決まったときは、たたんで名前を見せる
-  useEffect(() => {
-    setOpen(!style);
-  }, [!!style]);
-  useEffect(() => {
-    if (openShelf) setOpen(true);
-  }, [openShelf]);
-
-  if (style && !open) {
-    return (
-      <PanelSection title="イラストのタッチ">
-        <div class={s.touchNow} data-testid="art-style" data-guide="touch">
-          <span class={s.touchThumb}>{sample ? <img src={sample.thumb} alt="" draggable={false} /> : <Icon name="sparkle" size={22} />}</span>
-          <span class={s.touchText}>
-            <b>{style.label}</b>
-            <span>これから描くイラストは、このタッチでそろいます</span>
-          </span>
-          <Button size="sm" variant="plain" onClick={() => setOpen(true)} disabled={!canEdit} data-testid="art-style-change">
-            変更
-          </Button>
-        </div>
-      </PanelSection>
-    );
-  }
+  const now = store.artStyle.value;
+  const list = useComputed(() => otherStyleArt(store.design.value, ownArt(store.assets.value), store.options.value, store.artStyle.value?.label)).value;
+  if (!now || list.length === 0) return null;
   return (
-    <div class={s.shelfWrap} data-guide="touch">
-      <StyleShelf
-        columns={3}
-        items={SHELF_ITEMS}
-        groups={ART_GROUPS}
-        value={sampleId}
-        recommended={rec ? [rec] : []}
-        disabled={!canEdit}
-        onPick={(id) => {
-          if (id === sampleId) {
-            store.setArtStyle(null);
-            return;
-          }
-          store.setArtStyle(styleFromSample(id));
-          setOpen(false);
-        }}
-      />
-      {style && (
-        <div class={s.shelfFoot}>
-          <Button size="sm" variant="quiet" onClick={() => store.setArtStyle(null)} disabled={!canEdit} data-testid="art-style-reset">
-            タッチを外す
-          </Button>
-          <Button size="sm" variant="plain" onClick={() => setOpen(false)} data-testid="art-style-close">
-            閉じる
+    <div class={s.redraw} data-testid="other-styles">
+      {list.map(({ asset, style }) => (
+        <div class={s.redrawRow} key={asset.id} data-other-style={asset.id}>
+          <span class={s.redrawPic}>
+            <ArtThumb ctx={ctx} asset={asset} size={32} />
+          </span>
+          <span class={s.touchText}>
+            <b>{asset.label}</b>
+            <span>{style}</span>
+          </span>
+          <Button size="sm" variant="plain" disabled={!store.canEdit.value || !store.helperAlive.value} onClick={() => finishAsset(ctx, asset.id)} data-testid="redraw">
+            いまの画風で描き直す
           </Button>
         </div>
-      )}
+      ))}
     </div>
   );
 }
@@ -456,10 +474,10 @@ function SlotPopover({ ctx, slot, anchor, label, onClose }: { ctx: Ctx; slot: Sl
   const paper = store.design.value.theme.palette.paper;
   const canEdit = store.canEdit.value;
   return (
-    <Popover open anchor={anchor} onClose={onClose} label={`${label}に入れる絵を選ぶ`} prefer={['left', 'bottom', 'top']} width={268} autoFocus data-testid="slot-popover">
-      <p class={s.popTitle}>{label}に入れる絵</p>
+    <Popover open anchor={anchor} onClose={onClose} label={`${label}に置くイラストを選ぶ`} prefer={['left', 'bottom', 'top']} width={268} autoFocus data-testid="slot-popover">
+      <p class={s.popTitle}>{label}に置くイラスト</p>
       {assets.length === 0 ? (
-        <p class={s.hint}>まだイラストがありません。言葉でたのむか、紙の絵を写真で入れてください</p>
+        <p class={s.hint}>まだイラストがありません。言葉でリクエストするか、紙に描いた絵の写真を入れてください</p>
       ) : (
         <div class={s.pickGrid} role="listbox" aria-label="イラスト一覧">
           {assets.map((a, i) => (
@@ -494,7 +512,7 @@ function SlotPopover({ ctx, slot, anchor, label, onClose }: { ctx: Ctx; slot: Sl
             }}
             data-testid="slot-ask"
           >
-            言葉でたのむ
+            言葉でリクエスト
           </Button>
         )}
         {cur && (

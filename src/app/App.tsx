@@ -24,7 +24,6 @@ import { readHostKey, stripHostFromAddress, writeHostKey } from './shared/hostli
 import { PhoneRoom } from './phone/PhoneRoom.tsx';
 import { RoomPC } from './room/Room.tsx';
 import { celebration, useRoomEvents } from './room/events.ts';
-import { watchOverflow } from './room/overflow.ts';
 import { usePendingGuard } from './room/hooks.ts';
 import { startAutoBackup } from './shared/backup.ts';
 import { Join, Missing, Waiting } from './screens/Entry.tsx';
@@ -178,7 +177,7 @@ function RoomRoot({ session }: { session: Session }) {
   const practice = !ctx.link.firebase;
   if (!me) {
     if (phase === 'missing') return <Missing practice={practice} />;
-    if (owner) return <Waiting text={`${owner.name}さんのスマホとしてつないでいます`} />;
+    if (owner) return <Waiting text={`${owner.name}さんのスマホとして接続しています`} />;
     if (rejoin.current) return phase === 'loading' ? <Waiting /> : <Waiting text="ルームに再接続しています" />;
     if (phase === 'loading') return <Waiting />;
     return (
@@ -206,7 +205,6 @@ function RoomRoot({ session }: { session: Session }) {
 function Joined({ ctx, phone }: { ctx: AppContextX; phone: boolean }) {
   useRoomEvents(ctx);
   usePendingGuard(ctx);
-  useEffect(() => watchOverflow(ctx), [ctx]);
   // この端末の控え: 進行役の端末だけ（中で毎回たしかめる）。スマホの画面ではとらない
   useEffect(() => (phone ? undefined : startAutoBackup(ctx.store)), [ctx, phone]);
   useSushiClash(ctx);
@@ -242,7 +240,7 @@ function useSushiClash(ctx: AppContextX) {
     const p = { name: me.name, avatar: free, device: me.device };
     store.updateProfile(p);
     rememberJoined(store.roomId, store.uid, p);
-    ctx.toast({ text: `${clash.name}さんと同じアイコンだったため、${SUSHI_LABEL[free]}に変更しました。上のメンバーのアイコンから変更できます`, tone: 'info', ttl: 8000 });
+    ctx.toast({ text: `${clash.name}さんと同じアイコンだったため、${SUSHI_LABEL[free]}に変更しました。右上のメンバー一覧から変更できます`, tone: 'info', ttl: 8000 });
   });
 }
 
@@ -314,7 +312,7 @@ function FileDrop({ ctx }: { ctx: AppContextX }) {
         if (f) void loadPackFile(ctx, f);
         else if (img) {
           if (!ctx.store.canEdit.peek()) {
-            ctx.toast({ text: ctx.store.meta.peek()?.locked ? 'ホストがロック中のため、イラストを追加できません' : 'ルームに参加するとイラストを追加できます', tone: 'warn', ttl: 5000 });
+            ctx.toast({ text: ctx.store.meta.peek()?.locked ? '編集がロックされているため、イラストを追加できません' : 'ルームに参加するとイラストを追加できます', tone: 'warn', ttl: 5000 });
             return;
           }
           // 写真の画面がもう開いていれば、そちらに任せる（2 つ重ねない）

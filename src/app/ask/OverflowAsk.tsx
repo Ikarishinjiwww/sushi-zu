@@ -12,14 +12,14 @@ export function OverflowAsk({ ctx }: { ctx: AppContextX }) {
     <Dialog
       open={!!q}
       onClose={() => q?.answer(false)}
-      title="このスタイルでは、文章が入りきりません"
-      text={`「${q?.name ?? ''}」は、文字をいちばん小さくしても用紙からはみ出します。このまま変更しますか？（あとで元に戻せます）`}
+      title="このスタイルでは、文章が収まりません"
+      text={`「${q?.name ?? ''}」は、文字を最小にしても用紙からはみ出します。このまま変更しますか？（あとで元に戻せます）`}
       actions={
         <>
           <Button variant="quiet" onClick={() => q?.answer(false)}>
-            やめる
+            キャンセル
           </Button>
-          {/* 言葉で直す: カウンターの欄に例の言葉を入れて、カーソルを置く（送るのは本人） */}
+          {/* 言葉でリクエスト: カウンターの欄に例の言葉を入れて、カーソルを置く（送るのは本人） */}
           <Button
             variant="plain"
             onClick={() => {
@@ -28,7 +28,7 @@ export function OverflowAsk({ ctx }: { ctx: AppContextX }) {
             }}
             data-testid="overflow-ask"
           >
-            言葉で直す
+            言葉でリクエスト
           </Button>
           <Button variant="primary" onClick={() => q?.answer(true)} data-testid="overflow-apply">
             変更する

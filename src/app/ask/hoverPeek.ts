@@ -137,7 +137,7 @@ export function applyPick(ctx: AppContextX, pick: LookPick | null, confirm?: (na
   clicked = { key: pick.key, at: Date.now() };
   peekKeyOf(ctx).value = null;
   if (!ctx.store.canEdit.peek()) {
-    ctx.toast({ text: 'いまは変更できません（閲覧のみ）', tone: 'info', ttl: 3000 });
+    ctx.toast({ text: '今は変更できません（閲覧のみ）', tone: 'info', ttl: 3000 });
     return;
   }
   void applyLookNow(ctx, pick, confirm);

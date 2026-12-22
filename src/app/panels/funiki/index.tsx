@@ -1,12 +1,12 @@
 /**
- * タブ「スタイル」（作り直し 2）。ねらい: 「もとを選ぶ → 自分たちで変える」が見ただけで分かり、押したらその場でみんなのポスターが変わる。
- *   ① スタイル       もとになるスタイルの一覧（このポスターの小さな絵。2 列）。上に「さっきまでのスタイル」「みんなの♡」
- *   ② 色             いまのスタイルのまま色だけ。いちばん上に「自分で色を作る」の大きい入口
- *   ③ フォント       いまのスタイルのままフォントだけ
- *   ④ ここだけ変える ポスターの見出しや段落をクリックすると、そこだけ変えられる（部分の名前からも選べる）
- *   下にいつも: 言葉でリクエストの欄
- * カードの動きは、どれも同じ: のせる（0.35 秒）= のぞき見（自分だけ）、クリック = みんなのポスターが変わる（../../ask/hoverPeek.ts）。
- * 舞台の道具は、このタブではいつも 'style'（文字の部分をクリックで選べる）。①〜③で文字の部分が押されたら、④に切りかえる。
+ * タブ「スタイル」。色・フォント・形を決める。切りかえは 4 つ（順番は無い）。
+ *   スタイル   一覧（いまのポスターを、そのスタイルで描いた小さな絵。2 列）。上に、あるときだけ「最近使ったスタイル」「みんなの♡」
+ *   色         いまのスタイルのまま色だけ。いちばん上に「自分で色を選ぶ」
+ *   フォント   いまのスタイルのままフォントだけ。カードは、そのフォントで書いた見本の文字
+ *   部分ごと   ポスターの見出しや段落をクリックすると、そこだけ変えられる（部分の名前からも選べる）
+ * カードの動きは、どれも同じ: カーソルを合わせる（0.35 秒）= プレビュー（自分の画面だけ）、クリック = 全員のポスターに反映（../../ask/hoverPeek.ts）。
+ * 説明はパネルに置かない（はじめての札と〔使い方〕が受け持つ。AI-FIRST 8-1）。言葉でリクエストはカウンターだけ。
+ * 舞台の道具は、このタブではいつも 'style'（文字の部分をクリックで選べる）。どこを開いていても、文字の部分が押されたら「部分ごと」に切りかえる。
  */
 import { useComputed } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -15,8 +15,9 @@ import type { ThemeTokens } from '../../../contracts/design.ts';
 import { PART_NAMES } from '../../../contracts/poster.ts';
 import type { PosterPart } from '../../../contracts/poster.ts';
 import type { SushiAvatar } from '../../../contracts/room.ts';
+import { ensureFonts, fontStack, nearestWeight } from '../../../poster/index.ts';
 import { THEMES } from '../../../presets/themes.ts';
-import { Avatar, Chip, Icon, LikesRow, PanelSection, PanelShell, TabAbilities, ThemeCard, cx } from '../../../ui/index.ts';
+import { Avatar, Chip, Icon, LikesRow, PanelSection, PanelShell, ThemeCard, cx } from '../../../ui/index.ts';
 import { applyPick, confirmOverflow, peekHandlers, peekKeyOf, stopPeek } from '../../ask/hoverPeek.ts';
 import { lookFromCard } from '../../ask/logic.ts';
 import type { LookPick } from '../../ask/look.ts';
@@ -37,24 +38,18 @@ import { recentLooks, recentToShow } from './recent.ts';
 import { shuffleLook } from './shuffle.ts';
 import s from './funiki.module.css';
 
-const LEAD = (
-  <>
-    色・フォント・かたちを決めます。<b>もとになるスタイルを選んでから、自分たちで自由に変えられます</b>
-  </>
-);
-
 type Mode = 'list' | 'color' | 'font' | 'parts';
-const MODES: { value: Mode; num: string; label: string }[] = [
-  { value: 'list', num: '1', label: 'スタイル' },
-  { value: 'color', num: '2', label: '色' },
-  { value: 'font', num: '3', label: 'フォント' },
-  { value: 'parts', num: '4', label: 'ここだけ変える' },
+const MODES: { value: Mode; label: string }[] = [
+  { value: 'list', label: 'スタイル' },
+  { value: 'color', label: '色' },
+  { value: 'font', label: 'フォント' },
+  { value: 'parts', label: '部分ごと' },
 ];
 
 // ───── 小さな絵 ─────
 
 /** このポスターを、そのスタイルで描いた小さな絵（描けないあいだは、色で塗った見取り図） */
-function PosterThumb({ ctx, theme, typeScale }: { ctx: AppContextX; theme: ThemeTokens; typeScale?: number }) {
+function PosterThumb({ ctx, theme, typeScale, close }: { ctx: AppContextX; theme: ThemeTokens; typeScale?: number; /** タイトルのあたりを大きく切り出す（用紙全体を縮めると、書体と枠のちがいが見えない） */ close?: boolean }) {
   const { store } = ctx;
   const d = store.design.value;
   const look = useMemo(() => withDensity(theme, d.theme.density), [theme, d.theme.density]);
@@ -64,7 +59,7 @@ function PosterThumb({ ctx, theme, typeScale }: { ctx: AppContextX; theme: Theme
   const thumb = useThumb(ctx, design, visible);
   const boxes = useComputed(() => sketchBoxes(ctx, store.design.value.layout, store.design.value.orientation)).value;
   return (
-    <span ref={host} class={s.thumbHost}>
+    <span ref={host} class={cx(s.thumbHost, close && s.close)} data-orientation={d.orientation}>
       <ThumbOrSketch src={thumb.url} onBroken={thumb.broken} sketch={<ThemeSketch theme={look} orientation={d.orientation} boxes={boxes} />} />
     </span>
   );
@@ -81,8 +76,8 @@ function InkMark() {
 }
 
 /**
- * 見た目のカード 1 枚（スタイル・色・フォント共通）。のせる = のぞき見、クリック = みんなのポスターが変わる。
- * 「プレビュー中」の札は出さない（のぞき見は舞台の左上の札が言う。カードは「適用中」だけ）。
+ * 見た目のカード 1 枚（スタイル・色・フォント共通）。カーソルを合わせる = プレビュー、クリック = 全員に反映。
+ * 「プレビュー中」の札はカードには出さない（舞台の左上の札が言う。カードは「適用中」だけ）。
  */
 function LookCard({
   ctx,
@@ -96,6 +91,7 @@ function LookCard({
   compact,
   ink,
   testid,
+  orientation,
 }: {
   ctx: AppContextX;
   pick: LookPick;
@@ -108,6 +104,8 @@ function LookCard({
   compact?: boolean;
   ink?: boolean;
   testid: string;
+  /** 絵の入れ物の向き（無ければポスターの向き。フォントの見本はいつも横） */
+  orientation?: 'landscape' | 'portrait';
 }) {
   const busy = fittingKey(ctx).value === pick.key;
   const peeking = peekKeyOf(ctx).value === pick.key;
@@ -130,7 +128,7 @@ function LookCard({
       <ThemeCard
         name={pick.name}
         lead={lead}
-        orientation={ctx.store.design.value.orientation}
+        orientation={orientation ?? ctx.store.design.value.orientation}
         preview={preview}
         applied={applied}
         likedBy={likedBy}
@@ -151,26 +149,25 @@ function LookCard({
   );
 }
 
-// ───── ① スタイル ─────
+// ───── スタイル ─────
 
 function themePick(ctx: AppContextX, theme: ThemeTokens): LookPick {
   return { key: `theme:${theme.id}`, name: theme.name, look: { theme: withDensity(theme, ctx.store.design.peek().theme.density) } };
 }
 
-/** 「さっきまでのスタイル」: 押すと、その見た目に戻る（全員のポスター） */
+/** 「最近使ったスタイル」（あるときだけ）: 押すと、その見た目に戻る（全員のポスター） */
 function Recent({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
   const list = recentLooks(ctx).value;
   const shown = recentToShow(list, store.design.value.theme);
   const members = store.members.value;
-  // 段は、空のときも同じ高さを取っておく（押した直後に段が増えて一覧がずれ、ポインタの下に別のカードが来ないように）
+  if (shown.length === 0) return null;
   return (
     <div class={s.recent} data-testid="recent-looks">
-      <h3 class={s.subTitle}>さっきまでのスタイル</h3>
+      <h3 class={s.subTitle}>最近使ったスタイル</h3>
       <div class={s.recentRow}>
-        {shown.length === 0 && <p class={s.recentEmpty}>変えたスタイルが、ここに並びます。押すと戻せます</p>}
         {shown.map((r, i) => {
-          const pick: LookPick = { key: `recent:${i}:${r.at}`, name: r.theme.name || 'さっきのスタイル', look: { theme: r.theme, typeScale: r.typeScale } };
+          const pick: LookPick = { key: `recent:${i}:${r.at}`, name: r.theme.name || '前のスタイル', look: { theme: r.theme, typeScale: r.typeScale } };
           const who = r.by ? members.find((m) => m.uid === r.by) : undefined;
           const h = peekHandlers(ctx, () => pick);
           return (
@@ -233,22 +230,23 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
   const low = useLowScreen();
   const current = currentPresetId(THEMES, store.design.value.theme);
   const liked = useLikedRow(ctx);
-  // 「みんなの♡」の段が出たり消えたりしたら、そのぶんスクロールを足して、一覧をポインタの下で動かさない
-  // （場所を取っておくと、♡が無いうちから一覧が下がるので、こちらにした）
+  // 「最近使ったスタイル」「みんなの♡」の段が出たり消えたりしたら、そのぶんスクロールを足して、一覧をポインタの下で動かさない
+  // （押したカードの下に、別のカードが来ないように。空の箱で場所を取っておくことはしない）
   const gridRef = useRef<HTMLDivElement>(null);
   const gridTop = useRef<number | null>(null);
-  const hasLikes = liked.length > 0;
-  const hadLikes = useRef(hasLikes);
+  const recent = recentToShow(recentLooks(ctx).value, store.design.value.theme).length > 0;
+  const above = `${recent ? 'r' : ''}${liked.length > 0 ? 'l' : ''}`;
+  const hadAbove = useRef(above);
   useLayoutEffect(() => {
     const g = gridRef.current;
     if (!g) return;
     const top = g.getBoundingClientRect().top;
-    if (hadLikes.current !== hasLikes && gridTop.current !== null) {
+    if (hadAbove.current !== above && gridTop.current !== null) {
       const sc = g.closest<HTMLElement>('[tabindex="-1"]');
       const d = top - gridTop.current;
       if (sc && Math.abs(d) > 1) sc.scrollTop += d;
     }
-    hadLikes.current = hasLikes;
+    hadAbove.current = above;
     gridTop.current = g.getBoundingClientRect().top;
   });
   const likes = useComputed(() => {
@@ -265,16 +263,6 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
   }).value;
   return (
     <>
-      <div class={s.howRow}>
-        <p class={s.how} data-testid="peek-how">
-          <Icon name="pointer" size={14} />
-          <span>
-            <span class={s.howSoft}>のせると、のぞき見できます。</span>
-            <b class={s.howKey}>クリックで、みんなのポスターが変わります</b>
-          </span>
-        </p>
-        <Shuffle ctx={ctx} />
-      </div>
       <Recent ctx={ctx} />
       {liked.length > 0 && (
         <div class={s.likes}>
@@ -283,10 +271,13 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
             onPick={(id) => applyPick(ctx, liked.find((x) => x.id === id)?.pick ?? null, confirmOverflow(ctx))}
             applied={current ? `theme:${current}` : null}
           />
-          <p class={s.likesNote}>♡が多いスタイルが、ここに出ます</p>
         </div>
       )}
-      <div ref={gridRef} class={s.grid} data-testid="theme-gallery" data-guide="theme-cards">
+      <div ref={gridRef} class={s.listHead}>
+        <h3 class={s.subTitle}>スタイル一覧</h3>
+        <Shuffle ctx={ctx} />
+      </div>
+      <div class={s.grid} data-testid="theme-gallery" data-guide="theme-cards">
         {THEMES.map((t) => {
           const key = `theme:${t.id}`;
           return (
@@ -294,7 +285,8 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
               ctx={ctx}
               pick={themePick(ctx, t)}
               applied={t.id === current}
-              preview={<PosterThumb ctx={ctx} theme={t} />}
+              preview={<PosterThumb ctx={ctx} theme={t} close />}
+              orientation="landscape"
               likedBy={likes[t.id] ?? []}
               liked={(store.likes.value[key] ?? []).includes(store.uid)}
               onLike={() => store.toggleLike(key)}
@@ -326,7 +318,7 @@ function Dice() {
 const SHUFFLE_WAIT_MS = 1200;
 let lastShuffleId: string | null = null;
 
-/** 〔シャッフル〕: でたらめな組み合わせを、みんなのポスターに当てる（のぞき見は無し）。押してから 1.2 秒は押せない */
+/** 〔シャッフル〕: ランダムな組み合わせを、全員のポスターに反映する（プレビューは無し）。押してから 1.2 秒は押せない */
 function Shuffle({ ctx }: { ctx: AppContextX }) {
   const [wait, setWait] = useState(false);
   const [roll, setRoll] = useState(0);
@@ -350,7 +342,7 @@ function Shuffle({ ctx }: { ctx: AppContextX }) {
       onClick={go}
       disabled={wait || !canEdit}
       data-testid="shuffle"
-      title="スタイル・色・フォントを、でたらめに組み合わせます"
+      title="スタイル・色・フォントをランダムに組み合わせます"
     >
       <span class={s.dice} key={roll} data-roll={roll > 0 ? 'true' : undefined}>
         <Dice />
@@ -360,7 +352,32 @@ function Shuffle({ ctx }: { ctx: AppContextX }) {
   );
 }
 
-// ───── ② 色・③ フォント ─────
+// ───── 色・フォント ─────
+
+/**
+ * フォントの見本: そのフォントで書いた文字（タイトルの書体で 2 行・本文の書体で 1 行）。
+ * ポスターの小さな絵では字がつぶれて、書体のちがいが見えない。書体は、見えているカードの分だけ読みこむ。
+ */
+function FontSample({ theme }: { theme: ThemeTokens }) {
+  const host = useRef<HTMLSpanElement>(null);
+  const visible = useVisible(host);
+  const { title, body } = theme.fonts;
+  useEffect(() => {
+    if (visible) void ensureFonts([title, body]).catch(() => undefined);
+  }, [visible, title, body]);
+  return (
+    <span ref={host} class={s.fontSample} aria-hidden="true">
+      <span class={s.fontTitle} style={{ fontFamily: fontStack(title), fontWeight: nearestWeight(title, theme.titleWeight) }}>
+        ポスターの
+        <br />
+        タイトル
+      </span>
+      <span class={s.fontBody} style={{ fontFamily: fontStack(body), fontWeight: nearestWeight(body, 400) }}>
+        本文はこの書体になります
+      </span>
+    </span>
+  );
+}
 
 function Dots({ dots }: { dots: [string, string] }) {
   return (
@@ -371,7 +388,7 @@ function Dots({ dots }: { dots: [string, string] }) {
   );
 }
 
-/** 色・フォントの一覧。もとは、いま全員に当たっているスタイル（のぞき見で一覧が入れかわらないように） */
+/** 色・フォントの一覧。もとは、いま全員に当たっているスタイル（プレビューで一覧が入れかわらないように） */
 function LookGrid({ ctx, what }: { ctx: AppContextX; what: LookWhat }) {
   const applied = ctx.store.design.value.theme;
   const items = useMemo(() => {
@@ -381,15 +398,7 @@ function LookGrid({ ctx, what }: { ctx: AppContextX; what: LookWhat }) {
       return [];
     }
   }, [applied, what]);
-  const name = applied.name ? `「${applied.name}」` : 'いまのスタイル';
   return (
-    <>
-      <p class={s.how}>
-        <span>
-          {what === 'color' ? `${name}のまま、色だけを変えます。` : `${name}のまま、フォントだけを変えます。`}
-          <b class={s.howKey}>クリックすると、みんなのポスターが変わります</b>
-        </span>
-      </p>
       <div class={s.grid} data-testid={what === 'color' ? 'colorway-picker' : 'typeset-picker'}>
         {items.map((it) => (
           <LookCard
@@ -397,16 +406,16 @@ function LookGrid({ ctx, what }: { ctx: AppContextX; what: LookWhat }) {
             pick={{ key: it.key, name: it.name, look: { theme: withDensity(it.theme, applied.density) }, what }}
             applied={it.applied}
             lead={it.dots ? <Dots dots={it.dots} /> : undefined}
-            preview={what === 'font' ? <span class={lookCss.zoom}>{<PosterThumb ctx={ctx} theme={it.theme} />}</span> : <PosterThumb ctx={ctx} theme={it.theme} />}
+            preview={what === 'font' ? <FontSample theme={it.theme} /> : <PosterThumb ctx={ctx} theme={it.theme} />}
+            orientation={what === 'font' ? 'landscape' : undefined}
             testid={`look-${what}`}
           />
         ))}
       </div>
-    </>
   );
 }
 
-/** ②のいちばん上: 自分で色を作る（④の「背景と配色」を開く。好きな色を自由に選べる） */
+/** 色のいちばん上: 自分で色を選ぶ（「部分ごと」の「台紙と配色」を開く。好きな色を自由に選べる） */
 function MakeColor({ onOpen }: { onOpen: () => void }) {
   return (
     <button type="button" class={s.bigEntry} onClick={onOpen} data-testid="make-color">
@@ -414,7 +423,7 @@ function MakeColor({ onOpen }: { onOpen: () => void }) {
         <span class={s.wheel} />
       </span>
       <span class={s.bigText}>
-        <b>自分で色を作る</b>
+        <b>自分で色を選ぶ</b>
         <span>背景・文字・強調の色を、好きな色に変えられます</span>
       </span>
       <Icon name="chevronRight" size={18} />
@@ -422,40 +431,19 @@ function MakeColor({ onOpen }: { onOpen: () => void }) {
   );
 }
 
-/** ③のいちばん上: 見出しだけ・本文だけ、別のフォントにもできる（④へ） */
-function PartFontLink({ onOpen }: { onOpen: () => void }) {
-  return (
-    <button type="button" class={s.smallEntry} onClick={onOpen} data-testid="part-font">
-      <span>
-        見出しだけ・本文だけ、別のフォントにもできます
-        <b>④ ここだけ変える</b>
-      </span>
-      <Icon name="chevronRight" size={16} />
-    </button>
-  );
-}
-
-// ───── ④ ここだけ変える ─────
+// ───── 部分ごと ─────
 
 function Parts({ ctx }: { ctx: AppContextX }) {
   const picked = ctx.pickedPart.value?.part ?? null;
   return (
-    <>
-      <p class={s.partsLead}>
-        <Icon name="pointer" size={16} />
-        <span>
-          <b>ポスターの見出しや段落をクリックすると、そこだけ変えられます</b>
-          <span class={s.partsSub}>選ぶとすぐ、みんなのポスターが変わります</span>
-        </span>
-      </p>
-      <PanelSection title="名前から選ぶ">
+      <PanelSection title="変える部分を選ぶ">
         <div class={s.parts} data-testid="part-chips">
           {PART_ORDER.map((p) => (
             <Chip size="sm" label={PART_NAMES[p]} selected={picked === p} onClick={() => (ctx.pickedPart.value = picked === p ? null : pickByName(p))} />
           ))}
         </div>
+        <p class={s.partsNote}>ポスターの見出しや段落をクリックしても選べます</p>
       </PanelSection>
-    </>
   );
 }
 
@@ -482,10 +470,9 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
   const tabsRef = useRef<HTMLDivElement>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
-  // ④の窓は、選ぶとすぐ全員に当たる（帯を出さない）。下書きの仕組みはそのまま使う
+  // 「部分ごと」の窓は、選ぶとすぐ全員に当たる（帯を出さない）。下書きの仕組みはそのまま使う
   const live = useMemo(() => liveCtx(ctx), [ctx]);
-  const low = useLowScreen();
-  // 「さっきまでのスタイル」の記録を始める（タブを開く前に当たったものは数えない）
+  // 「最近使ったスタイル」の記録を始める（タブを開く前に当たったものは数えない）
   recentLooks(ctx);
 
   const changeMode = (m: Mode) => {
@@ -508,7 +495,7 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
     [ctx],
   );
 
-  // ①〜③で舞台の文字の部分がクリックされたら、④に切りかえる（選ばれた部分はそのまま）
+  // 舞台の文字の部分がクリックされたら、「部分ごと」に切りかえる（選ばれた部分はそのまま）
   useEffect(
     () =>
       ctx.pickedPart.subscribe((p) => {
@@ -520,7 +507,7 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
     [ctx],
   );
 
-  // 舞台でブロックの〔スタイル〕が押された: ④を開いて、そのブロックの見出しを選ぶ
+  // 舞台でブロックの〔スタイル〕が押された: 「部分ごと」を開いて、そのブロックの見出しを選ぶ
   useEffect(
     () =>
       ctx.styleBlock.subscribe((b) => {
@@ -542,8 +529,7 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
       mission="funiki"
       kicker=""
       title="スタイル"
-      // ほかのタブと同じ「このタブでできること」の箱。低い画面では、カードの 2 段目を見せるため出さない
-      guide={low ? undefined : <TabAbilities lead={LEAD} items={[]} memory="funiki" />}
+      goal="色・フォント・形を決めます"
       data-testid="panel-funiki"
     >
       <div ref={tabsRef} data-guide="look-tabs" class={s.tabs} role="tablist" aria-label="スタイルの決め方">
@@ -557,9 +543,6 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
             data-mode={m.value}
             data-testid={`funiki-tab-${m.value}`}
           >
-            <span class={s.tabNum} aria-hidden="true">
-              {m.num}
-            </span>
             {m.label}
           </button>
         ))}
@@ -567,7 +550,7 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
       {reason && (
         <p class={s.readOnly}>
           <Icon name="lock" size={16} />
-          {reason}。のぞき見はできます
+          {reason}。プレビューはできます
         </p>
       )}
       <div class={s.body} data-mode={mode}>
@@ -583,17 +566,7 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
             <LookGrid ctx={ctx} what="color" />
           </>
         )}
-        {mode === 'font' && (
-          <>
-            <PartFontLink
-              onOpen={() => {
-                setMode('parts');
-                ctx.pickedPart.value = pickByName('heading');
-              }}
-            />
-            <LookGrid ctx={ctx} what="font" />
-          </>
-        )}
+        {mode === 'font' && <LookGrid ctx={ctx} what="font" />}
         {mode === 'parts' && <Parts ctx={ctx} />}
       </div>
       {mode === 'parts' && <PartPopover ctx={live} />}

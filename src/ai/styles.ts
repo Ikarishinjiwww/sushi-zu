@@ -1,5 +1,5 @@
 /**
- * タッチの棚（画面が使う口）。イラストのタッチは「言葉で言う」のでなく「見本を見て選ぶ」。
+ * 画風の棚（画面が使う口）。このポスターの画風を、見本を見て選ぶ（言葉で名指しされた 1 回は、そちらが先。prompts.ts）。
  *
  *   import { ART_STYLES, styleFromSample } from '../ai/styles.ts'
  *   ART_STYLES                         // 棚に出す 18 個（id・名前・分け方・見本の絵の URL）
@@ -32,7 +32,7 @@ export interface ArtStyleSample {
 export const ART_GROUPS: { id: ArtGroup; label: string }[] = [
   { id: 'solid', label: '立体' },
   { id: 'paint', label: '手描き' },
-  { id: 'print', label: '版画・切り絵' },
+  { id: 'print', label: '版画・紙' },
   { id: 'graphic', label: 'デジタル' },
 ];
 
@@ -99,6 +99,8 @@ export async function loadSampleRef(id: string, fetchFn: typeof fetch = (i, init
     if (!res.ok) return null;
     const blob = await res.blob();
     if (blob.size < 100 || blob.size > 8_000_000) return null;
+    // 見本がまだ無いとき、ページの HTML が 200 で返る所がある（開発サーバーなど）。絵として扱わない
+    if (/^text\//.test(blob.type)) return null;
     const type = /^image\/(webp|png|jpeg)$/.test(blob.type) ? blob.type : 'image/webp';
     return `data:${type};base64,${bytesToBase64(new Uint8Array(await blob.arrayBuffer()))}`;
   } catch {

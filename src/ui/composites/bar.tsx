@@ -82,7 +82,7 @@ export interface MissionBarProps {
 
 /**
  * 6 つのステップを、溝の上のビーズでならべる。
- * できた = ミントのチェック / いま = はずむすしと「いまここ」 / まだ = 薄い丸。
+ * できた = ミントのチェック / いま = はずむすしと「現在」 / まだ = 薄い丸。
  */
 export function MissionBar({ current, viewing, done, onStep, isHost, sushi = 'tamago', class: cls }: MissionBarProps) {
   const ci = MISSIONS.findIndex((m) => m.id === current);
@@ -91,7 +91,7 @@ export function MissionBar({ current, viewing, done, onStep, isHost, sushi = 'ta
       <ol class={s.stepList}>
         {MISSIONS.map((m, i) => {
           const state: PlateState = m.id === current ? 'current' : (done ? done.includes(m.id) : i < ci) ? 'done' : 'upcoming';
-          const tip = m.id === current ? `いま: ${m.goal}` : isHost ? `全員を「${m.name}」へ` : `「${m.name}」を自分だけ開く`;
+          const tip = m.id === current ? `今：${m.goal}` : isHost ? `全員を「${m.name}」へ` : `「${m.name}」を自分だけ開く`;
           return (
             <li class={s.stepItem} data-state={state} key={m.id}>
               <Tooltip text={tip}>
@@ -101,7 +101,7 @@ export function MissionBar({ current, viewing, done, onStep, isHost, sushi = 'ta
                   data-state={state}
                   data-viewing={viewing && viewing !== current && viewing === m.id ? 'true' : 'false'}
                   aria-current={m.id === current ? 'step' : undefined}
-                  aria-label={`${i + 1}. ${m.name}${state === 'done' ? '（完了）' : state === 'current' ? '（いまここ）' : ''}`}
+                  aria-label={`${i + 1}. ${m.name}${state === 'done' ? '（完了）' : state === 'current' ? '（現在）' : ''}`}
                   onClick={() => onStep?.(m.id)}
                 >
                   <span class={s.bead} aria-hidden="true">
@@ -115,7 +115,7 @@ export function MissionBar({ current, viewing, done, onStep, isHost, sushi = 'ta
                   </span>
                   <span class={s.stepName}>
                     {m.name}
-                    {state === 'current' && <small class={s.here}>いまここ</small>}
+                    {state === 'current' && <small class={s.here}>現在</small>}
                   </span>
                 </button>
               </Tooltip>
@@ -159,7 +159,7 @@ export interface TabBarProps {
 
 /**
  * 5 つのタブ。押すと、自分の画面だけ右のパネルがそのタブになる。
- * ✓・「いまここ」・番号は出さない。開いているタブは、すしの絵 + 太字。タブの下に、そこにいるほかの人の小さいアイコン。
+ * ✓・「現在」・番号は出さない。開いているタブは、すしの絵 + 太字。タブの下に、そこにいるほかの人の小さいアイコン。
  */
 export function TabBar({ viewing, onTab, people, decided, counts, sushi = 'tamago', class: cls }: TabBarProps) {
   return (
@@ -392,7 +392,7 @@ export function RoomBar({
               <Sushi kind={p.avatar} size={p.me ? 32 : 34} />
               {p.me && <span class={s.meTag}>あなた</span>}
               {p.camera && (
-                <span class={s.cameraMark} title="スマホとつながっています">
+                <span class={s.cameraMark} title="スマホと接続中">
                   <Icon name="phone" size={10} stroke={2.6} />
                 </span>
               )}
@@ -421,7 +421,7 @@ export function RoomBar({
         </button>
       </Tooltip>
       {onAbilities && (
-        <Tooltip text="ポスターでさわれる所を見せます">
+        <Tooltip text="ポスターの上でできることを表示します">
           <button
             type="button"
             class={cx(s.abilities, abilitiesOn && s.abilitiesOn, abilitiesGlow && !abilitiesOn && s.abilitiesGlow)}
@@ -429,8 +429,8 @@ export function RoomBar({
             onClick={onAbilities}
             data-testid="abilities"
           >
-            <Icon name="fit" size={17} stroke={2.4} />
-            <span class={s.abilitiesLabel}>できること</span>
+            <Icon name="help" size={17} stroke={2.4} />
+            <span class={s.abilitiesLabel}>使い方</span>
           </button>
         </Tooltip>
       )}

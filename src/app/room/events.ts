@@ -297,7 +297,7 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
           ctx.toast(
             m.locked
               ? // メンバーのパソコンには、舞台の上に「ホストがロック中です」の 1 行がずっと出るので、お知らせはスマホだけ
-                { text: host ? '編集をロックしました。ホスト以外は閲覧のみになります' : 'ホストが編集をロックしました。いまは閲覧のみです', tone: 'info', ttl: 6000, phone: true, phoneOnly: !host }
+                { text: host ? '編集をロックしました。ホスト以外は編集できません' : 'ホストが編集をロックしました。今は閲覧のみです', tone: 'info', ttl: 6000, phone: true, phoneOnly: !host }
               : { text: host ? 'ロックを解除しました。全員が編集できます' : 'ロックが解除されました。また編集できます', tone: 'good', ttl: 6000, phone: true },
           );
         }

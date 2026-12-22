@@ -239,7 +239,7 @@ export function RoomMock({ initialMission = 'funiki', isHost = true, now, initia
       <CoachTip
         open={hint && !!tryingTheme}
         target="apply-all"
-        text="いまは自分の画面だけのプレビューです。「全員に反映」で、みんなのポスターが変わります"
+        text="自分の画面だけのプレビューです。「全員に反映」で、全員のポスターに反映されます"
         onClose={() => setHint(false)}
       />
       <Popover

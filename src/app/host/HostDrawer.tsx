@@ -3,7 +3,7 @@
  *
  * 上から順に:
  *   1. 授業前の準備 … 本番の文章／言葉でリクエストの設定／招待リンク／ホスト用リンク。上から順にやれば終わる形にする
- *   2. 授業中に使うもの … 全員をこのタブに呼ぶ・タイマー（使うときだけ）・ロック・メンバー（当日、ホストがひとりで使う所）
+ *   2. 授業中に使う機能 … 全員をこのタブに呼ぶ・タイマー（使うときだけ）・ロック・メンバー（当日、ホストがひとりで使う所）
  *   3. 設定 … 接続・セキュリティ・キー・本番の文章・書き出しとバックアップ（ふだんは閉じておく。当日あわてて開いても迷わないように、見出しで分ける）
  *
  * キー（API のかぎ）は、この部品の中の入力欄から helper.saveSettings にだけ渡す。ほかへは出さない。
@@ -12,15 +12,14 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SelfTestReport } from '../../contracts/ai.ts';
 import { MISSIONS, type MissionId } from '../../contracts/room.ts';
 import { sealPack } from '../../store/index.ts';
-import { Button, ConnectionDot, copyText, Dialog, HostChecklist, Icon, Segmented, Sheet, Spinner, Switch, TextField, type HostCheckView } from '../../ui/index.ts';
+import { Button, ConnectionDot, copyText, Dialog, HostChecklist, Icon, Sheet, Spinner, Switch, TextField, type HostCheckView } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { MembersSheet } from '../members/index.ts';
 import { timerText } from '../guide/steps.ts';
 import { loadNewRulesText, runRulesCheck, type RulesVerdict } from './rulesCheck.ts';
 import { connectionText, useConnection } from '../room/hooks.ts';
-import { PackControls, useFilePicker } from '../shared/PackControls.tsx';
-import { ProjectControls } from '../shared/ProjectControls.tsx';
+import { useFilePicker } from '../shared/PackControls.tsx';
 import { HostBrowserNote } from '../shared/HostBrowserNote.tsx';
 import { backupNow, latestBackup, loadBackup, refreshLatest } from '../shared/backup.ts';
 import { openedText } from '../shared/project.ts';
@@ -82,7 +81,7 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
         <HostBrowserNote ctx={ctx} />
       </ErrorBoundary>
 
-      {/* いちばん上: 言葉でたのむ を使えるようにする（このツールのいちばんの見せ場。キーを入れていないホストに、最初に目に入る所） */}
+      {/* いちばん上: 「言葉でリクエスト」を使えるようにする（このツールのいちばんの見せ場。キーを入れていないホストに、最初に目に入る所） */}
       <ErrorBoundary where="drawer:helper">
         <div data-host-anchor="keys">
           <HelperSection ctx={ctx} />
@@ -93,7 +92,7 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
         <Prep ctx={ctx} />
       </ErrorBoundary>
 
-      <Group title="授業中に使うもの">
+      <Group title="授業中に使う機能">
         <ErrorBoundary where="drawer:progress">
           <Progress ctx={ctx} />
         </ErrorBoundary>
@@ -112,7 +111,7 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
         <button type="button" class={h.settingsHead} aria-expanded={settingsOpen ? 'true' : 'false'} aria-controls="host-settings-body" onClick={() => setSettingsOpen(!settingsOpen)} data-testid="host-settings-toggle">
           <span class={h.settingsText}>
             <span class={h.groupTitle}>設定</span>
-            <span class={h.settingsSub}>接続・セキュリティ・本番の文章と協力者の表し方・書き出しとバックアップ</span>
+            <span class={h.settingsSub}>接続・セキュリティ・バックアップ</span>
           </span>
           <Icon name="chevronDown" size={20} class={h.chev} />
         </button>
@@ -129,9 +128,6 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
             <ErrorBoundary where="drawer:content">
               <ContentSection ctx={ctx} />
             </ErrorBoundary>
-            <ErrorBoundary where="drawer:hostlink">
-              <HostLinkSection ctx={ctx} />
-            </ErrorBoundary>
             <ErrorBoundary where="drawer:export">
               <ExportSection ctx={ctx} />
             </ErrorBoundary>
@@ -146,7 +142,7 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
   );
 }
 
-/** 大きなまとまり（授業中に使うもの） */
+/** 大きなまとまり（授業中に使う機能） */
 function Group({ title, children }: { title: string; children: preact.ComponentChildren }) {
   return (
     <section class={h.group}>
@@ -178,7 +174,7 @@ function Prep({ ctx }: { ctx: AppContextX }) {
   const others = store.members.value.filter((m) => m.uid !== store.uid).length;
   // 人数は、集合のパネルと同じ数え方（自分もふくめた参加中の人数）
   const joined = store.members.value.length;
-  // 完成のあと（ロック中）は、準備の表を赤い「あとN件」で目立たせず、たたんだ 1 行にする（ステップは無くなった）
+  // 完成のあと（ロック中）は、準備の表をたたんだ 1 行にする（ステップは無くなった）
   const started = !!store.meta.value?.locked;
   const [prepOpen, setPrepOpen] = useState(false);
   const hostUrl = hostLinkFor(link);
@@ -198,7 +194,7 @@ function Prep({ ctx }: { ctx: AppContextX }) {
     setBusy('pack-pick');
     try {
       const r = await packs.loadFile(f);
-      if (r.ok) ctx.toast({ text: '本番の文章を読み込みました。このパソコンだけに表示しています', tone: 'good' });
+      if (r.ok) ctx.toast({ text: '本番の文章を読み込みました（このパソコンだけに表示）', tone: 'good' });
       else ctx.toast({ text: r.reason, tone: 'warn', ttl: 8000 });
     } finally {
       setBusy(null);
@@ -209,31 +205,38 @@ function Prep({ ctx }: { ctx: AppContextX }) {
   const pack: HostCheckView =
     source === 'dummy'
       ? { id: 'pack', label: '本番の文章を読み込む', done: false, sub: 'サンプルの文章のままでも、デザインは決められます。PDFを作る前までに読み込んでください', action: { id: 'pack-pick', label: '読み込む' } }
-      : { id: 'pack', label: '本番の文章を読み込む', done: true, sub: sealed || source === 'shared' ? 'メンバーの画面にも表示中' : 'このパソコンだけに表示中' };
+      : {
+          id: 'pack',
+          label: '本番の文章を読み込む',
+          done: true,
+          sub: sealed || source === 'shared' ? 'メンバーの画面にも表示中' : 'このパソコンだけに表示中',
+          // 読み込みはここだけなので、取り替えもここから
+          ...(source === 'file' ? { action: { id: 'pack-pick', label: '別のファイル' } } : {}),
+        };
 
   // 1b. 本番の文章をメンバーにも表示する（読み込んだあとに出す。授業ではオンにする。押すのはホスト自身）
   const shareOk = !!link.key;
   const shareRow: HostCheckView | null =
     source === 'file' || sealed
       ? sealed
-        ? { id: 'share', label: '本番の文章をメンバーにも表示する', done: true, sub: 'メンバーの画面にも表示しています。止めるときは「設定」の「本番の文章」から' }
+        ? { id: 'share', label: '本番の文章をメンバーにも表示する', done: true, sub: 'メンバーの画面にも表示しています。「設定」の「本番の文章」から停止できます' }
         : {
             id: 'share',
             label: '本番の文章をメンバーにも表示する',
             done: false,
-            sub: shareOk ? '授業では、メンバーにも本番の文章を見せます' : 'このルームのリンクでは使えません。新しくルームを作成すると使えます',
+            sub: shareOk ? '授業では、メンバーにも本番の文章を表示します' : 'このルームのリンクでは使えません。新しくルームを作成すると使えます',
             ...(shareOk ? { action: { id: 'share-pack', label: '表示する' } } : {}),
           }
       : null;
 
-  // 2. 言葉でたのむ は、準備の表ではなく、ホストメニューのいちばん上の欄で（同じものを 2 か所に置かない）
+  // 2. 言葉でリクエスト は、準備の表ではなく、ホストメニューのいちばん上の欄で（同じものを 2 か所に置かない）
 
   // 3. 招待リンク
   const invite: HostCheckView = {
     id: 'invite',
     label: '招待リンク',
     done: others > 0,
-    sub: others > 0 ? `いま${joined}人が参加中` : 'LINEなどでメンバーに送ります',
+    sub: others > 0 ? `${joined}人が参加中` : 'LINEなどでメンバーに送ります',
     action: { id: 'copy-invite', label: copied === 'copy-invite' ? 'コピーしました' : '招待リンクをコピー' },
   };
 
@@ -243,7 +246,7 @@ function Prep({ ctx }: { ctx: AppContextX }) {
         id: 'hostlink',
         label: 'ホスト用リンク',
         done: hostCopied,
-        sub: '自分用です。メンバーには送らないでください。ブラウザを閉じても、このリンクからホストとして戻れます',
+        sub: 'ホスト専用です。メンバーには送らないでください。ブラウザを閉じても、このリンクからホストとして戻れます',
         action: { id: 'copy-host-link', label: copied === 'copy-host-link' ? 'コピーしました' : 'ホスト用リンクをコピー' },
       }
     : null;
@@ -275,25 +278,23 @@ function Prep({ ctx }: { ctx: AppContextX }) {
   };
 
   const items = [pack, ...(shareRow ? [shareRow] : []), invite, ...(hostRow ? [hostRow] : [])];
-  const left = items.filter((x) => !x.done).length;
-  if (started && left > 0) {
-    // 授業中: たたんだ 1 行「授業前の準備（未完了 3件）」。開くと、いつもの表（見出しの赤い数は出さない）
-    return (
-      <div class={h.prep} data-testid="host-prep" data-folded={prepOpen ? 'false' : 'true'}>
+  // 数（あと◯件）は出さない。完成のあと（ロック中）は、たたんだ 1 行にする
+  const table = (
+    <div class={h.prepCalm} hidden={started && !prepOpen}>
+      <HostChecklist items={items} onAction={(id) => void run(id)} busyAction={busy} />
+    </div>
+  );
+  return (
+    <div class={h.prep} data-testid="host-prep" data-folded={started && !prepOpen ? 'true' : 'false'}>
+      {started ? (
         <button type="button" class={h.prepFold} aria-expanded={prepOpen ? 'true' : 'false'} onClick={() => setPrepOpen((o) => !o)} data-testid="host-prep-toggle">
-          <span>授業前の準備（未完了 {left}件）</span>
+          <span>授業前の準備</span>
           <Icon name="chevronDown" size={18} class={h.chev} />
         </button>
-        <div class={h.prepCalm} hidden={!prepOpen}>
-          <HostChecklist items={items} onAction={(id) => void run(id)} busyAction={busy} />
-        </div>
-        {picker.el}
-      </div>
-    );
-  }
-  return (
-    <div class={h.prep} data-testid="host-prep">
-      <HostChecklist items={items} onAction={(id) => void run(id)} busyAction={busy} />
+      ) : (
+        <h3>授業前の準備</h3>
+      )}
+      {table}
       {picker.el}
     </div>
   );
@@ -315,7 +316,7 @@ const TABS = MISSIONS.filter((m) => m.id !== 'lobby');
 const TIMER_CHOICES = [5, 10, 15] as const;
 
 /**
- * 授業中に使うもの:
+ * 授業中に使う機能:
  *   全員をこのタブに呼ぶ … 押すと meta.mission にそのタブを書く（確認の窓なし。メンバーの画面は勝手に切りかえず、お知らせで誘うだけ）
  *   タイマー … 既定は止まっている。ホストが「◯分」を押したときだけ、全員のバーに残り時間
  *   編集をロック
@@ -341,14 +342,14 @@ function Progress({ ctx }: { ctx: AppContextX }) {
   return (
     <>
       <Section title="全員をこのタブに呼ぶ" testid="host-progress">
-        <p class={h.note}>押すと、メンバーの画面に「ホストが「◯◯」を開いています〔開く〕」と出ます。画面は勝手に切りかわりません</p>
+        <p class={h.note}>メンバーの画面に「ホストが「◯◯」を開いています〔開く〕」と表示されます。画面は自動では切り替わりません</p>
         <ol class={h.steps}>
           {TABS.map((m) => {
             const isCalled = m.id === called;
             return (
               <li class={h.step} data-now={isCalled ? 'true' : undefined} key={m.id}>
                 <span class={h.stepName}>{m.name}</span>
-                {isCalled && <span class={h.nowTag}>呼んでいます</span>}
+                {isCalled && <span class={h.nowTag}>呼び出し中</span>}
                 <Button size="sm" variant="quiet" onClick={() => call(m.id, m.name)} data-testid={`host-call-${m.id}`}>
                   呼ぶ
                 </Button>
@@ -383,7 +384,7 @@ function Progress({ ctx }: { ctx: AppContextX }) {
           </>
         ) : (
           <>
-            <p class={h.note}>使うときだけ。始めると、全員の画面の上に残り時間が出ます</p>
+            <p class={h.note}>始めると、全員の画面の上に残り時間が表示されます</p>
             <div class={h.timerChoices}>
               {TIMER_CHOICES.map((n) => (
                 <Button key={n} size="sm" variant="plain" icon="clock" onClick={() => void store.setMission(meta.mission, n)} data-testid={`host-timer-${n}`}>
@@ -397,7 +398,7 @@ function Progress({ ctx }: { ctx: AppContextX }) {
       <div class={h.lock}>
         <Switch
           label="編集をロック"
-          hint={meta.locked ? 'ロック中です。ホスト以外は閲覧のみです' : 'オンにすると、ホスト以外は編集できなくなります'}
+          hint={meta.locked ? 'ロック中です。ホスト以外は編集できません' : 'オンにすると、ホスト以外は編集できなくなります'}
           checked={meta.locked}
           onChange={(v) => store.setLocked(v)}
           data-testid="lock-switch"
@@ -407,7 +408,7 @@ function Progress({ ctx }: { ctx: AppContextX }) {
   );
 }
 
-/** メンバー: 一覧はメンバーの窓に任せて、ここは〔メンバーの窓を開く〕と接続の 1 行だけ（同じものを 2 か所に置かない） */
+/** メンバー: 一覧は「メンバー一覧」に任せて、ここは〔メンバー一覧を開く〕と接続の 1 行だけ（同じものを 2 か所に置かない） */
 function RoomSection({ ctx, onMembers }: { ctx: AppContextX; onMembers: () => void }) {
   const conn = useConnection(ctx);
   const n = ctx.store.members.value.length;
@@ -417,14 +418,14 @@ function RoomSection({ ctx, onMembers }: { ctx: AppContextX; onMembers: () => vo
       testid="host-room"
       aside={
         <Button size="sm" variant="plain" icon="people" onClick={onMembers} data-testid="host-open-members">
-          メンバーの窓を開く
+          メンバー一覧を開く
         </Button>
       }
     >
       <p class={h.conn}>
         <ConnectionDot state={conn} />
         <span>
-          いま{n}人が参加中。{connectionText(ctx)}
+          {n}人が参加中。{connectionText(ctx)}
         </span>
       </p>
     </Section>
@@ -445,44 +446,6 @@ function ConnectionSection({ ctx }: { ctx: AppContextX }) {
       {fb && (
         <p class={h.note}>
           接続先：<span class={h.mono}>{fb.projectId}</span>
-        </p>
-      )}
-    </Section>
-  );
-}
-
-// ───── 設定: ホスト用リンク ─────
-
-function HostLinkSection({ ctx }: { ctx: AppContextX }) {
-  const url = hostLinkFor(ctx.link);
-  const [copied, setCopied] = useState(false);
-  return (
-    <Section title="ホスト用リンク" testid="host-link">
-      {url ? (
-        <>
-          <p class={h.note}>ブラウザを閉じても、別のパソコンからでも、このリンクでホストとして戻れます。メンバーには送らないでください</p>
-          <div class={h.row}>
-            <Button
-              size="sm"
-              variant="plain"
-              icon={copied ? 'check' : 'copy'}
-              onClick={async () => {
-                const ok = await copyText(url);
-                if (ok) {
-                  markHostLinkCopied(ctx.store.roomId);
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2400);
-                } else ctx.toast({ text: 'コピーできませんでした。もう一度お試しください', tone: 'warn' });
-              }}
-              data-testid="host-link-copy"
-            >
-              {copied ? 'コピーしました' : 'リンクをコピー'}
-            </Button>
-          </div>
-        </>
-      ) : (
-        <p class={h.note} data-testid="host-link-none">
-          このルームのホスト用リンクは、ルームを作成したパソコンにあります
         </p>
       )}
     </Section>
@@ -514,7 +477,7 @@ function RulesSection({ ctx }: { ctx: AppContextX }) {
   };
   return (
     <Section title="セキュリティ" testid="host-rules">
-      <p class={h.note}>リンクを知っている人が、ホストを乗っ取ったりルームを削除したりできないかを確認します</p>
+      <p class={h.note}>リンクを知っている人に、ホストを乗っ取られたり、ルームを削除されたりしないかを確認します</p>
       <div class={h.row}>
         <Button size="sm" variant="plain" icon="check" busy={busy} onClick={() => void run()} data-testid="rules-check">
           セキュリティを確認
@@ -548,40 +511,12 @@ function RulesSection({ ctx }: { ctx: AppContextX }) {
 // ───── 設定: 本番の文章 ─────
 
 function ContentSection({ ctx }: { ctx: AppContextX }) {
+  // 読み込んでから出す（押せないスイッチだけの箱を見せない）
+  if (ctx.packs.source.value !== 'file' && !ctx.store.sealed.value) return null;
   return (
-    <Section title="本番の文章と協力者の表し方" testid="host-content">
-      <PackControls ctx={ctx} showDrop={false} />
+    <Section title="本番の文章" testid="host-content">
       <ShareSwitch ctx={ctx} />
-      <NamesSetting ctx={ctx} />
     </Section>
-  );
-}
-
-/**
- * 協力者の表し方（A・B・C／すしの名前）。ホストだけが決める（メンバーの画面からは外した。内容の決まりごとなので、ここに）
- */
-function NamesSetting({ ctx }: { ctx: AppContextX }) {
-  const { store } = ctx;
-  const mode = store.design.value.flags.participantNames;
-  const parts = ctx.packs.pack.value.participants;
-  const keys = ['A', 'B', 'C'] as const;
-  const letters = keys.map((k) => parts?.[k]?.letter || k).join('・');
-  const sushi = keys.map((k) => parts?.[k]?.sushi || parts?.[k]?.letter || k).join('・');
-  return (
-    <div class={h.names} data-testid="host-names">
-      <p class={h.namesLabel}>協力者の表し方</p>
-      <Segmented<'letter' | 'sushi'>
-        block
-        label="協力者の表し方"
-        value={mode}
-        onChange={(v) => store.setFlag('participantNames', v)}
-        options={[
-          { value: 'letter', label: letters },
-          { value: 'sushi', label: 'すしの名前' },
-        ]}
-      />
-      <p class={h.note}>ポスターでは「{mode === 'letter' ? letters : sushi}」と表示されます</p>
-    </div>
   );
 }
 
@@ -594,13 +529,13 @@ function ShareSwitch({ ctx }: { ctx: AppContextX }) {
   const source = packs.source.value;
   const sealed = store.sealed.value;
   const [busy, setBusy] = useState(false);
-  const reason = !link.key ? 'このルームのリンクでは使えません。新しくルームを作成すると使えます' : source !== 'file' && !sealed ? '本番の文章を読み込むと、選べます' : '';
+  const reason = !link.key ? 'このルームのリンクでは使えません。新しくルームを作成すると使えます' : source !== 'file' && !sealed ? '本番の文章を読み込むと使えます' : '';
 
   const share = async (on: boolean) => {
     if (busy) return;
     if (!on) {
       store.setSealed(null);
-      ctx.toast({ text: 'メンバーの画面は、サンプルの文章に戻りました', tone: 'info' });
+      ctx.toast({ text: 'メンバーの画面を、サンプルの文章に戻しました', tone: 'info' });
       return;
     }
     if (reason || !link.key) return;
@@ -619,7 +554,7 @@ function ShareSwitch({ ctx }: { ctx: AppContextX }) {
     <div class={h.share} data-testid="host-share">
       <Switch
         label="本番の文章をメンバーにも表示する"
-        hint={reason || (sealed ? '暗号化して、メンバーの画面にも表示しています' : 'メンバーの画面はサンプルの文章のままです')}
+        hint={reason || (sealed ? '暗号化して、メンバーの画面にも表示中です' : 'メンバーの画面はサンプルの文章のままです')}
         checked={!!sealed}
         disabled={busy || (!sealed && !!reason)}
         onChange={(v) => void share(v)}
@@ -633,14 +568,14 @@ function ShareSwitch({ ctx }: { ctx: AppContextX }) {
 
 const HELPER_WORDS: Record<string, string> = {
   off: '停止中です。ほかの機能はすべて使えます',
-  'needs-keys': 'キーが入力されていません',
+  'needs-keys': 'APIキーが入力されていません',
   ready: '受付中です',
   busy: 'リクエストを処理しています',
-  error: 'つながりません。キーと、インターネットにつながっているかを確かめてください',
+  error: '接続できません。APIキーと、インターネットの接続を確認してください',
 };
 
-const HELPER_TITLE = '言葉でたのむ を使えるようにする';
-const HELPER_KEEP_OPEN = 'リクエストは、このパソコンで処理します。授業のあいだ、このタブを開いたままにしてください';
+const HELPER_TITLE = '「言葉でリクエスト」を使えるようにする';
+const HELPER_KEEP_OPEN = 'リクエストは、このパソコンで処理します。授業中は、このタブを開いたままにしてください';
 
 function HelperSection({ ctx }: { ctx: AppContextX }) {
   const helper = ctx.helperSig.value;
@@ -655,9 +590,9 @@ function HelperSection({ ctx }: { ctx: AppContextX }) {
 }
 
 /**
- * 言葉でたのむ の準備（ホストメニューのいちばん上）。
- *   受付中なら: 「受付中です」と、いま処理しているリクエストの数・〔キーを変更〕（押すと下の欄が開く）
- *   まだなら: キーの欄 2 つ・〔つながるか確かめる〕・受けつけの切りかえ（開いたまま）
+ * 言葉でリクエスト の準備（ホストメニューのいちばん上）。
+ *   受付中なら: 「受付中です」と、いま処理しているリクエストの数・〔APIキーを変更〕（押すと下の欄が開く）
+ *   まだなら: キーの欄 2 つ・〔接続を確認〕・受けつけの切りかえ（開いたまま）
  * どの鍵かが分かる最小限の表示（頭の形）は、この欄だけに出す。
  */
 function HelperForm({ ctx }: { ctx: AppContextX }) {
@@ -684,9 +619,9 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
   const hint = !settings.enabled
     ? HELPER_WORDS.off!
     : !settings.anthropicKey
-      ? 'キーを入力すると、受付を始めます'
+      ? 'APIキーを入力すると、受付が始まります'
       : state === 'off'
-        ? 'まだ始めていません。スイッチをオンにし直すと始めます'
+        ? 'まだ受付を始めていません。スイッチを一度オフにして、もう一度オンにしてください'
         : (HELPER_WORDS[state] ?? '');
 
   const test = async () => {
@@ -710,7 +645,7 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
     else helper.stop();
   };
 
-  const line = (name: string, r: SelfTestReport['reader']) => (r.ok ? `${name}：つながりました` : `${name}：つながりません${r.detail ? `。${r.detail}` : ''}`);
+  const line = (name: string, r: SelfTestReport['reader']) => (r.ok ? `${name}：接続できました` : `${name}：接続できません${r.detail ? `。${r.detail}` : ''}`);
 
   return (
     <section class={h.helperTop} data-testid="host-helper" data-ready={ready ? 'true' : 'false'}>
@@ -722,10 +657,10 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
       </div>
       {ready ? (
         <p class={h.helperState} role="status" data-testid="helper-state">
-          受付中です{working > 0 ? `。いま${working}件のリクエストを処理しています` : '。メンバーが言葉でたのめます'}
+          受付中です{working > 0 ? `。${working}件のリクエストを処理しています` : '。メンバーが言葉でリクエストできます'}
         </p>
       ) : (
-        <p class={h.note}>キーを入れると、メンバー全員が「言葉でたのむ」を使えるようになります。キーはこのパソコンの中にだけ保存されます</p>
+        <p class={h.note}>APIキーを入力すると、メンバー全員が「言葉でリクエスト」を使えるようになります。APIキーは、このパソコンにだけ保存されます</p>
       )}
       <p class={h.helperKeep}>
         <Icon name="alert" size={15} />
@@ -734,17 +669,17 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
       {ready && !showForm ? (
         <div class={h.row}>
           <Button size="sm" variant="quiet" onClick={() => setShowForm(true)} data-testid="helper-edit">
-            キーを変更
+            APIキーを変更
           </Button>
         </div>
       ) : (
         <>
-          <TextField type="password" reveal label="案を考える側のキー" hint="sk-ant- で始まるキー" value={reader} onInput={setReader} data-testid="key-reader" />
-          <TextField type="password" reveal label="絵を描く側のキー" hint="sk-proj- か sk- で始まるキー" value={painter} onInput={setPainter} data-testid="key-painter" />
+          <TextField type="password" reveal label="Anthropic の APIキー" hint="sk-ant- で始まるキー" value={reader} onInput={setReader} data-testid="key-reader" />
+          <TextField type="password" reveal label="OpenAI の APIキー" hint="sk-proj- か sk- で始まるキー" value={painter} onInput={setPainter} data-testid="key-painter" />
           {swapped !== 'none' && (
             <div class={h.keySwap} role="status" data-testid="key-swap">
               <Icon name="alert" size={16} />
-              <span>{swapped === 'reader' ? 'これは絵を描く側のキーのようです。入れ替えますか？' : 'これは案を考える側のキーのようです。入れ替えますか？'}</span>
+              <span>{swapped === 'reader' ? 'これは OpenAI の APIキーのようです。入れ替えますか？' : 'これは Anthropic の APIキーのようです。入れ替えますか？'}</span>
               <Button
                 size="sm"
                 variant="plain"
@@ -761,26 +696,26 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
           )}
           <div class={h.row}>
             <Button size="sm" variant="plain" icon="check" busy={testing} onClick={() => void test()} disabled={!reader.trim() && !painter.trim()} data-testid="helper-test">
-              つながるか確かめる
+              接続を確認
             </Button>
             {dirty && (
               <Button size="sm" variant="quiet" onClick={save}>
-                キーを保存
+                APIキーを保存
               </Button>
             )}
           </div>
           {testing && (
             <p class={h.note}>
-              <Spinner size={14} /> 確かめています…
+              <Spinner size={14} /> 確認しています…
             </p>
           )}
           {report && (
             <ul class={h.testList} data-testid="self-test">
-              <li data-ok={report.reader.ok ? 'true' : 'false'}>{line('案を考える側', report.reader)}</li>
-              <li data-ok={report.painter.ok ? 'true' : 'false'}>{line('絵を描く側', report.painter)}</li>
+              <li data-ok={report.reader.ok ? 'true' : 'false'}>{line('Anthropic', report.reader)}</li>
+              <li data-ok={report.painter.ok ? 'true' : 'false'}>{line('OpenAI', report.painter)}</li>
             </ul>
           )}
-          <p class={h.helperMock}>練習用に試すときは、2つの欄に mock と入れます（案は決まった見本になります）</p>
+          <p class={h.helperMock}>練習で試すときは、2つの欄に mock と入力します（決まった見本の案が届きます）</p>
         </>
       )}
       <div class={h.lock}>
@@ -806,12 +741,11 @@ export function keyMixup(reader: string, painter: string): 'reader' | 'painter' 
 
 // ───── 設定: 書き出しとバックアップ ─────
 
+/** ファイルへの書き出し・読み込みと PDF は「仕上げ」のタブにある（2 か所に置かない）。ここは自動のバックアップだけ */
 function ExportSection({ ctx }: { ctx: AppContextX }) {
   return (
-    <Section title="書き出しとバックアップ" testid="host-export">
-      <ProjectControls ctx={ctx} testid="host-project" />
+    <Section title="バックアップ" testid="host-export">
       <BackupBox ctx={ctx} />
-      <p class={`${h.note} ${h.after}`}>PDFは「仕上げ」のタブで作成します</p>
     </Section>
   );
 }

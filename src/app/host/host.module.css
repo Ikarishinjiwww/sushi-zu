@@ -430,7 +430,7 @@
   flex: 1 1 auto;
 }
 
-/* ── いちばん上: 言葉でたのむ を使えるようにする ── */
+/* ── いちばん上: 「言葉でリクエスト」を使えるようにする ── */
 .helperTop {
   margin: 0 0 14px;
   padding: 16px 16px 12px;
@@ -493,18 +493,4 @@
   margin: 0;
   font-size: var(--ui-fs-11);
   color: var(--ui-ink-3);
-}
-.names {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-top: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--ui-hair);
-}
-.namesLabel {
-  margin: 0;
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-  color: var(--ui-ink);
 }

@@ -22,7 +22,7 @@ import { BLOCK_IDS } from '../contracts/content.ts';
 import type { BlockId, TitleVariantId } from '../contracts/content.ts';
 import { JOB_IDS, SLOT_IDS, STICKER_LIMITS, makeDesign, normalizeBlockScale, normalizeDesign, normalizeLayout, remapPageStickers, sanitizeTheme } from '../contracts/design.ts';
 import type { DesignState, JobId, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from '../contracts/design.ts';
-import { HISTORY_KEEP, LOCK_TTL_MS, P } from '../contracts/room.ts';
+import { HISTORY_KEEP, HOST_AVATAR, LOCK_TTL_MS, P, SUSHI_AVATARS } from '../contracts/room.ts';
 import type {
   ArtStyle,
   Cursor,
@@ -35,6 +35,7 @@ import type {
   Snapshot,
   VoteTopic,
   VoteValue,
+  SushiAvatar,
 } from '../contracts/room.ts';
 import type { DeepPartial, OpenRoomOptions, Profile, ProjectFile, RoomLink, RoomStore, StickerInput, StickerPatch } from '../contracts/store.ts';
 import type { SyncAdapter, SyncStatus, Unsubscribe } from '../contracts/sync.ts';
@@ -168,7 +169,6 @@ const UNDO_OFFLINE = 'オフラインのため、元に戻せませんでした'
 
 const FLAG_LABEL = {
   anata: { true: 'シール欄を表示', false: 'シール欄を非表示に' },
-  participantNames: { sushi: '協力者の呼び方をすしの名前に変更', letter: '協力者の呼び方をアルファベットに変更' },
 } as const;
 
 const TITLE_LABEL: Record<TitleVariantId, string> = { toi: '問いかけ', ketsuron: '結論', katari: '語り' };
@@ -1183,6 +1183,39 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     });
   }, TICK_MS);
 
+  /**
+   * 'shari' はホスト（と、ホストのつないだスマホ）だけのもの。
+   * まだ分からないとき（ルームの情報が届いていない・ホストを引きつぐ途中）は null。
+   * 読みこみ直しでは情報が届く前に join が呼ばれるので、そこで決めつけると、ホスト本人のシャリが外れてしまう。
+   */
+  function mayUseHostAvatar(m: Pick<Member, 'owner'>): boolean | null {
+    const host = meta.value?.hostUid;
+    if (claiming.value || !host) return null;
+    return (m.owner ?? uid) === host;
+  }
+
+  /** ほかの人が使っていない、最初のアバター（ぜんぶ使われていれば 'maguro'） */
+  function freeAvatar(): SushiAvatar {
+    const used = new Set(members.peek().filter((x) => x.uid !== uid).map((x) => x.avatar));
+    return SUSHI_AVATARS.find((k) => !used.has(k)) ?? 'maguro';
+  }
+
+  // 情報が届いてからホストでないと分かった・ホストがほかの人に移った: 'shari' を、空いているアバターに替える。
+  // 届いた知らせの途中で書くと、知らせている側の書きこみに上書きされて消えることがある（自分だけ替わって、ほかの人には shari のまま見える）。
+  // 知らせが終わってから、もう一度確かめて書く
+  const lostHostAvatar = (): boolean => {
+    const m = joined.value;
+    return !!m && m.avatar === HOST_AVATAR && phase.value === 'ready' && mayUseHostAvatar(m) === false;
+  };
+  unsubs.push(
+    effect(() => {
+      if (!lostHostAvatar()) return;
+      later(0, () => {
+        if (untracked(lostHostAvatar)) store.updateProfile({ avatar: freeAvatar() });
+      });
+    }),
+  );
+
   function healMember(): void {
     const m = joined.peek();
     if (!m || membersMap.peek()[uid] || adapterStatus.peek() !== 'online') return;
@@ -1484,6 +1517,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       // 入り直し（名前を変えて join し直す）でも、いま開いているタブは残す
       const tab0 = wantTab ?? joined.peek()?.tab;
       if (tab0 && !m.owner) m.tab = tab0;
+      if (m.avatar === HOST_AVATAR && mayUseHostAvatar(m) === false) m.avatar = freeAvatar();
       joined.value = m;
       ax.removeOnDisconnect(P.member(uid));
       await wSet(P.member(uid), m);
@@ -1498,7 +1532,8 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         const p = rec(patch);
         const next: Member = { ...cur };
         if ('name' in p) next.name = cleanText(p.name, NAME_MAX) || cur.name;
-        if (isAvatar(p.avatar)) next.avatar = p.avatar;
+        // ホストでない人が 'shari' を選んでも、いまのアバターのまま
+        if (isAvatar(p.avatar) && (p.avatar !== HOST_AVATAR || mayUseHostAvatar(cur) !== false)) next.avatar = p.avatar;
         if (p.device === 'pc' || p.device === 'phone') next.device = p.device;
         if (jsonEqual(cur, next)) return;
         joined.value = next;
@@ -1849,9 +1884,10 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
 
     setFlag(key, value) {
       safe(() => {
-        if (!editable() || (key !== 'anata' && key !== 'participantNames')) return;
+        // participantNames はいつも 'letter'（A・B・C）。頼まれても何もしない
+        if (!editable() || key !== 'anata') return;
         const d = design.peek();
-        const labels = FLAG_LABEL[key] as Record<string, string>;
+        const labels: Record<string, string> = FLAG_LABEL.anata;
         commitDesign({ ...d, flags: { ...d.flags, [key]: value } }, (n) => ({ [`${P.flags}/${key}`]: n.flags[key] }), {
           kind: 'flag',
           label: labels[String(value)] ?? '表示を変更',
@@ -2141,13 +2177,13 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
 
     // ───── 素材 ─────
     async addAsset(info: { kind: AssetKind; label: string; mock: boolean; reqId?: string; lineArt?: boolean }, images: CutoutResult): Promise<string> {
-      if (destroyed) throw new Error('ルームが閉じています。もう一度開いてください。');
+      if (destroyed) throw new Error('ルームが閉じています。もう一度開いてください');
       // スタンプ（reqId が「stamp:」で始まる素材）は、自分たちの絵の枠とは別に数える（色ちがいで枠を食わないように）
       const isStamp = typeof info?.reqId === 'string' && info.reqId.startsWith('stamp:');
       const all = Object.values(assetsMap.peek());
       const stamps = all.filter((a) => typeof a.reqId === 'string' && a.reqId.startsWith('stamp:')).length;
       if (isStamp ? stamps >= STAMP_ASSETS_MAX : all.length - stamps >= ASSET_LIMITS.maxAssets) {
-        throw new Error(`イラストは${ASSET_LIMITS.maxAssets}個までです。使わないイラストを削除してから追加してください。`);
+        throw new Error(`イラストは${ASSET_LIMITS.maxAssets}個までです。使わないイラストを削除してから追加してください`);
       }
       const im = rec(images);
       const why = checkThumb(im.thumb) ?? checkAssetData(im.screen, ASSET_LIMITS.screen, '画面用') ?? checkAssetData(im.orig, ASSET_LIMITS.orig, '印刷用');

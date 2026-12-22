@@ -4,7 +4,7 @@
 import { useComputed } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Profile, RoomStore } from '../../contracts/store.ts';
-import type { SushiAvatar } from '../../contracts/room.ts';
+import { HOST_AVATAR, type SushiAvatar } from '../../contracts/room.ts';
 import { Button, EmptyState, JoinScreen, Spinner, Sushi, countChars } from '../../ui/index.ts';
 import { NAME_MAX, cleanName, detectDevice, goLanding, prefillProfile } from '../boot.ts';
 import s from '../app.module.css';
@@ -33,7 +33,7 @@ export function Waiting({ text = 'ルームを開いています', slowText }: {
 }
 
 /** 練習用のルーム（ひとりで試す）だと、いつも出しておく 1 行 */
-export const PRACTICE_NOTE = 'ひとりで試すモードです。ほかのパソコンからは入れません（このブラウザの別のタブでは開けます）';
+export const PRACTICE_NOTE = 'ひとりで試すモードです。ほかのパソコンからは参加できません（このブラウザの別のタブでは開けます）';
 
 /**
  * ルームが見つからない。練習用のルーム（つなぐ先の入っていないリンク）は、作ったブラウザの中にしか無いので、
@@ -47,7 +47,7 @@ export function Missing({ practice = false }: { practice?: boolean }) {
           title={practice ? '練習用のルームのリンクです' : 'ルームが見つかりません'}
           text={
             practice
-              ? '作ったパソコンの同じブラウザでしか開けません'
+              ? '作成したパソコンの、同じブラウザでしか開けません'
               : 'リンクが途中で切れている可能性があります。受け取ったリンクをもう一度開いてください'
           }
           action={
@@ -64,7 +64,16 @@ export function Missing({ practice = false }: { practice?: boolean }) {
 export function Join({ store, onJoined, practice = false }: { store: RoomStore; onJoined: (p: Profile) => void; practice?: boolean }) {
   const pre = useRef(prefillProfile(store.roomId, store.uid));
   const [name, setName] = useState(pre.current.name);
-  const [avatar, setAvatar] = useState<SushiAvatar | null>(pre.current.avatar);
+  // ホストには、はじめからシャリを選んでおく（ほかに変えてもよい）。メンバーの画面には出さない
+  const isHost = store.isHost.value;
+  const [avatar, setAvatar] = useState<SushiAvatar | null>(() => (store.isHost.peek() ? HOST_AVATAR : pre.current.avatar === HOST_AVATAR ? null : pre.current.avatar));
+  const picked = useRef(false);
+  useEffect(() => {
+    // ホストかどうかは、ルームの情報が届いてから・引き継いでから分かることがある
+    if (isHost) {
+      if (!picked.current) setAvatar(HOST_AVATAR);
+    } else setAvatar((a) => (a === HOST_AVATAR ? null : a));
+  }, [isHost]);
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
 
@@ -101,11 +110,15 @@ export function Join({ store, onJoined, practice = false }: { store: RoomStore; 
         name={name}
         onName={setName}
         avatar={avatar}
-        onAvatar={setAvatar}
+        onAvatar={(k) => {
+          picked.current = true;
+          setAvatar(k);
+        }}
+        host={isHost}
         taken={taken}
         onJoin={() => void join()}
         busy={busy}
-        roomNote={count > 0 ? `いま${count}人が参加中です` : undefined}
+        roomNote={count > 0 ? `${count}人が参加中です` : undefined}
         practiceNote={practice ? PRACTICE_NOTE : undefined}
       />
     </div>

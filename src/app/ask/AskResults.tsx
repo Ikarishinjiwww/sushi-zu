@@ -349,7 +349,7 @@ function ThemeResult({ ctx, req, card, index }: { ctx: AppContextX; req: AiReque
           <span class={s.optLabel}>{card.label}</span>
           {card.hint && <span class={s.optHint}>{card.hint}</span>}
           {applied && <span class={s.optHint}>いまのスタイル</span>}
-          {!canEdit && <span class={s.optHint}>閲覧のみ（いまは変更できません）</span>}
+          {!canEdit && <span class={s.optHint}>閲覧のみ（今は変更できません）</span>}
         </span>
       </button>
       <span class={s.optFoot}>

@@ -58,6 +58,6 @@ export function lookItems(base: ThemeTokens, applied: ThemeTokens, what: LookWha
 
 /** カードの上に出す、ひとことの案内 */
 export function lookLead(base: ThemeTokens, what: LookWhat): string {
-  const name = base.name ? `スタイル「${base.name}」` : 'いまのスタイル';
-  return what === 'color' ? `${name}のまま、色だけを替えます。` : `${name}のまま、フォントだけを替えます。`;
+  const name = base.name ? `スタイル「${base.name}」` : '今のスタイル';
+  return what === 'color' ? `${name}のまま、色だけを変えます。` : `${name}のまま、フォントだけを変えます。`;
 }

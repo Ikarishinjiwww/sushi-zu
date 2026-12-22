@@ -5,6 +5,15 @@ import { cx } from '../util.ts';
 import { Icon } from '../art/icons.tsx';
 import s from './panel.module.css';
 
+/** タブの名前の下の 1 行（〔使い方〕の「詳しい説明」も、同じ文を使う） */
+export const TAB_LINES: Partial<Record<MissionId, string>> = {
+  daimoku: '3つの案から、投票で決めます',
+  narabe: '用紙の向きと、ブロックの並べ方を決めます',
+  funiki: '色・フォント・形を決めます',
+  sushi: 'イラストやスタンプを追加します',
+  shiage: '印刷の前に確認して、PDFを作ります',
+};
+
 export interface PanelShellProps {
   /** どのミッションの道具か（お皿と番号が付く）。無ければ title だけ */
   mission?: MissionId;
@@ -56,8 +65,9 @@ function Kicker({ text }: { text: string }) {
  */
 export function PanelShell({ mission, title, goal, peek, children, primary, primaryNote, who, kicker, guide, ask, class: cls, ...rest }: PanelShellProps) {
   // 作り直し 2: タブはどれからでも開けるので、「ステップ4/6」の番号は出さない（kicker を渡されたときだけ出す）
-  void mission;
   const label = kicker;
+  // タブの説明は、この 1 行だけ（AI-FIRST 8-4）。5 つのタブの文は、ここに 1 か所
+  const line = (mission && TAB_LINES[mission]) || goal;
   return (
     <aside class={cx(s.panel, cls)} aria-label={title} {...rest}>
       <div class={s.head} data-guide="panel-head">
@@ -65,7 +75,7 @@ export function PanelShell({ mission, title, goal, peek, children, primary, prim
           {label && <Kicker text={label} />}
           <h2 class={s.title}>{title}</h2>
         </div>
-        {goal && <p class={s.goal}>{goal}</p>}
+        {line && <p class={s.goal}>{line}</p>}
         {who && (
           <p class={s.who}>
             <Icon name="people" size={14} stroke={2.4} />

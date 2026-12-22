@@ -73,7 +73,7 @@ export const SAY = {
   stopped: '途中で止まりました。もう一度リクエストしてください',
   'no-picture': 'イラストを描けませんでした。少し待ってから、もう一度お試しください',
   'bad-picture': 'イラストをきれいに描けませんでした。もう一度リクエストしてください',
-  expired: '待っているあいだに時間切れになりました。もう一度リクエストしてください',
+  expired: '待っている間に時間切れになりました。もう一度リクエストしてください',
   'no-arrange': 'この用紙では、うまく並べられませんでした。言葉を変えて、もう一度お試しください',
 } as const satisfies Record<FailureCode, string>;
 
@@ -103,5 +103,5 @@ export const SELF_TEST_SAY = {
   timeout: '接続できません（時間切れ）',
   noModel: 'このキーでは、必要な機能を利用できません',
   noKey: 'APIキーが入力されていません',
-  other: 'うまく確認できませんでした',
+  other: '確認できませんでした',
 } as const;

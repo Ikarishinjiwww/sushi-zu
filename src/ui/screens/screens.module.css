@@ -284,6 +284,10 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px 6px;
 }
+/* ホスト（シャリを入れて 9 つ）は 5 列。段を増やさない（低い画面でもカードが収まる） */
+.picks5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
 .pick {
   box-sizing: border-box;
   display: flex;

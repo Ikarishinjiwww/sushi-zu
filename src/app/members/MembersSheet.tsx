@@ -1,13 +1,13 @@
 /**
- * メンバーの窓（右の引き出し）。上から:
+ * メンバー一覧（右の引き出し）。上から:
  *   （ホストがルームを作った直後の 1 回だけ）「招待リンクをメンバーに送ってください」
  *   メンバー … 来た人のすし。自分には「あなた」と〔変更〕（名前とアイコン）。スマホがつながっている人には小さいスマホの印
  *   メンバーを招待 … 〔招待リンクをコピー〕〔QRコードを表示〕。練習用のルームなら、その 1 行
- *   自分のスマホをカメラとしてつなぐ … QR（読んだスマホは、別のメンバーにならず、自分のカメラになる）
+ *   自分のスマホをカメラとして接続 … QR（読んだスマホは、別のメンバーにならず、自分のカメラになる）
  */
 import { useComputed } from '@preact/signals';
 import { useState } from 'preact/hooks';
-import { SUSHI_AVATARS, SUSHI_LABEL, type SushiAvatar } from '../../contracts/room.ts';
+import { HOST_AVATAR, SUSHI_AVATARS, SUSHI_LABEL, type SushiAvatar } from '../../contracts/room.ts';
 import { Button, copyText, Dialog, Icon, QRCard, Sheet, Sushi, TextField, countChars } from '../../ui/index.ts';
 import type { MemberView } from '../../ui/index.ts';
 import { NAME_MAX, cleanName, rememberJoined } from '../boot.ts';
@@ -25,7 +25,7 @@ export interface MembersSheetProps {
 }
 
 /** 練習用のルーム（つなぐ先の入っていないリンク）。作ったブラウザの中にしか無い */
-const PRACTICE_LINE = 'ひとりで試すモードです。ほかのパソコンからは入れません（このブラウザの別のタブでは開けます）';
+const PRACTICE_LINE = 'ひとりで試すモードです。ほかのパソコンからは参加できません（このブラウザの別のタブでは開けます）';
 
 async function copyInvite(ctx: AppContextX): Promise<void> {
   if (await copyText(ctx.inviteUrl)) {
@@ -51,7 +51,7 @@ export function MembersSheet({ ctx, open, onClose, firstRun = false }: MembersSh
 
   return (
     <>
-      <Sheet open={open} onClose={onClose} title="メンバー" lead={<Icon name="people" size={22} />} width={400} data-testid="members-sheet">
+      <Sheet open={open} onClose={onClose} title="メンバー一覧" lead={<Icon name="people" size={22} />} width={400} data-testid="members-sheet">
         {firstRun && (
           <p class={m.first} data-testid="members-first">
             <Icon name="link" size={18} />
@@ -61,7 +61,7 @@ export function MembersSheet({ ctx, open, onClose, firstRun = false }: MembersSh
 
         <section class={m.sec}>
           <div class={m.secHead}>
-            <h3 class={m.secTitle}>メンバー</h3>
+            <h3 class={m.secTitle}>参加中のメンバー</h3>
             <span class={m.secNote}>{members.length}人</span>
           </div>
           <MemberGrid members={members} onEditMe={me ? () => setEditing(true) : undefined} />
@@ -90,10 +90,10 @@ export function MembersSheet({ ctx, open, onClose, firstRun = false }: MembersSh
         {me && (
           <section class={m.sec}>
             <div class={m.secHead}>
-              <h3 class={m.secTitle}>自分のスマホをカメラとしてつなぐ</h3>
-              {myCamera && <span class={m.secNote}>つながっています</span>}
+              <h3 class={m.secTitle}>自分のスマホをカメラとして接続</h3>
+              {myCamera && <span class={m.secNote}>接続中</span>}
             </div>
-            <p class={m.lead}>紙に描いた絵をスマホで撮ると、あなたのイラストとして追加されます。メンバーの人数には入りません</p>
+            <p class={m.lead}>紙に描いた絵をスマホで撮影すると、あなたのイラストとして追加されます。スマホはメンバーの人数に含まれません</p>
             {cam ? (
               <div class={m.camBox} data-testid="members-cam-qr">
                 <QRCard url={camUrl} size={168} caption="スマホのカメラで読み取ってください" />
@@ -129,14 +129,14 @@ function MemberGrid({ members, onEditMe }: { members: MemberView[]; onEditMe?: (
             <Sushi kind={x.avatar} size={38} />
             {x.device === 'phone' && !x.camera && <span class={m.device}>スマホ</span>}
             {x.camera && (
-              <span class={m.camera} title="スマホとつながっています">
+              <span class={m.camera} title="スマホと接続中">
                 <Icon name="phone" size={11} stroke={2.6} />
               </span>
             )}
           </span>
           <span class={m.name} title={x.name}>
             {x.name}
-            {x.camera && <span class="ui-visually-hidden">（スマホとつながっています）</span>}
+            {x.camera && <span class="ui-visually-hidden">（スマホと接続中）</span>}
           </span>
           <span class={m.sub}>
             {x.me ? <b class={m.meTag}>あなた</b> : x.host ? 'ホスト' : SUSHI_LABEL[x.avatar]}
@@ -189,7 +189,8 @@ function EditMe({ ctx, onClose }: { ctx: AppContextX; onClose: () => void }) {
     >
       <TextField label="名前" value={name} onInput={setName} max={NAME_MAX} onEnter={save} hint="ニックネームでOK" />
       <div class={m.picks} role="radiogroup" aria-label="アイコン">
-        {SUSHI_AVATARS.map((k) => {
+        {/* シャリは、ホストにだけ */}
+        {(store.isHost.value ? [HOST_AVATAR, ...SUSHI_AVATARS] : SUSHI_AVATARS).map((k) => {
           const who = taken[k];
           return (
             <button

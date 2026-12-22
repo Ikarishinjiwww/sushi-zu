@@ -27,7 +27,7 @@ function PanelHost({ ctx }: { ctx: AppContextX }) {
     return (
       <ErrorBoundary where="board" key="board">
         <div class={s.panelSlot} data-panel="board" data-testid="panel-slot">
-          <Board ctx={ctx} backLabel={`${name}にもどる`} onBack={() => (ctx.board.value = null)} />
+          <Board ctx={ctx} backLabel={`${name}に戻る`} onBack={() => (ctx.board.value = null)} />
         </div>
       </ErrorBoundary>
     );

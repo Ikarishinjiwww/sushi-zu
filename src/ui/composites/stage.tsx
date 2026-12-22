@@ -335,8 +335,8 @@ export function TryBar({ what, onApply, onCancel, busy, applyDisabled, step, onC
         <span class={s.tryText}>
           {/* 折り返すときは 2 つのかたまりの間だけ（3 行に崩れない） */}
           <span class={s.tryMain}>
-            <span class={s.nw}>プレビュー中：</span>
-            <span class={s.nw}>自分にだけ見えています</span>
+            <span class={s.nw}>プレビュー中</span>
+            <span class={s.nw}>（自分の画面だけ）</span>
           </span>
           {what && <span class={s.trySub}>{what}</span>}
         </span>
@@ -358,7 +358,7 @@ export function TryBar({ what, onApply, onCancel, busy, applyDisabled, step, onC
       )}
       <span class={s.tryActions}>
         {onCompare && (
-          <Tooltip text="押しているあいだ、反映前のポスターを表示します">
+          <Tooltip text="押している間、反映前のポスターを表示します">
             <button
               type="button"
               class={cx(s.compare, comparing && s.compareOn)}

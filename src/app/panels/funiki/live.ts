@@ -25,7 +25,7 @@ export function liveCtx(ctx: AppContextX): AppContextX {
   const live = Object.create(ctx) as AppContextX;
   live.tryOut = (st: TryState) => {
     if (!ctx.store.canEdit.peek()) {
-      ctx.toast({ text: 'いまは変更できません（閲覧のみ）', tone: 'info', ttl: 3000 });
+      ctx.toast({ text: '今は変更できません（閲覧のみ）', tone: 'info', ttl: 3000 });
       return;
     }
     ctx.tryOut({ ...st, peek: true, step: undefined });

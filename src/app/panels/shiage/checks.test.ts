@@ -45,9 +45,9 @@ describe('しあげのチェック', () => {
   });
   it('はみ出しの直し方: 道があれば〔紙におさめる〕、無ければ、ほかの道をえらぶ', () => {
     const a = byId(evaluateChecks({ metrics: m({ overflowY: 120 }), source: 'file', titleDecided: true, fitPlan: 'fits' })).fits!;
-    expect(a.sub).toBe('はみ出しは3.2cmです。「レイアウト」の「はみ出しを自動調整」で直せます');
+    expect(a.sub).toBe('はみ出しは3.2cmです。ポスターの左下の「自動調整」で直せます');
     const b = byId(evaluateChecks({ metrics: m({ overflowY: 120 }), source: 'file', titleDecided: true, fitPlan: 'options' })).fits!;
-    expect(b.sub).toBe('はみ出しは3.2cmです。「レイアウト」でほかの方法を選んでください');
+    expect(b.sub).toBe('はみ出しは3.2cmです。大きくしたブロックを小さくするか、用紙の向きを変えてください');
   });
   it('ちょうど 0 ははみ出していない・ちょうど 9mm はよい', () => {
     const r = byId(evaluateChecks({ metrics: m({ overflowY: 0, minBodyMm: 9 }), source: 'shared', titleDecided: true }));

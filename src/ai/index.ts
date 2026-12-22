@@ -87,7 +87,7 @@ export interface HelperDeps {
   now?: () => number;
   storage?: Storage;
   tuning?: Partial<HelperTuning>;
-  /** タッチの見本の参照（public/art-styles/ref/<id>.webp）を読む。テストで差しかえる */
+  /** 画風の見本の参照（public/art-styles/ref/<id>.webp）を読む。テストで差しかえる */
   loadSample?: (id: string, signal: AbortSignal) => Promise<string | null>;
   /** 門番が測った値（確かめ用のページ・テストだけが使う） */
   onGate?: (info: GateInfo) => void;

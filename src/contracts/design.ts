@@ -662,7 +662,8 @@ export function normalizeDesign(input: unknown, fallback: DesignState): DesignSt
     figure: { maxScale: clampNum(rec(d.figure).maxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, fallback.figure.maxScale) },
     flags: {
       anata: typeof flags.anata === 'boolean' ? flags.anata : fallback.flags.anata,
-      participantNames: oneOf(flags.participantNames, ['letter', 'sushi'] as const, fallback.flags.participantNames),
+      // 協力者は、いつも A・B・C で出す（切りかえの欄はやめた）。前に「すしの名前」にしたルームや保存を開いても、A・B・C になる
+      participantNames: 'letter',
     },
     slots,
     stickers,

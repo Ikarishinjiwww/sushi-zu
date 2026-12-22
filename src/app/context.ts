@@ -571,6 +571,8 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     board,
     sketchOpen,
     openSketch() {
+      // 案のボードが開いていると、イラストのタブ（写真の窓を持っている）が出ていないので、先に閉じる
+      board.value = null;
       panel.value = 'sushi';
       sketchOpen.value += 1;
     },

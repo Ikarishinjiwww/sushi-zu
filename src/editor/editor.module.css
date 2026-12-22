@@ -35,14 +35,20 @@
 /* 紙の影（画面の大きさで一定。紙の後ろ） */
 .shadow {
   position: absolute;
-  left: var(--ed-sx, 0);
-  top: var(--ed-sy, 0);
-  width: var(--ed-sw, 0);
-  height: var(--ed-sh, 0);
+  left: 0;
+  top: 0;
   box-shadow: var(--ui-lift-poster, 0 10px 30px rgba(0, 0, 0, 0.2));
   pointer-events: none;
 }
 
+/* 動いているあいだだけ、紙をまとめて拡大・移動する層（controller の paintView が書く） */
+.cam {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
 .world {
   position: absolute;
   left: 0;
@@ -68,10 +74,8 @@
 /* 紙のふち: 白い紙が白っぽい台でも見えるように */
 .edge {
   position: absolute;
-  left: var(--ed-sx, 0);
-  top: var(--ed-sy, 0);
-  width: var(--ed-sw, 0);
-  height: var(--ed-sh, 0);
+  left: 0;
+  top: 0;
   box-shadow: 0 0 0 1px rgba(30, 32, 40, 0.1);
   pointer-events: none;
 }
@@ -82,24 +86,6 @@
   height: 0;
   border-top: 2px dashed var(--ui-danger, #c0354f);
   pointer-events: none;
-}
-.spillTag {
-  position: absolute;
-  /* 浮いている部品と重なるときは、PosterEditor の SpillTag が上へずらす（--ed-spill-dy） */
-  transform: translate(calc(-50% + var(--ed-spill-dx, 0px)), var(--ed-spill-dy, 0px));
-  transition: transform 180ms var(--ui-ease, ease);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: var(--ui-r-pill, 999px);
-  background: var(--ui-danger, #c0354f);
-  color: #fff;
-  font-size: var(--ui-fs-13, 13.5px);
-  font-weight: 700;
-  white-space: nowrap;
-  box-shadow: var(--ui-lift-2);
 }
 
 /* ───── ならべかえ ───── */
@@ -895,4 +881,43 @@
 .tools {
   white-space: nowrap;
   flex-wrap: nowrap;
+}
+
+/* 紙に重ねた印の層。移動のあいだはこの層ごとずらし、拡大のあいだは引っこめる（止まったら描き直して出す） */
+.marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: opacity 140ms var(--ui-ease, ease-out);
+}
+.marks[data-mode='shift'] {
+  will-change: transform;
+}
+.marks[data-mode='away'] {
+  opacity: 0;
+  visibility: hidden;
+  transition: none;
+}
+.marks[data-mode='away'] * {
+  pointer-events: none;
+}
+/* 拡大のあいだ、選んでいるものについて動く枠 */
+.live {
+  position: absolute;
+  left: 0;
+  top: 0;
+  visibility: hidden;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 3px var(--ed-ink);
+  pointer-events: none;
+}
+.live[data-on='1'] {
+  visibility: visible;
+}
+/* cam の外の箱（controller の holdRoll） */
+.roll {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
 }

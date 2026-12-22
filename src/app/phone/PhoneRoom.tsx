@@ -23,7 +23,7 @@ import ph from './phone.module.css';
 
 /** スマホの「？」の「困ったときは」（スマホでできることだけ） */
 export const PHONE_FAQ: readonly HelpFaq[] = [
-  { q: '撮ったイラストはどこに行く？', a: 'パソコンのイラスト一覧に追加されます。ポスターへの配置はパソコンで行います' },
+  { q: '撮影したイラストはどこにある？', a: 'パソコンのイラスト一覧に追加されます。ポスターにはパソコンで配置できます' },
   { q: 'うまく切り抜けない', a: '白い紙に濃いペンで描いて、明るい場所で真上から撮影してください' },
   { q: '画面が動かなくなった', a: 'ページを再読み込みしてください。続きから再開できます' },
 ];
@@ -70,7 +70,7 @@ export function PhoneRoom({ ctx }: { ctx: AppContextX }) {
  *   スマホだけのメンバー … ポスター →〔イラストを撮影〕→（まだ決まっていなければ）タイトルと用紙の向きの投票
  */
 function PhoneMain({ ctx, me, locked, companion, onShoot, onHelp }: { ctx: AppContextX; me: { kind: SushiAvatar; name: string }; mission: MissionId; locked: boolean; companion: boolean; onShoot: () => void; onHelp: () => void }) {
-  const blocked = locked ? 'ホストがロック中です。編集はできません' : undefined;
+  const blocked = locked ? 'ホストが編集をロックしています' : undefined;
   const sheet = (
     <ErrorBoundary where="phone:sheet">
       <PhoneSection title="ポスター">
@@ -97,7 +97,7 @@ function PhoneMain({ ctx, me, locked, companion, onShoot, onHelp }: { ctx: AppCo
           <Button variant="primary" size="lg" block icon={locked ? 'lock' : 'camera'} disabled={locked} onClick={onShoot} data-testid="shoot">
             イラストを撮影
           </Button>
-          {blocked ? <p class={ph.blocked}>{blocked}</p> : <p class={ph.shootNote}>紙に描いた絵を撮ると、まわりを切り抜いてイラスト一覧に追加します</p>}
+          {blocked ? <p class={ph.blocked}>{blocked}</p> : <p class={ph.shootNote}>紙に描いた絵を撮影すると、周りを切り抜いてイラスト一覧に追加します</p>}
         </div>
         {title ? (
           <p class={ph.decided} role="status" data-testid="phone-decided">
@@ -151,7 +151,7 @@ function PhoneOrientVote({ ctx }: { ctx: AppContextX }) {
             <span class={ph.orientPaper} data-o={o} aria-hidden="true" />
             <span class={ph.orientName}>{o === 'landscape' ? '横向き' : '縦向き'}</span>
             <span class={ph.orientMeta}>
-              {counts[o]}票{now === o ? '・いまの向き' : ''}
+              {counts[o]}票{now === o ? '・今の向き' : ''}
             </span>
             <span class={ph.orientAct}>{mine === o ? '投票済み' : '投票する'}</span>
           </button>
@@ -251,7 +251,7 @@ function PhoneVote({ ctx }: { ctx: AppContextX }) {
       {tryingId && (
         <div class={s.phoneTry}>
           <span>
-            <Icon name="eye" size={16} /> 上のポスターで、自分だけにプレビュー中です
+            <Icon name="eye" size={16} /> プレビュー中（自分の画面だけ）
           </span>
           <Button size="sm" variant="quiet" onClick={() => ctx.stopTrying()}>
             やめる
@@ -391,8 +391,8 @@ function CutoutSeam({ ctx, onClose, me, mission }: { ctx: AppContextX; onClose: 
         <PhoneBar me={me} mission={mission} />
         <div class={s.phoneFallbackBody}>
           <EmptyState
-            title="撮影機能はまもなく使えます"
-            text="準備中です。紙に描いたイラストは、そのまま手元に置いておいてください"
+            title="撮影機能を準備しています"
+            text="もう少しお待ちください。描いた絵は、手元に置いておいてください"
             action={
               <Button variant="primary" icon="arrowBack" onClick={onClose}>
                 戻る
