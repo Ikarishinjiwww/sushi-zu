@@ -142,15 +142,16 @@ function packNow(ctx: Pick<WorkContext, 'pack'>): ContentPack | null {
   }
 }
 
-/** 本物として渡された内容包（render が、これで絵を作らないため） */
+/** 部屋で見せている、マスクしていない内容包（render が、これで絵を作らないため。見本も、直した文が重なっていることがあるので同じ） */
 const realPacks = new WeakSet<ContentPack>();
 
 /**
  * 送る直前の確かめ: 道具が組んだ文字の中に、内容包の本文が入っていたら、送らずに止める。
  * メンバーが自分で入力した文字（リクエストの言葉・イラストの名前）は見ない。
+ * 公開の見本（kind: 'dummy'）には掛けない: 守るものが無く、置き文字も同じすしの言葉なので、たまたまの一致で止まるため。
  */
 function assertClean(built: unknown, pack: ContentPack | null | undefined): void {
-  if (pack && carriesPackText(typeof built === 'string' ? built : JSON.stringify(built), pack)) throw new AiFailure('bad-request');
+  if (pack && pack.kind !== 'dummy' && carriesPackText(typeof built === 'string' ? built : JSON.stringify(built), pack)) throw new AiFailure('bad-request');
 }
 
 export function packsOf(ctx: Pick<WorkContext, 'pack'>): Packs {

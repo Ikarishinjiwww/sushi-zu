@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContentPack } from '../contracts/content.ts';
 import { sceneSample } from '../content/scene.fixture.ts';
 import { validatePack } from '../content/validate.ts';
+import { realLike } from './testing.ts';
 import { MASK_KEEP, carriesPackText, isStructValue, maskPack } from './mask.ts';
 
 const dummy = JSON.parse(readFileSync(new URL('../../public/packs/dummy.json', import.meta.url), 'utf8')) as ContentPack;
@@ -64,9 +65,15 @@ describe.each([
     expect(checked).toBeGreaterThan(50);
     // 向きごとの図も見ている（持っている見本では）
     if (dummy.byOrientation?.portrait?.blocks?.kekka) expect(turned).toBeGreaterThan(30);
-    // 送る直前の確かめも、マスクしたものは通し、もとの文は止める
-    expect(carriesPackText(JSON.stringify(masked), dummy)).toBe(false);
-    expect(carriesPackText(JSON.stringify(dummy), dummy)).toBe(true);
+  });
+
+  it('送る直前の確かめ: 本物に見立てた内容包で、マスクしたものは通り、もとの文は止まる', () => {
+    const real = realLike(dummy);
+    expect(validatePack(real).ok).toBe(true);
+    const hidden = maskPack(real);
+    expect(hidden).not.toBeNull();
+    expect(carriesPackText(JSON.stringify(hidden), real)).toBe(false);
+    expect(carriesPackText(JSON.stringify(real), real)).toBe(true);
   });
 });
 

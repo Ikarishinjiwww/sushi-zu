@@ -530,6 +530,15 @@
   flex-direction: column;
   gap: calc(4px * var(--s));
 }
+/* つづいて 2 つの pair を左右に（広いブロックだけ。TextBlock.tsx が決める）。高さがちがっても上をそろえる */
+.p-pairs {
+  display: flex;
+  align-items: flex-start;
+}
+.p-pairs > .p-pair {
+  flex: 1 1 0px;
+  min-width: 0;
+}
 .p-pair-a {
   font-size: var(--t-pairA);
   line-height: var(--l-pairA);

@@ -106,12 +106,23 @@ describe('packFor（その向きで描く内容）', () => {
     expect(hasOrientationOverride(p, 'landscape')).toBe(false);
   });
 
-  it('いまの見本: 縦では縦用の図に替わり、横は同じ参照（横はならべ方だけの差しかえ）', () => {
+  it('いまの見本: 縦では縦用の図と文に替わり、ほかは同じ。横は同じ参照（横はならべ方だけの差しかえ）', () => {
     const p = valid(clone(NOW));
     const t = packFor(p, 'portrait');
     expect(t.blocks.kekka).toBe(p.byOrientation!.portrait!.blocks!.kekka);
     expect(t.blocks.kekka!.size).not.toEqual(p.blocks.kekka!.size);
-    expect(t.blocks.toi).toBe(p.blocks.toi);
+    // 縦用の文を持つブロックは替わり、持たないブロックは、もとのまま（どのブロックが縦用を持つかは、見本を作り直すと変わるので、見本から読む）
+    const over = p.byOrientation!.portrait!.blocks!;
+    const ids = ['toi', 'houhou', 'kousatsu', 'genkai', 'anata', 'refs', 'shaji'] as const;
+    expect(ids.some((id) => over[id] !== undefined)).toBe(true);
+    for (const id of ids) {
+      if (over[id] !== undefined) {
+        expect(t.blocks[id], id).toBe(over[id]);
+        expect(t.blocks[id], id).not.toEqual(p.blocks[id]);
+      } else {
+        expect(t.blocks[id], id).toBe(p.blocks[id]);
+      }
+    }
     expect(packFor(p, 'landscape')).toBe(p);
     expect([hasOrientationOverride(p, 'landscape'), hasOrientationOverride(p, 'portrait')]).toEqual([true, true]);
   });

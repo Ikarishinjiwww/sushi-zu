@@ -13,7 +13,7 @@ import { SHAPE_NAMES } from '../app/look/figureShape.tsx';
 import { SKIN_NAMES, TOKENS_SCHEMA, readerSystem } from './prompts.ts';
 import type { DirectorPlan } from './prompts.ts';
 import { ANTHROPIC_URL } from './services.ts';
-import { fakeCutout, fakeFetch, fakeProbe, memoryStorage, readerOk, themesPlan, until } from './testing.ts';
+import { fakeCutout, fakeFetch, fakeProbe, memoryStorage, readerOk, realLike, themesPlan, until } from './testing.ts';
 
 const read = (p: string) => JSON.parse(readFileSync(new URL(p, import.meta.url), 'utf8')) as ContentPack;
 const scene = read('../../public/packs/dummy.json');
@@ -114,17 +114,24 @@ describe('図の形（スキン）', () => {
 });
 
 describe('送る直前の確かめ', () => {
-  it('道具が組んだ中身に本文が入っていたら、外を 1 回も呼ばずに止める', async () => {
+  const real = realLike(scene);
+  const caption = (p: ContentPack) => (p.blocks.kekka as unknown as { caption: string }).caption;
+
+  it('本物: 道具が組んだ中身に本文が入っていたら、外を 1 回も呼ばずに止める', async () => {
     // 図の長い一文が、まちがって道具の側の欄に入ってしまった、という状態を作る
-    const fig = scene.blocks.kekka as unknown as { caption: string };
-    const r = await ask(scene, '大人っぽく', 'auto', undefined, { artStyle: `x ${fig.caption}` });
+    const r = await ask(real, '大人っぽく', 'auto', undefined, { artStyle: `x ${caption(real)}` });
     expect(r.req.status).toBe('error');
     expect(r.calls).toHaveLength(0);
   });
 
-  it('メンバーが自分で入力した言葉では止めない', async () => {
-    const fig = scene.blocks.kekka as unknown as { caption: string };
-    const r = await ask(scene, fig.caption.slice(0, 40), 'theme');
+  it('本物: ふつうのリクエストと、メンバーが自分で入力した言葉では止めない', async () => {
+    for (const text of ['大人っぽく', caption(real).slice(0, 40)]) expect((await ask(real, text, 'theme')).req.status).toBe('done');
+    for (const text of ['', '図をもっと大きく']) expect((await ask(real, text, 'auto')).req.status).toBe('done');
+  });
+
+  it('公開の見本（dummy）では止めない（守るものが無く、置き文字とたまたま一致しうる）', async () => {
+    const r = await ask(scene, '大人っぽく', 'auto', undefined, { artStyle: `x ${caption(scene)}` });
     expect(r.req.status).toBe('done');
+    expect(r.calls.length).toBeGreaterThan(0);
   });
 });

@@ -8,6 +8,7 @@ import { Ctx } from './ctx.ts';
 import type { RenderCtx } from './ctx.ts';
 import { Frame } from './Frame.tsx';
 import { FitLine, Marker, R } from './Rich.tsx';
+import { pairRuns, pairsGap, pairsSideBySide } from './layout.ts';
 import { parseRich, plainRich, whoText } from './rich.ts';
 import { cardBleed, panelInset, scaleVars } from './theme.ts';
 
@@ -266,6 +267,17 @@ export function blockBox(ctx: RenderCtx, id: BlockId, optional: boolean, card: b
   };
 }
 
+/** ブロックの内側の幅（ポスターの px）。計算で出す（測らない）ので、測る係・小さい絵・印刷でも同じになる */
+function contentWidth(ctx: RenderCtx, id: BlockId, optional: boolean): number {
+  const inset = panelInset(ctx.theme, optional);
+  let bleed = 2 * inset.bleedX;
+  if (hasGround(ctx.theme)) {
+    const b = cardBleed(ctx.theme, ctx.sides?.[id]);
+    bleed = b.l + b.r;
+  }
+  return Math.max(0, (ctx.widths[id] ?? 0) + bleed - 2 * (inset.x + inset.border));
+}
+
 export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
   const ctx = useContext(Ctx)!;
   const id = block.id;
@@ -274,6 +286,10 @@ export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
   const kind = id === 'refs' || id === 'shaji' ? 'foot' : 'main';
   const pf = panelFrame(ctx, `panel-${id}`, kind === 'main', optional);
   const box = blockBox(ctx, id, optional, kind === 'main');
+  const items = arr(block.items);
+  // 広いブロックでは、つづいて 2 つの pair を左右にならべる（1 行が長くなりすぎない）
+  const density = ctx.theme.density;
+  const runs = kind === 'main' && pairsSideBySide(contentWidth(ctx, id, optional), ctx.scale, density) ? pairRuns(items.map((it) => it?.t)) : [];
   return (
     <section
       data-block={id}
@@ -299,9 +315,16 @@ export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
         <Label no={block.no} label={block.label} />
       )}
       <Heading lines={arr(block.heading)} level={level} />
-      {arr(block.items).map((it, i) => (
-        <Item key={i} it={it} idx={i} />
-      ))}
+      {items.map((it, i) =>
+        runs.includes(i) ? (
+          <div class="p-pairs" key={i} style={{ gap: `${pairsGap(density)}px` }}>
+            <Item it={it} idx={i} />
+            <Item it={items[i + 1]} idx={i + 1} />
+          </div>
+        ) : runs.includes(i - 1) ? null : (
+          <Item key={i} it={it} idx={i} />
+        ),
+      )}
     </section>
   );
 }
