@@ -2,6 +2,7 @@
 import { afterEach, expect, it } from 'vitest';
 import type { ContentPack } from '../contracts/content.ts';
 import { mergeTextEdits } from '../content/edits.ts';
+import { sceneSample } from '../content/scene.fixture.ts';
 import { newKey } from './seal.ts';
 import { party } from './testkit.ts';
 import type { Party } from './testkit.ts';
@@ -193,4 +194,26 @@ it('上限いっぱい（200 件 × 400 字）を 1 回で保存・もう一度�
   expect(h.undo()).toBe(true);
   await p.settle(400);
   expect(g.textEdits.value['toi/items/0/rows/7/text'].value).toBe('あ'.repeat(400));
+});
+
+it('場面の図の文: 縦だけの直しと両方の直しが、封のまま相手に届く。鍵の付く欄は断る。元に戻すと両方戻る', async () => {
+  p = await open(1);
+  const [h, g] = p.all;
+  const tate = sceneSample();
+  tate.kinds[0].name = ['項目', 'いち'];
+  const scene: ContentPack = { ...pack, blocks: { ...pack.blocks, kekka: sceneSample() }, byOrientation: { portrait: { blocks: { kekka: tate } } } };
+  const name = 'kekka/kinds/k1/name';
+  const say = 'kekka/flow/cells/screen/lines';
+  expect(await g.setTexts([{ path: 'kekka/notes/n1/voices/1/lines', value: ['「別」'] }], scene)).toEqual({ ok: false, reason: 'voice', path: 'kekka/notes/n1/voices/1/lines' });
+  expect(await g.setTexts([{ path: name, value: [MARK] }, { path: say, value: [MARK] }], scene)).toEqual({ ok: true, changed: 2 });
+  await p.settle(40);
+  expect(Object.keys(h.textEdits.value).sort()).toEqual([say, `${name}@landscape`]);
+  const m = mergeTextEdits(scene, h.textEdits.value);
+  const count = (x: unknown) => JSON.stringify(x).split(MARK).length - 1;
+  expect([count(m.blocks.kekka), count(m.byOrientation!.portrait!.blocks!.kekka)]).toEqual([2, 1]);
+  expect(room()).not.toContain(MARK);
+  expect(h.history.value[0].label).toBe('「結果の図」の文を変更');
+  expect(g.undo()).toBe(true);
+  await p.settle(120);
+  expect(h.textEditsCount.value).toBe(0);
 });

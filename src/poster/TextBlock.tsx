@@ -8,7 +8,8 @@ import { Ctx } from './ctx.ts';
 import type { RenderCtx } from './ctx.ts';
 import { Frame } from './Frame.tsx';
 import { FitLine, Marker, R } from './Rich.tsx';
-import { parseRich, whoText } from './rich.ts';
+import { pairRuns, pairsGap, pairsSideBySide } from './layout.ts';
+import { parseRich, plainRich, whoText } from './rich.ts';
 import { cardBleed, panelInset, scaleVars } from './theme.ts';
 
 /** ブロックごとの大きさがあるときだけ、根に付ける文字まわりの CSS 変数（無ければ空。紙の変数をそのまま使う） */
@@ -175,9 +176,12 @@ function Item({ it, idx }: { it: TextItem; idx: number }) {
 function Boxes({ labels, note, idx }: { labels: Rich[]; note?: Rich; idx: number }) {
   const ctx = useContext(Ctx)!;
   const rough = ctx.theme.shape.stroke === 'rough';
+  // いちばん長い言葉が 1 行に入る幅（字数。半角は 0.6 字）。横 1 列で足りない幅では、2 段に切りかえる（poster.css の .p-box）
+  const em = Math.max(0, ...labels.map((l) => [...plainRich(l, ctx.pack, ctx.names)].reduce((a, ch) => a + (/[ -~]/.test(ch) ? 0.6 : 1), 0)));
+  const n = Math.max(1, labels.length);
   return (
     <div class="p-boxes-wrap" data-part="body">
-      <div class="p-boxes">
+      <div class="p-boxes" style={{ '--bx-em': String(Math.round(em * 10) / 10 + 0.3), '--bx-n': String(n), '--bx-m': String(Math.ceil(n / 2)) }}>
         {labels.map((l, i) => {
           const fid = `box-${idx}-${i}`;
           const fr = ctx.frames[fid];
@@ -263,6 +267,17 @@ export function blockBox(ctx: RenderCtx, id: BlockId, optional: boolean, card: b
   };
 }
 
+/** ブロックの内側の幅（ポスターの px）。計算で出す（測らない）ので、測る係・小さい絵・印刷でも同じになる */
+function contentWidth(ctx: RenderCtx, id: BlockId, optional: boolean): number {
+  const inset = panelInset(ctx.theme, optional);
+  let bleed = 2 * inset.bleedX;
+  if (hasGround(ctx.theme)) {
+    const b = cardBleed(ctx.theme, ctx.sides?.[id]);
+    bleed = b.l + b.r;
+  }
+  return Math.max(0, (ctx.widths[id] ?? 0) + bleed - 2 * (inset.x + inset.border));
+}
+
 export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
   const ctx = useContext(Ctx)!;
   const id = block.id;
@@ -271,6 +286,10 @@ export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
   const kind = id === 'refs' || id === 'shaji' ? 'foot' : 'main';
   const pf = panelFrame(ctx, `panel-${id}`, kind === 'main', optional);
   const box = blockBox(ctx, id, optional, kind === 'main');
+  const items = arr(block.items);
+  // 広いブロックでは、つづいて 2 つの pair を左右にならべる（1 行が長くなりすぎない）
+  const density = ctx.theme.density;
+  const runs = kind === 'main' && pairsSideBySide(contentWidth(ctx, id, optional), ctx.scale, density) ? pairRuns(items.map((it) => it?.t)) : [];
   return (
     <section
       data-block={id}
@@ -296,9 +315,16 @@ export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
         <Label no={block.no} label={block.label} />
       )}
       <Heading lines={arr(block.heading)} level={level} />
-      {arr(block.items).map((it, i) => (
-        <Item key={i} it={it} idx={i} />
-      ))}
+      {items.map((it, i) =>
+        runs.includes(i) ? (
+          <div class="p-pairs" key={i} style={{ gap: `${pairsGap(density)}px` }}>
+            <Item it={it} idx={i} />
+            <Item it={items[i + 1]} idx={i + 1} />
+          </div>
+        ) : runs.includes(i - 1) ? null : (
+          <Item key={i} it={it} idx={i} />
+        ),
+      )}
     </section>
   );
 }

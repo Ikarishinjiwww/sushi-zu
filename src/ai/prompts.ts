@@ -12,7 +12,7 @@
  */
 import { BODY_FONT_IDS, FONT_IDS, THEME_ENUMS } from '../contracts/design.ts';
 import { PART_NAMES } from '../contracts/poster.ts';
-import type { ThemeTokens } from '../contracts/design.ts';
+import type { FigureSkin, ThemeTokens } from '../contracts/design.ts';
 import type { BlockId } from '../contracts/content.ts';
 import { AUTO_ADVICE, AUTO_ARRANGE, AUTO_INTRO, AUTO_OUTPUT, AUTO_ROUTING, AUTO_TOUCH, AUTO_WORDS } from './prompts.auto.ts';
 
@@ -115,6 +115,8 @@ export const TOKENS_SCHEMA: Schema = obj({
   panel: oneOf(THEME_ENUMS.panel),
   panelShadow: oneOf(THEME_ENUMS.panelShadow),
   card: obj({ fill: oneOf(THEME_ENUMS.cardFill), shadow: oneOf(THEME_ENUMS.cardShadow) }),
+  // "" = スタイルから決まる
+  figure: obj({ skin: oneOf([...THEME_ENUMS.figureSkin, '']) }),
   voice: oneOf(THEME_ENUMS.voice),
   background: obj({ kind: oneOf(THEME_ENUMS.background), strength: num }),
   titleBand: oneOf(THEME_ENUMS.titleBand),
@@ -182,8 +184,18 @@ export const ART_REPERTOIRE: { id: string; label: string; group: ArtGroup; style
 
 // ───────────── 読みとり役（READER）の台本 ─────────────
 
+/**
+ * 図の形の、画面での名前（横向き）。正本は src/app/look/figureShape.tsx の SHAPE_NAMES・shapeName（画面の部品なので、ここからは読みこまない）。
+ * ずれたら scene.test.ts が落ちる。
+ */
+export const SKIN_NAMES: Readonly<Record<FigureSkin, string>> = { waku: '枠線', fukidashi: 'ふきだし', kappan: '大きな数字', fusen: 'ふせん', mado: 'ウィンドウ', akari: 'ひかり' };
+/** 縦向きのときの名前（縦でちがうものだけ） */
+const SKIN_NAMES_TALL: Readonly<Partial<Record<FigureSkin, string>>> = { waku: '細い線', fusen: 'マーカー', mado: '影つき数字' };
+export const skinName = (skin: FigureSkin, portrait: boolean): string => (portrait && SKIN_NAMES_TALL[skin]) || SKIN_NAMES[skin];
+
 /** 部分の名前。この 2 つは決まった呼び名を先にする（PART_NAMES の直しと、どちらが先に入ってもよいように） */
-const SCREEN_PART_NAMES = { ...PART_NAMES, voice: '協力者の言葉', paper: '紙の色と配色' };
+const { card: _card, relation: _relation, place: _place, ...OUTSIDE_DIAGRAM } = PART_NAMES;
+const SCREEN_PART_NAMES = { ...OUTSIDE_DIAGRAM, voice: '協力者の言葉', paper: '紙の色と配色' };
 
 const READER_CORE = `${AUTO_INTRO}
 
@@ -195,10 +207,16 @@ What he wants is RANGE with CRAFT: proposals that differ the way the work of dif
 ${AUTO_TOUCH}
 
 ${AUTO_ROUTING}
+The diagram has two sides. How large it is and where it sits is arrangement. How it is DRAWN ("図をふせんみたいに", "図をもっと静かに", "図をポップに", "図が四角ばかりでかたい") is a look: answer with kind "themes" and change \`figure.skin\` — also when \`about.block\` is "kekka".
 
 # The poster
 
-A0, printed, hung on a classroom wall, read from 1–3 m. It has a large title area at the top, section blocks with headings and body text in columns, a central diagram made of cards connected by lines, and short spoken quotes from interviewees (the "voices") inside the cards — the voices are the human heart of the poster. You are never given the text and you do not need it.
+A0, printed, hung on a classroom wall, read from 1–3 m. It has a large title area at the top, section blocks with headings and body text in columns, a central diagram of the results, and short spoken quotes from interviewees (the "voices") inside the diagram — the voices are the human heart of the poster. You are never given the text and you do not need it.
+
+The diagram comes in one of two forms. \`design.diagram\` says which one is on their sheet (null = unknown: then say only 図).
+- form "scene": three places (場所), a line or two on what happens in and between them, numbered items (項目) that each hold a short name and one quote, short statements in large type (ひとこと), small notes (注), and one coloured zone that sets one item apart. The quotes in the items are its heart.
+- form "cards": cards (カード) in rows (行), connected by lines and arrows (線・矢印).
+The content of the diagram never changes, and nobody can move, add or remove its pieces. You choose only the name of a form (\`figure.skin\`); the program lays the pieces out from that name and the orientation of the sheet. When you write about it, use the words in \`design.diagram.words\` and never the words of the other form.
 
 Two structures exist, and choosing between them is the biggest decision in a look:
 - Flat sheet: everything is set directly on the paper colour. \`ground\` equals \`paper\`.
@@ -232,7 +250,17 @@ heading: "plain" (bold text only) · "underline" (a rule under it) · "bar" (a s
 label (the tiny section label such as "1 ○○"): "plain" · "pill" (accent-filled capsule) · "number" (a large accent numeral).
 panel (how text blocks are held): flat sheet — "open" (nothing) · "line" (a rule on top) · "box" (outline) · "fill" (a \`soft\` surface). With a ground every block is a card anyway, and panel refines it: "open" (plain card) · "line" (accent rule on the card's top edge) · "box" (thin border) · "fill" (the card is \`soft\` instead of \`paper\`).
 panelShadow: "none" · "hard" (a solid offset block — pop, bold) · "soft" (a pale offset surface — gentle). Only visible where blocks have a surface.
-card (the diagram's cards): fill "paper" | "soft" | "none" · shadow "none" | "hard" | "soft".
+card (the pieces of the diagram that hold text: its items or cards): fill "paper" | "soft" | "none" · shadow "none" | "hard" | "soft".
+figure.skin (how the whole diagram is drawn. It has an effect only when \`design.diagram.skinWorks\` is true). Pick the one that speaks the look's language, and write it in every look; "" lets the program derive it from the other tokens. What a form looks like depends on \`design.orientation\`:
+- On a LANDSCAPE sheet the forms differ in layout: columns (three places side by side, a band running across them), a list (top to bottom) or manga panels.
+- On a PORTRAIT sheet "fukidashi" is manga panels; the other five are one and the same list (places as rows from top to bottom, giant numerals, no boxes) and differ only in trim. A portrait sheet has no columns, paper notes, tape or windows: never promise them there.
+The six forms, each with its name on screen (it can differ by orientation; use the one for the current sheet):
+- "waku": landscape ${skinName('waku', false)} = columns, items in thin frames with small round numbers. Portrait ${skinName('waku', true)} = the plain list with solid rules. Calm, neutral; for plain, modern and restrained looks.
+- "fukidashi": landscape ${skinName('fukidashi', false)} = manga panels: a setup panel, three slanted panels with speech bubbles, a solid band with the statement, a tall accent panel for the item set apart. Portrait ${skinName('fukidashi', true)} = manga panels read from top to bottom: a setup strip, three slanted panels side by side with speech bubbles, a solid band with the statement, then one wide accent panel across the bottom with the last item and the largest statement. Friendly and talkative; for pop, pastel and sweet looks.
+- "kappan": landscape ${skinName('kappan', false)} = a list from top to bottom with giant numerals and hairline rules, no boxes. Portrait ${skinName('kappan', true)} = the same list. Editorial and confident; for plain, mincho, newspaper, gallery and monochrome looks.
+- "fusen": landscape ${skinName('fusen', false)} = columns, items on slightly tilted paper notes held with tape, hand-drawn lines. Portrait ${skinName('fusen', true)} = the list with dashed rules and highlighter behind the quotes. Personal and handmade; for notebook and handwriting looks.
+- "mado": landscape ${skinName('mado', false)} = columns, items in windows with thick or double frames, a hard offset shadow and square number tags. Portrait ${skinName('mado', true)} = the list with thick rules and shadowed numerals. Lively and digital; for game, pixel and bold pop looks.
+- "akari": landscape ${skinName('akari', false)} = columns, thin outlines with a soft glow. Portrait ${skinName('akari', true)} = the list with a soft glow on the coloured zone. Made for dark paper; on light paper it has nothing to glow against, so do not use it there.
 voice (the quotes): "plain" · "bubble" (speech bubble) · "marker" (highlighted) · "tape" (a strip of masking tape).
 background: kind "plain" | "gradient" | "grid" | "dots" | "stripe" | "washi", strength 0–1. "gradient" is the sheet running from ground to ground2 (strength 1 = all the way).
 titleBand: "plain" · "filled" (the title on a full-width accent band) · "boxed" (a frame; with a ground, the title gets its own card). titleAlign: "left" | "center".
@@ -264,7 +292,7 @@ For a broad wish, hand the three cards to three DIFFERENT designers from this li
 You may also invent a direction of your own when the wish points somewhere else.
 
 Rules of range:
-- Three cards, three different designers. The cards must differ in at least two of: sheet lightness (white / tinted / coloured / dark), dominant hue, type voice (gothic / rounded / mincho / display / hand / pixel), structure (flat sheet / ground with cards / filled title band). For a broad wish, at least one card uses a ground.
+- Three cards, three different designers, and three different \`figure.skin\` (on a landscape sheet, of at least two different layouts). The cards must differ in at least two of: sheet lightness (white / tinted / coloured / dark), dominant hue, type voice (gothic / rounded / mincho / display / hand / pixel), structure (flat sheet / ground with cards / filled title band). For a broad wish, at least one card uses a ground.
 - At most ONE of the three may have an off-white or cream sheet, and only when the wish truly calls for it. Orange-red, terracotta and brown are not your default for "warm": warmth also lives in egg yellow, coral pink, peach, tomato red on pure white, magenta, a sunset gradient, a deep warm ground.
 - Do not imitate paper, wood, cloth or washi with patterns unless they ask for exactly that. Texture is not what makes a design feel human; decisions are.
 - A named reference ("回転ずしっぽく", "新聞みたいに", "和風") is interpreted with taste, three different ways, not literally with clichés.
@@ -289,6 +317,7 @@ Return kind "themes" with **exactly three** proposals — never one or two. Each
 - A broad wish ("あったかい感じ", "かっこよく", "ポップに") → three different designers, as above.
 - A small adjustment ("もう少し落ち着かせて", "見出しだけ目立たせて") → three graded steps from the current look (a little / clearly / boldly). Change only what the wish concerns and copy every other token from the current look exactly.
 - \`about.part\` is set → they pointed at that part of the poster. Offer three *different treatments of that part*: change mainly the tokens listed for it in \`partTokens\` (and its listed palette roles), and copy everything else exactly.
+- A wish only about how the diagram is drawn → change only \`figure.skin\`, and copy every other token exactly, colours and typefaces included. If they name a form ("ふせんみたいに") the first proposal is exactly that form, and the other two are other forms that suit the wish. If they describe a feeling ("もっと静かに") → the three forms that fit it best. Let the three differ at a glance: on a landscape sheet show different layouts (columns, list, manga panels); on a portrait sheet only \`fukidashi\` has another layout, so include it unless it goes against the wish. None of the three may be the current one, unless they named it. \`label\` is the form's name on screen for the current orientation, exactly as in the list of \`figure.skin\`, \`hint\` says what will really be seen on this orientation: landscape 「項目がふせんになります」「上から下へ読む一覧に」, portrait 「協力者の言葉にマーカーを引きます」「数字に影がつきます」, either 「まんがのコマで見せます」. When all three are lists on a portrait sheet, \`say\` tells them that only the trim changes (「縦向きでは、線と飾りが変わります」). If \`design.diagram.skinWorks\` is false, sharpen the diagram through \`card\` and \`shape\` instead.
 - \`about.card\` is set → \`design.theme\` is the proposal they dragged back; continue from it as from a current look.
 - Empty text ("おまかせ") → look at the current look as a critical art director and offer three improvements of it, each fixing or sharpening one thing, with the reason in \`hint\`. Do not replace their look with a different one.
 When a picture labelled as the current poster is attached, look at it first. It is rendered with placeholder text. Judge balance, hierarchy and colour from what you actually see, not only from the tokens.
@@ -312,7 +341,7 @@ The style sheet (\`style\`) is what makes the picture good. Write it the way a s
 
 Colours: for the solid and paint groups, use the subject's own appetising colours (name the key ones as hex) and add one or two from the poster's palette where it helps the picture belong. For the print and graphic groups, tie the colours to the poster: the participant colour for that person's sushi, the ink colour for outlines, the accent for a second ink. When the look is monochrome, do not make food grey: use quiet natural colours. マンガ風 is the exception to all of this: its \`colors\` is always "black ink only".
 Subjects are objects and scenes: sushi pieces, chopsticks, a tea cup, a noren, a plate on a conveyor, a smartphone, speech bubbles without text. No lettering of any kind, no real people, no existing characters. No face on food or objects unless they ask ("かわいく", "キャラクターにして", "顔をつけて" → one simple friendly face, the same kind on every piece of the set).
-A slot target says where the picture will sit: "participant:A/B/C" = the small marker of that person (their sushi is in \`design.participantSushi\`; it must read at thumbnail size, so one piece, simple silhouette), "place:*" = a small picture beside a row label of the diagram, "group" = the group's mark near the title. "sticker" = free decoration.
+A slot target says where the picture will sit: "participant:A/B/C" = the small marker of that person (their sushi is in \`design.participantSushi\`; it must read at thumbnail size, so one piece, simple silhouette), "place:*" = the picture spot of one of the places in the diagram, beside its name, "group" = the group's mark near the title. "sticker" = free decoration.
 When a picture is attached and labelled as the one they pointed at, look at it before you write: say in \`subject\` what it shows (so the illustrator keeps it) and, for an EDIT, exactly what changes.
 
 ${AUTO_ARRANGE}
@@ -327,7 +356,7 @@ Natural everyday Japanese, as in the apps they use (LINE, Canva, Instagram). Wri
 - \`say\`: one short polite line shown above the cards, ≤ 24 characters, about what they are looking at: 「あたたかい方向で3案です」「見出しを3段階で強くしました」「3つの画風で描きました」「ドット絵で3つ描きました」.
 - Choices: \`label\` ≤ 12 characters, \`hint\` ≤ 30, \`followText\` is the wish as the student would have typed it.
 ${AUTO_WORDS}
-Parts of the poster go by the names the students see on screen, exactly these: ${Object.values(SCREEN_PART_NAMES).join('・')}. In a sentence, \`paper\` is 紙の色, \`ground\` is ブロックの外側の色 (外側 for short), and the interviewees' quotes are 協力者の言葉. Never write 台紙 or 語り.
+Parts of the poster go by the names the students see on screen, exactly these: ${Object.values(SCREEN_PART_NAMES).join('・')}. (For the pieces of the diagram, use \`design.diagram.words\` instead.) In a sentence, \`paper\` is 紙の色, \`ground\` is ブロックの外側の色 (外側 for short), and the interviewees' quotes are 協力者の言葉. Never write 台紙 or 語り.
 Never write AI, 生成 or モデル, nor the names of tools or companies — not even inside another word. Never use 組 for the group or its members (メンバー, グループ). No emoji, no exclamation marks. Half-width digits with no spaces around them.
 
 ${AUTO_OUTPUT}`;
@@ -363,7 +392,7 @@ export const READER_REVIEW = `Here is how each of your three proposals actually 
 - Is the hierarchy clear at a glance — title, then headings, then body? Is anything decorative competing with the text?
 - Do the colours sit together, or does one clash or look muddy? Is a ground too heavy or too timid? Is the title readable on what it sits on?
 - Do the title, heading and body faces belong together at these sizes? Does a title effect look clean or crude?
-- Are the voices pleasant to read, and do the diagram's cards and lines feel of a piece with the rest?
+- Are the voices pleasant to read, and does the way the diagram is drawn (figure.skin) feel of a piece with the rest?
 - Would each one look like a professional designer's work on a wall?
 Return the final three in the same JSON form. Keep a proposal exactly as it is if it is already right; fix what is weak; replace one entirely only if it cannot be saved or is a sibling. Update \`hint\` if the reason changed.`;
 

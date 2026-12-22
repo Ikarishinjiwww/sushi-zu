@@ -115,6 +115,10 @@ const ALL: [string, AiTarget, AiRequest['about']?][] = [
   ['夜の回転ずしみたいに', 'auto'],
   ['えびのイラスト', 'auto'],
   ['図をもっと大きく', 'auto'],
+  ['図をふせんみたいに', 'auto'],
+  ['もっと静かに', 'auto', { block: 'kekka' }],
+  ['もっと大きく', 'auto', { block: 'kekka' }],
+  ['ここを変えて', 'theme', { part: 'card' }],
   ['全部大きくして', 'auto'],
   ['ここを大きく', 'auto', { block: 'toi' }],
   ['', 'auto'],
@@ -146,6 +150,8 @@ describe('直した文は、そのまま外へ出ない', () => {
     // もとの文に、直しの分だけ長くなっている（もとの内容包を見ていれば、同じ長さになる）
     expect(h1.slice(0, 3)).not.toEqual(dummy.blocks.title.variants.map((v) => v.h1.map((x) => Array.from(x).length)));
     expect(r.shots.some((s) => s.pack === pack)).toBe(true);
+    // 送る絵の図も、場面の図のまま（文字だけ置きかえ）
+    for (const s of r.pictures) expect((JSON.parse(s) as ContentPack).blocks.kekka).toMatchObject({ form: 'scene' });
     // 本物の文章では、絵を作らない
     for (const s of r.shots) if (s.png) expect(JSON.stringify(s.pack ?? '')).not.toMatch(LEAK);
   });

@@ -20,6 +20,8 @@ import { overflowCm } from '../panels/narabe/fix.ts';
 import { runFitFromNudge } from '../room/overflow.ts';
 import { undoFailText, undoMine } from '../room/undoMark.ts';
 import { fitStateKey, planFor } from '../panels/narabe/plan.ts';
+import { pressedGroup } from '../text/pressed.ts';
+import { packFor } from '../../content/index.ts';
 import { isFinished } from '../room/finished.ts';
 import { SinceLast } from '../room/SinceLast.tsx';
 import * as askModule from '../ask/index.ts';
@@ -289,6 +291,16 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   // （代わりの舞台が外れるときの null が、あとから入った本物の操作口を消さないように）
   const handleRefs = useMemo(() => makeHandleRefs(ctx.editor), [ctx]);
 
+  // 結果の図の、どの部分を押したか（〔文を直す〕を開くとき、その部分の欄を見せる）。道具の帯のボタンを押したときは変えない
+  const figureSpot = useRef<string | null>(null);
+  const onPressStage = (e: PointerEvent) => {
+    if ((e.target as Element | null)?.closest?.('button')) return;
+    figureSpot.current = null;
+    const fig = host.current?.querySelector<HTMLElement>('[data-block="kekka"] .p-fig');
+    const b = packFor(ctx.packs.pack.peek(), store.design.peek().orientation).blocks.kekka;
+    if (fig && b) figureSpot.current = pressedGroup(fig, b, e.clientX, e.clientY);
+  };
+
   const common = {
     store,
     pack: ctx.packs.pack,
@@ -308,7 +320,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     // 道具の帯の〔言葉で変える〕: 札を付けて、カウンターの欄にカーソルを入れる
     onAsk: (about: { block?: import('../../contracts/content.ts').BlockId; assetId?: string; label: string }) => ctx.askWith(about),
     // 道具の帯の〔文を直す〕: 右のパネルに編集を出す（タイトルは、いまポスターに出ている案）
-    onEditText: (block: import('../../contracts/content.ts').BlockId) => ctx.openText(block),
+    onEditText: (block: import('../../contracts/content.ts').BlockId) => ctx.openText(block, undefined, block === 'kekka' ? figureSpot.current : null),
     onBlockStyle: (block: import('../../contracts/content.ts').BlockId) => {
       ctx.styleBlock.value = block;
       ctx.panel.value = 'funiki';
@@ -518,6 +530,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
       <CvdFilters />
       <div
         ref={host}
+        onPointerDownCapture={onPressStage}
         class={s.stageHost}
         data-editor={Editor && !editorFailed.value ? 'editor' : 'fallback'}
         data-cvd={cvd ?? undefined}

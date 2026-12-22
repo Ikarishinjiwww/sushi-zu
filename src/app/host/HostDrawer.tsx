@@ -8,7 +8,7 @@
  *
  * キー（API のかぎ）は、この部品の中の入力欄から helper.saveSettings にだけ渡す。ほかへは出さない。
  */
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { SelfTestReport } from '../../contracts/ai.ts';
 import { MISSIONS, type MissionId } from '../../contracts/room.ts';
 import { mergeTexts } from '../../content/index.ts';
@@ -18,7 +18,7 @@ import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { isFinished } from '../panels/shiage/finished.ts';
 import { saveBlob } from '../panels/shiage/memento.ts';
-import { editedPackFile, editedPackText } from './textFile.ts';
+import { editedPackFile, editedPackText, lostEdits } from './textFile.ts';
 import { MembersSheet } from '../members/index.ts';
 import { timerText } from '../guide/steps.ts';
 import { loadNewRulesText, runRulesCheck, type RulesVerdict } from './rulesCheck.ts';
@@ -268,6 +268,7 @@ function Prep({ ctx }: { ctx: AppContextX }) {
       if (!link.key) return;
       setBusy(actionId);
       try {
+        await ctx.followOnShare();
         store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
         ctx.toast({ text: 'メンバーの画面にも、本番の文章を表示しました', tone: 'good' });
       } catch {
@@ -541,6 +542,7 @@ function SaveTexts({ ctx }: { ctx: AppContextX }) {
   const base = ctx.basePack.value;
   const edits = store.textEdits.value;
   const { applied, stale } = mergeTexts(base, edits);
+  const lost = useMemo(() => lostEdits(base, edits, stale), [base, edits, stale]);
   // 保存したあとに文が変わったら、「保存しました」は消す（新しい直しは、まだファイルに入っていない）
   useEffect(() => setDone(null), [base, edits]);
   const noKey = store.textBlocked.value === 'no-key';
@@ -557,18 +559,18 @@ function SaveTexts({ ctx }: { ctx: AppContextX }) {
         </Button>
         {applied > 0 && <span class={h.textsCount} data-testid="texts-count">{applied}件の直し</span>}
       </div>
-      {stale.length > 0 && (
+      {lost.length > 0 && (
         <p class={h.note} data-testid="texts-stale">
-          合わなくなった直し {stale.length}件。もとの文章が変わったため、ポスターには表示されません
+          合わなくなった直し {lost.length}件。もとの文章が変わったため、ポスターには表示されません
         </p>
       )}
       {done !== null ? (
         <p class={pc.line} data-ok={done ? 'true' : 'false'} role="status" data-testid="texts-result">
           {done ? 'このパソコンに保存しました' : '保存できませんでした。もう一度お試しください'}
         </p>
-      ) : applied === 0 && stale.length > 0 ? null : (
+      ) : applied === 0 && lost.length > 0 ? null : (
         <p class={h.note}>
-          {noKey ? 'このルームのリンクでは、文を直せません。新しくルームを作成すると使えます' : applied > 0 ? '直した文が入った文章ファイルを作成します。あとで「本番の文章を読み込む」から使えます' : '直した文はまだありません'}
+          {noKey ? 'このルームのリンクでは、文を直せません。新しくルームを作成すると使えます' : applied > 0 ? '直した文が入った文章ファイルを作成します。あとで「本番の文章を読み込む」から使えます' : stale.length > 0 ? '直した文は、読み込んだファイルに入っています' : '直した文はまだありません'}
         </p>
       )}
     </div>
@@ -596,6 +598,7 @@ function ShareSwitch({ ctx }: { ctx: AppContextX }) {
     if (reason || !link.key) return;
     setBusy(true);
     try {
+      await ctx.followOnShare();
       store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
       ctx.toast({ text: 'メンバーの画面にも、本番の文章を表示しました', tone: 'good' });
     } catch {

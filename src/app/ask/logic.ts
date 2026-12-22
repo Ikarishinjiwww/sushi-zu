@@ -6,7 +6,7 @@ import type { AiCard, AiOptions, AiRequest, AiTarget } from '../../contracts/ai.
 import type { AskAbout } from '../../contracts/app.ts';
 import { FIGURE_SCALE, TYPE_SCALE, sanitizeTheme } from '../../contracts/design.ts';
 import type { ThemeTokens } from '../../contracts/design.ts';
-import { PART_NAMES } from '../../contracts/poster.ts';
+import { PART_NAMES, partNameOf } from '../../contracts/poster.ts';
 import { bodyMmText } from '../../poster/fitplan.ts';
 
 /** たのみごとの種類: ふんいき（見た目）か、絵か */
@@ -149,8 +149,11 @@ export const PART_SHORT: Record<keyof typeof PART_NAMES, string> = {
 };
 
 /** 部分を指さしたときの札 */
-export function partAbout(part: keyof typeof PART_NAMES): AskAbout {
-  return { part, label: `${PART_SHORT[part] ?? PART_NAMES[part]}について` };
+export function partAbout(part: keyof typeof PART_NAMES, scene = false): AskAbout {
+  // 場面の図（scene）には、カードも線も行も無いので、見えているものの名前で言う
+  const own = partNameOf(part, scene);
+  const name = scene && (part === 'place' || own !== PART_NAMES[part]) ? own : PART_SHORT[part] ?? own;
+  return { part, label: `${name}について` };
 }
 
 /**

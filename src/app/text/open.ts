@@ -12,6 +12,8 @@ export interface TextTarget {
   variant?: TitleVariantId;
   /** タイトルのブロックから開いた（発表者・所属の欄も出す） */
   whole?: boolean;
+  /** 結果の図のとき、押していた部分のまとまり（figure.ts の key）。そこを開いて見せる */
+  spot?: string;
   /** どのタブから開いたか（タブを移ったら閉じる。直しかけがあれば、たずねる） */
   panel: MissionId;
 }
@@ -95,26 +97,6 @@ export function saveError(r: Exclude<SetTextsResult, { ok: true }>): string {
     default:
       return '保存できませんでした。もう一度お試しください';
   }
-}
-
-/** 図のように欄が多いとき、まとまりごとに分ける（カード 1 枚ずつ・線の言葉・図の見方）。まとまりの無い欄は、開いたまま先頭に */
-export function groupFields(fields: readonly TextField[]): { key: string; title: string | null; fields: TextField[] }[] {
-  const out: { key: string; title: string | null; fields: TextField[] }[] = [];
-  let cards = 0;
-  for (const f of fields) {
-    const m = /^kekka\/(heads|places|cards|relations|groups|legend)(?:\/([^/]+))?/.exec(f.path);
-    const kind = m?.[1];
-    const key = !kind ? '' : kind === 'cards' ? `cards/${m![2]}` : kind === 'heads' || kind === 'places' ? 'heads' : kind === 'relations' || kind === 'groups' ? 'lines' : 'legend';
-    let g = out.find((x) => x.key === key);
-    if (!g) {
-      const title = !key ? null : key === 'heads' ? '列と行の名前' : key === 'lines' ? '線と囲みの言葉' : key === 'legend' ? '図の見方' : `カード ${(cards += 1)}`;
-      g = { key, title, fields: [] };
-      out.push(g);
-    }
-    // まとまりの名前と同じ言葉は、欄の名前からはぶく（「カード 2 の名前」→「名前」）
-    g.fields.push(g.title && f.label.startsWith(`${g.title} の`) ? { ...f, label: f.label.slice(g.title.length + 2) } : f);
-  }
-  return out.sort((a, b) => (a.key === '' ? -1 : b.key === '' ? 1 : 0));
 }
 
 export const EMPTY_OWN: OwnTitle = { h1: [''], sub: '', lead: [] };

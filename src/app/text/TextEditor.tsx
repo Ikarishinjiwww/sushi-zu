@@ -6,11 +6,13 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { OWN_TITLE_PATH, type OwnTitle, type TextChange, type TextField, type TextValue } from '../../contracts/edits.ts';
-import { textFields } from '../../content/index.ts';
+import { packFor, textFields } from '../../content/index.ts';
 import { Badge, Button, Dialog, Icon, PanelSection, PanelShell } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
-import { EMPTY_OWN, blockedText, groupFields, markHint, oneLine, problemOf, rowsRange, sameText, saveError, targetKey, tidy, type TextTarget } from './open.ts';
+import { EMPTY_OWN, blockedText, markHint, oneLine, problemOf, rowsRange, sameText, saveError, targetKey, tidy, type TextTarget } from './open.ts';
+import { groupFields } from './figure.ts';
 import { blockLabel } from './names.ts';
+import { editOrientation } from '../../content/edits.ts';
 import s from './text.module.css';
 
 const OWN_EXAMPLES: Record<string, string> = {
@@ -53,7 +55,21 @@ export function TextEditor({ ctx, target }: { ctx: AppContextX; target: TextTarg
     if (target.block !== 'title') return all;
     return all.filter((f) => f.path.startsWith(`title/${target.variant}/`) || (target.whole && f.path === 'title/identity'));
   }, [base, edits, orientation, own, target]);
-  const groups = useMemo(() => groupFields(fields), [fields]);
+  const shape = packFor(base, orientation).blocks[target.block];
+  const groups = useMemo(() => groupFields(fields, shape), [fields, shape]);
+  // 図の中の部分を押してから開いたら、そのまとまりを開いて、見える所まで送る
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!target.spot) return;
+    const el = list.current?.querySelector<HTMLElement>(`[data-group="${target.spot}"]`);
+    if (!el) return;
+    if (el instanceof HTMLDetailsElement) el.open = true;
+    const t = setTimeout(() => el.scrollIntoView({ block: 'start' }), 30);
+    return () => clearTimeout(t);
+  }, [target]);
+  // 横と縦で文がちがう欄は、いま見えている向きにだけ入る
+  const onlyNow = (path: string): string | null =>
+    own || editOrientation(base, path, orientation) === 'both' ? null : orientation === 'portrait' ? '縦向きのポスターだけに反映されます（横向きは、別の文のため）' : '横向きのポスターだけに反映されます（縦向きは、別の文のため）';
 
   const draft = ctx.textDraft.value;
   const valueOf = (f: TextField): TextValue => draft[f.path] ?? f.value;
@@ -155,7 +171,7 @@ export function TextEditor({ ctx, target }: { ctx: AppContextX; target: TextTarg
   };
 
   const title = own && !ownEdit ? '自分たちの案を書く' : `「${blockLabel(ctx, target)}」の文を直す`;
-  const one = (f: TextField) => <Field key={f.path} f={f} value={valueOf(f)} problem={problems.get(f.path) ?? null} tight={tight && lastPath === f.path} disabled={saving || !!blocked} example={own ? OWN_EXAMPLES[f.path.split('/').pop()!] : undefined} noOriginal={own} onChange={(v) => setValue(f, v)} />;
+  const one = (f: TextField) => <Field key={f.path} f={f} value={valueOf(f)} problem={problems.get(f.path) ?? null} tight={tight && lastPath === f.path} only={sameText(valueOf(f), f.original) ? null : onlyNow(f.path)} disabled={saving || !!blocked} example={own ? OWN_EXAMPLES[f.path.split('/').pop()!] : undefined} noOriginal={own} onChange={(v) => setValue(f, v)} />;
 
   return (
     <PanelShell
@@ -188,9 +204,10 @@ export function TextEditor({ ctx, target }: { ctx: AppContextX; target: TextTarg
         </p>
       )}
       <PanelSection>
+        <div ref={list}>
         {groups.map((g) =>
           g.title ? (
-            <details class={s.group} key={g.key} data-testid="text-group">
+            <details class={s.group} key={g.key} data-group={g.key} data-testid="text-group">
               <summary class={s.groupHead}>
                 <span>{g.title}</span>
                 {g.fields.some((f) => !f.voice && !sameText(valueOf(f), f.original)) && <Badge tone="info">変更あり</Badge>}
@@ -199,11 +216,12 @@ export function TextEditor({ ctx, target }: { ctx: AppContextX; target: TextTarg
               <div class={s.fields}>{g.fields.map(one)}</div>
             </details>
           ) : (
-            <div class={s.fields} key={g.key}>
+            <div class={g.key ? `${s.fields} ${s.tail}` : s.fields} key={g.key} data-group={g.key || undefined}>
               {g.fields.map(one)}
             </div>
           ),
         )}
+        </div>
         {editedAny && fields.length > 1 && (
           <Button variant="quiet" size="sm" icon="undo" class={s.revertAll} disabled={saving || !!blocked} onClick={revertAll} data-testid="text-revert-all">
             すべてもとの文に戻す
@@ -256,7 +274,7 @@ export function TextEditor({ ctx, target }: { ctx: AppContextX; target: TextTarg
   );
 }
 
-function Field({ f, value, problem, tight, disabled, example, noOriginal, onChange }: { f: TextField; value: TextValue; problem: string | null; tight: boolean; disabled: boolean; example?: string; noOriginal?: boolean; onChange: (v: TextValue) => void }) {
+function Field({ f, value, problem, tight, only, disabled, example, noOriginal, onChange }: { f: TextField; value: TextValue; problem: string | null; tight: boolean; only: string | null; disabled: boolean; example?: string; noOriginal?: boolean; onChange: (v: TextValue) => void }) {
   const list = Array.isArray(value);
   const rows = list ? value : [value];
   const range = list && f.voiceLines.length === 0 ? rowsRange(f.path) : null;
@@ -341,6 +359,11 @@ function Field({ f, value, problem, tight, disabled, example, noOriginal, onChan
       )}
       {(f.voice || f.voiceLines.length > 0) && <p class={s.hint}>協力者の言葉は変更できません（話されたとおりに載せるため）</p>}
       {hint && <p class={s.hint}>{hint}</p>}
+      {only && (
+        <p class={s.hint} data-testid="text-one-side">
+          {only}
+        </p>
+      )}
     </div>
   );
 }

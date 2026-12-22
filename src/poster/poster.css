@@ -530,6 +530,27 @@
   flex-direction: column;
   gap: calc(4px * var(--s));
 }
+/*
+ * 太い字の無い本文の書体（ノートの Klee One など）: 太字の所に、同じ色の細いふちを足して太く見せる。
+ * 見出しにマーカーを引くスタイルでは、文の途中の強調のことばにも同じマーカーを引く（段落のはじめのラベルには引かない）。
+ * どちらも字の幅と行の高さを変えない（折り返しも、ブロックの高さも変わらない）
+ */
+.poster[data-thin-body='1'] .p-text :is(.p-p, .p-small, .p-lines, .p-rows-wrap, .p-pair, .p-cols) .p-b,
+.poster[data-thin-body='1'] .p-text .p-key {
+  -webkit-text-stroke: 0.036em currentColor;
+}
+.poster[data-thin-body='1'][data-heading='marker'] .p-text :is(.p-p, .p-pair-a, .p-pair-b) > span:not(:first-child) .p-b {
+  background-image: linear-gradient(180deg, transparent 60%, var(--mark) 60%, var(--mark) 92%, transparent 92%);
+}
+/* つづいて 2 つの pair を左右に（広いブロックだけ。TextBlock.tsx が決める）。高さがちがっても上をそろえる */
+.p-pairs {
+  display: flex;
+  align-items: flex-start;
+}
+.p-pairs > .p-pair {
+  flex: 1 1 0px;
+  min-width: 0;
+}
 .p-pair-a {
   font-size: var(--t-pairA);
   line-height: var(--l-pairA);
@@ -562,12 +583,22 @@
   gap: calc(10px * var(--s));
 }
 .p-boxes {
+  --bx-g: calc(16px * var(--s));
+  /* ます目 1 つに要る幅（言葉 + 左右の余白 + 枠） */
+  --bx-w: calc(var(--bx-em, 0) * var(--t-boxes) + 24px + 2 * var(--lw));
   display: flex;
-  gap: calc(16px * var(--s));
+  flex-wrap: wrap;
+  gap: var(--bx-g);
 }
 .p-box {
   position: relative;
-  flex: 1 1 0px;
+  /* 言葉が入るうちは横 1 列。入らない幅になったら 2 段（4 つなら 2 × 2）。言葉は途中で折らない */
+  flex: 1 1
+    clamp(
+      (100% - (var(--bx-n) - 1) * var(--bx-g)) / var(--bx-n) - 0.5px,
+      (var(--bx-n) * var(--bx-w) + (var(--bx-n) - 1) * var(--bx-g) - 100%) * 9999,
+      (100% - (var(--bx-m) - 1) * var(--bx-g)) / var(--bx-m) - 0.5px
+    );
   min-width: 0;
   height: calc(130px * var(--s));
   padding: 6px 12px;
@@ -586,6 +617,7 @@
 }
 .p-box-label {
   position: relative;
+  word-break: auto-phrase;
 }
 .p-boxes-note {
   font-size: var(--t-boxesNote);

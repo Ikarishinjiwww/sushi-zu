@@ -305,6 +305,10 @@ export interface LookPick {
   what?: LookWhat;
   /** 本人へのお知らせ（無ければ「スタイルを「◯◯」に変更しました」） */
   toast?: string;
+  /** 履歴の文（無ければ name から作る）。店が通すのは、部分の調整の形（「図の形を変更」）だけ */
+  history?: string;
+  /** 文字の大きさは今のまま（測り直さない）。高さの変わらないもの（図の形）用 */
+  keepSize?: boolean;
 }
 
 /**
@@ -314,16 +318,16 @@ export interface LookPick {
 export function peekLook(ctx: AppContextX, pick: LookPick): Promise<void> {
   const d = ctx.store.design.peek();
   const what: LookWhat = pick.what ?? 'style';
-  const start = lookStartScale(d.type.scale, pick.look, !!ctx.probe.peek(), what);
+  const start = pick.keepSize ? d.type.scale : lookStartScale(d.type.scale, pick.look, !!ctx.probe.peek(), what);
   const fig = pick.look.figureMaxScale ?? d.figure.maxScale;
   return startFittedTrial(ctx, {
     key: pick.key,
     startScale: start,
     patch: { theme: pick.look.theme, figure: { maxScale: fig } },
-    measure: !(what === 'color' && typeof pick.look.typeScale !== 'number'),
+    measure: !pick.keepSize && !(what === 'color' && typeof pick.look.typeScale !== 'number'),
     peek: true,
     label: () => pick.name,
-    apply: (scale, fits) => commitLook(ctx, pick.look.theme, fig, pick.name, what, scale, fits),
+    apply: (scale, fits) => commitLook(ctx, pick.look.theme, fig, pick.history ?? pick.name, what, scale, fits, pick.toast),
   });
 }
 
@@ -355,13 +359,13 @@ export async function applyLookNow(ctx: AppContextX, pick: LookPick, confirm?: (
   const pending = pendingOf(ctx);
   const d = store.design.peek();
   const what: LookWhat = pick.what ?? 'style';
-  const start = lookStartScale(d.type.scale, pick.look, !!ctx.probe.peek(), what);
+  const start = pick.keepSize ? d.type.scale : lookStartScale(d.type.scale, pick.look, !!ctx.probe.peek(), what);
   const fig = pick.look.figureMaxScale ?? d.figure.maxScale;
   // のぞき見で、もう同じものの答えが出ていれば、それを使う（待たせない）
   const t = ctx.trying.peek();
   let scale = start;
   let fits: boolean | null = null;
-  const measure = !!ctx.probe.peek() && !(what === 'color' && typeof pick.look.typeScale !== 'number');
+  const measure = !!ctx.probe.peek() && !pick.keepSize && !(what === 'color' && typeof pick.look.typeScale !== 'number');
   if (t && isPeekTrial(t) && t.patch.theme === pick.look.theme && t.patch.type && !peekChecking.has(t.apply)) {
     scale = t.patch.type.scale;
     fits = isOverflowTrial(t) ? false : null;
@@ -386,7 +390,7 @@ export async function applyLookNow(ctx: AppContextX, pick: LookPick, confirm?: (
   if (my !== applySeq) return false;
   if (fits === false && confirm && !(await confirm(pick.name))) return false;
   try {
-    commitLook(ctx, pick.look.theme, fig, pick.name, what, scale, fits, pick.toast);
+    commitLook(ctx, pick.look.theme, fig, pick.history ?? pick.name, what, scale, fits, pick.toast);
   } catch (e) {
     console.warn('[look] 反映できなかった', e);
     ctx.toast({ text: '変更できませんでした。もう一度お試しください', tone: 'warn' });

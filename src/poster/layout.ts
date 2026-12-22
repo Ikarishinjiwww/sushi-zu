@@ -125,6 +125,33 @@ export function rLeaves(n: RNode): BlockId[] {
   return n.kind === 'leaf' ? [n.block] : n.children.flatMap(rLeaves);
 }
 
+/** 「これまで → 3人の語り」の組（pair）を左右 2 列にする、ブロックの内側の幅の下限と、1 列の幅の下限（px、文字の倍率 1 のとき） */
+export const PAIRS_MIN_W = 1700;
+export const PAIR_COL_MIN_W = 800;
+
+/** 列の間（px）。ブロックの中の列どうし（根より深い row）と同じ決まり */
+export function pairsGap(density: number): number {
+  return GAP.innerX * density;
+}
+
+/** pair を左右 2 列にならべる幅か。文字が大きいほど、広い幅が要る */
+export function pairsSideBySide(contentW: number, scale: number, density: number): boolean {
+  return contentW >= PAIRS_MIN_W * scale && (contentW - pairsGap(density)) / 2 >= PAIR_COL_MIN_W * scale;
+}
+
+/** つづいて 2 つある pair の、はじめの番号。3 つ以上つづくときは、上下に積むまま */
+export function pairRuns(kinds: readonly (string | undefined)[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < kinds.length; i += 1) {
+    if (kinds[i] !== 'pair') continue;
+    let j = i;
+    while (kinds[j] === 'pair') j += 1;
+    if (j - i === 2) out.push(i);
+    i = j;
+  }
+  return out;
+}
+
 /** 図の倍率: ブロックの中の幅に合わせ、上限で止める */
 export function figureScale(contentW: number, figW: number, maxScale: number): number {
   if (!(figW > 0) || !(contentW > 0)) return 0;

@@ -6,13 +6,13 @@
  * 返事までの時間も、本物らしく少し待たせる（速さは speed で変えられる。テスト用）。
  */
 import { hasGround } from '../contracts/design.ts';
-import type { ThemeTokens } from '../contracts/design.ts';
+import type { FigureSkin, ThemeTokens } from '../contracts/design.ts';
 import { PART_TOKENS } from '../contracts/poster.ts';
 import type { PosterPart } from '../contracts/poster.ts';
 import { THEMES } from '../presets/themes.ts';
 import { Raster, bytesToBase64, encodePng } from './png.ts';
 import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
-import { ART_REPERTOIRE, PAINTER, READER, fullPlan } from './prompts.ts';
+import { ART_REPERTOIRE, PAINTER, READER, fullPlan, skinName } from './prompts.ts';
 import { hexToOklch, oklchToHex } from './repair.ts';
 import { ANTHROPIC_MODELS_URL, ANTHROPIC_URL, OPENAI_MODELS_URL, OPENAI_URL } from './services.ts';
 
@@ -78,7 +78,7 @@ interface Situation {
   geometry?: Geometry;
   stampStyle?: string;
   partTokens?: { tokens: string[]; palette: string[] } | null;
-  design?: { theme?: Tokens; themeName?: string; artStyle?: { label: string; promptEn: string } | null; assetLabels?: string[] };
+  design?: { orientation?: string; theme?: Tokens; themeName?: string; artStyle?: { label: string; promptEn: string } | null; assetLabels?: string[] };
 }
 
 const STUDIO = THEMES.filter((t) => t.id !== 'shirokuro');
@@ -124,7 +124,49 @@ function slightlyOff(hex: string): string {
 
 const HINTS = ['紙と文字に色味を加えて、やわらかく', '見出しに目がいくように、ほかを控えめに', '協力者の言葉が目立つように、背景を落ち着かせて'];
 
+/** 図の描き方だけのたのみなら、当てる形 3 つ（練習用。本物は読みとり役が読む）。構図のちがうもの（横は列・一覧・コマ、縦は一覧・コマ）が、いまの形と合わせてそろうように組む */
+function skinWish(s: Situation): FigureSkin[] | null {
+  const text = s.request?.text ?? '';
+  if (!/図/.test(text) && s.request?.about?.block !== 'kekka') return null;
+  const near: [RegExp, FigureSkin[]][] = [
+    [/ふせん|付箋|手づくり|手作り/, ['fusen', 'kappan', 'fukidashi']],
+    [/ふきだし|吹き出し|まんが|マンガ|漫画|やわらか|かわい|ポップ/, ['fukidashi', 'fusen', 'kappan']],
+    [/大きな数字|活字|新聞|しんぶん|一覧/, ['kappan', 'waku', 'fukidashi']],
+    [/ウィンドウ|窓|ゲーム/, ['mado', 'kappan', 'fukidashi']],
+    [/ひかり|ネオン|光/, ['akari', 'kappan', 'fukidashi']],
+    [/静か|しずか|わく|枠|落ち着|かたい|四角/, ['kappan', 'waku', 'fukidashi']],
+  ];
+  const trio = near.find(([re]) => re.test(text))?.[1];
+  if (!trio) return null;
+  // いまと同じ形は、押しても変わらないので出さない
+  const now = s.design?.theme?.figure?.skin;
+  return [...new Set<FigureSkin>([...trio, 'waku', 'fusen'])].filter((k) => k !== now).slice(0, 3);
+}
+
+/** 形ごとの、見て分かるちがい（練習用の説明の文）。縦向きは、ふきだしだけがコマで、ほかは一覧（線と飾りだけが変わる） */
+const SKIN_HINTS: Record<FigureSkin, { yoko: string; tate: string }> = {
+  waku: { yoko: '3つの列に、細い枠の項目', tate: 'まっすぐな線の一覧' },
+  fukidashi: { yoko: 'まんがのコマに、ふきだし', tate: 'まんがのコマに、ふきだし' },
+  kappan: { yoko: '上から下へ読む一覧。大きな数字', tate: '大きな数字の一覧' },
+  fusen: { yoko: '3つの列に、テープでとめたふせん', tate: '協力者の言葉にマーカー' },
+  mado: { yoko: '3つの列に、影のついたウィンドウ', tate: '太い線の一覧。数字に影' },
+  akari: { yoko: '3つの列に、ひかる細い枠', tate: '色のついた部分がひかる一覧' },
+};
+
 function lookPlan(s: Situation): DirectorPlan {
+  const skins = skinWish(s);
+  if (skins) {
+    const now = (s.design?.theme ?? strip(THEMES[0])) as Tokens;
+    const tate = s.design?.orientation === 'portrait';
+    const themes = skins.map((skin) => ({
+      label: skinName(skin, tate),
+      hint: SKIN_HINTS[skin][tate ? 'tate' : 'yoko'],
+      tokens: { ...(JSON.parse(JSON.stringify(now)) as Tokens), figure: { skin } },
+      typeScale: 0,
+      figureMaxScale: 0,
+    }));
+    return fullPlan({ kind: 'themes', say: '図の描き方を3通りに変えました', themes, art: [], choices: [] });
+  }
   const text = s.request?.text ?? '';
   const current = (s.design?.theme ?? strip(THEMES[0])) as Tokens;
   const part = s.request?.about?.part as PosterPart | undefined;
@@ -338,6 +380,7 @@ export function mockPlan(s: Situation): DirectorPlan {
     // 鍵が無くても画面を動かせるように、言葉で振り分ける（本物は読みとり役が決める）
     if (/イラスト|絵|描|画風/.test(text) || namedStyle(text) || s.request?.about?.assetId) return artPlan(s);
     if (/アドバイス/.test(text)) return advicePlan(s);
+    if (skinWish(s)) return lookPlan(s);
     if (/大き|小さ|目立|並|となり|配置|余|はみ|収ま/.test(text) || s.request?.about?.block) return arrangePlan(s);
     if (!text.trim() || /アドバイス|どう|足りない/.test(text)) return advicePlan(s);
     return lookPlan(s);

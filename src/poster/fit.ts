@@ -38,6 +38,19 @@ function lineGroup(line: HTMLElement): HTMLElement {
   return (line.closest('[data-fg]') as HTMLElement | null) ?? line;
 }
 
+/** [data-fit-set="名前"] が同じまとまり（とカード）を、いちばん小さい倍率にそろえる（場面の図: 同じ役の行を同じ大きさに）。無いものは、そのまま */
+function alignSets(fit: Map<HTMLElement, number>): void {
+  const low = new Map<string, number>();
+  for (const [el, f] of fit) {
+    const s = el.getAttribute('data-fit-set');
+    if (s) low.set(s, Math.min(low.get(s) ?? 1, f));
+  }
+  for (const el of fit.keys()) {
+    const s = el.getAttribute('data-fit-set');
+    if (s) fit.set(el, low.get(s)!);
+  }
+}
+
 function round3(n: number): number {
   return Math.floor(n * 1000) / 1000;
 }
@@ -95,6 +108,7 @@ export function fitPass(root: HTMLElement): FitStats {
     if (f < 1) cardsShrunk += 1;
     cf.set(c.el, f);
   }
+  alignSets(cf);
   const floorOf = (r: LineRead, c: number) => {
     const minAttr = parseFloat(r.group.getAttribute('data-fit-min') ?? '');
     return Math.min(1, (Number.isFinite(minAttr) ? minAttr : FIT_MIN) / c);
@@ -146,6 +160,7 @@ export function fitPass(root: HTMLElement): FitStats {
     if (f < 1) c.el.style.setProperty('--cf', String(f));
     else c.el.style.removeProperty('--cf');
   }
+  alignSets(groupFit);
   for (const [g, f] of groupFit) {
     if (f < 1) g.style.setProperty('--fit', String(f));
     else g.style.removeProperty('--fit');
@@ -188,6 +203,8 @@ export function fitVerify(root: HTMLElement, prev: FitStats): { stats: FitStats;
     const next = round3(cur * (r.avail / r.nat) * SAFETY);
     changed += 1;
     fixed.add(r.group);
+    const set = r.group.getAttribute('data-fit-set');
+    if (set) root.querySelectorAll<HTMLElement>(`[data-fit-set="${set}"][data-fg]`).forEach((g) => g !== r.group && g.style.setProperty('--fit', String(Math.max(floor, next))));
     if (next >= floor) r.group.style.setProperty('--fit', String(next));
     else {
       r.group.style.setProperty('--fit', String(floor));

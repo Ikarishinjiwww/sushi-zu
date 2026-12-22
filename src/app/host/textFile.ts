@@ -3,6 +3,8 @@
  * 中身は本物の文章なので、うまくいかなくても、文の中身・検査の文は外（お知らせ・console）へ出さない。
  */
 import type { ContentPack } from '../../contracts/content.ts';
+import type { TextEdits } from '../../contracts/edits.ts';
+import { blockOfPath, sameText, textFields } from '../../content/edits.ts';
 import { validatePack } from '../../content/index.ts';
 
 /** 内容包の name の上限（src/content/validate.ts と同じ） */
@@ -28,4 +30,18 @@ export function editedPackText(pack: ContentPack, now: Date): string | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * 当たらなかった直し（mergeTexts の stale）のうち、ほんとうに合わなくなったもの。
+ * 保存したファイルを読み込み直すと、もとの文がもう直した文になっている。それは「合わなくなった」と言わない。
+ */
+export function lostEdits(base: ContentPack, edits: TextEdits, stale: readonly string[]): string[] {
+  return stale.filter((key) => {
+    const e = edits[key];
+    if (!e) return true;
+    const sides = e.o === 'both' ? (['landscape', 'portrait'] as const) : ([e.o] as const);
+    const now = sides.flatMap((o) => textFields(base, null, o, blockOfPath(e.path)).filter((f) => f.path === e.path));
+    return now.length === 0 || now.some((f) => !sameText(f.value, e.value));
+  });
 }

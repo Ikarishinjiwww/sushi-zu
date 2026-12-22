@@ -6,7 +6,7 @@ import { TYPE, BASELINE } from '../contracts/poster.ts';
 import { BLOCK_SCALE, TYPE_SCALE, contrast, hasGround, luminance, onColor, onGround } from '../contracts/design.ts';
 import type { DesignState, ThemeTokens } from '../contracts/design.ts';
 import type { BlockId } from '../contracts/content.ts';
-import { fontStack, nearestWeight, hasDistinctBold } from './fonts.ts';
+import { fontStack, nearestWeight, hasDistinctBold, lacksHeavy } from './fonts.ts';
 import { GROUND_CARD } from './layout.ts';
 import type { Sides } from './layout.ts';
 
@@ -352,6 +352,7 @@ export function themeAttrs(theme: ThemeTokens): Record<string, string> {
     'data-panel-shadow': theme.panelShadow,
     'data-mono': isMono(theme) ? '1' : '0',
     'data-bold-body': hasDistinctBold(theme.fonts.body) ? '1' : '0',
+    'data-thin-body': lacksHeavy(theme.fonts.body) ? '1' : '0',
     'data-bold-heading': hasDistinctBold(theme.fonts.heading) ? '1' : '0',
     'data-bold-voice': hasDistinctBold(theme.fonts.voice) ? '1' : '0',
   };

@@ -21,6 +21,15 @@ import type {
   PlaceId,
   Pt2,
   Rect,
+  SceneCell,
+  SceneFigureBlock,
+  SceneFlow,
+  SceneKind,
+  SceneNote,
+  ScenePlace,
+  SceneSay,
+  SceneVoice,
+  SceneZone,
   TextBlock,
   TextBlockId,
   TextItem,
@@ -198,10 +207,153 @@ function textBlock(v: unknown, id: TextBlockId, path: string): TextBlock {
   return b;
 }
 
-function figureBlock(v: unknown, path: string): FigureBlock {
+/** 場面の図の 1 行の長さの上限（直しの 1 行の上限 TEXT_MAX と同じ） */
+const SCENE_LINE_MAX = 400;
+/** 場面の図の 1 つの欄の行の上限（直しの行の上限 TEXT_LINES_MAX と同じ） */
+const SCENE_LINES_MAX = 8;
+
+/** 場面の図（form: 'scene'）。四角と点は、どれも size の内側にあること */
+function sceneBlock(o: Obj, path: string): SceneFigureBlock {
+  const so = obj(o.size, `${path}.size`);
+  const size = { w: num(so.w, `${path}.size.w`, 1, COORD_MAX), h: num(so.h, `${path}.size.h`, 1, COORD_MAX) };
+  const line = (x: unknown, p: string) => str(x, p, { max: SCENE_LINE_MAX });
+  const lines = (x: unknown, p: string, min = 0) => arr(x, p, min, SCENE_LINES_MAX).map((s, i) => line(s, `${p}[${i}]`));
+  const inRect = (x: unknown, p: string): Rect => {
+    const r = rect(x, p);
+    if (r.w <= 0 || r.h <= 0) bad(p, 'の幅か高さが 0 です');
+    if (r.x + r.w > size.w || r.y + r.h > size.h) bad(p, 'が図の大きさ（size）からはみ出しています');
+    return r;
+  };
+  const inPt = (x: unknown, p: string): Pt2 => {
+    const q = pt(x, p);
+    if (q[0] < 0 || q[1] < 0 || q[0] > size.w || q[1] > size.h) bad(p, 'が図の大きさ（size）からはみ出しています');
+    return q;
+  };
+  const voice = (x: unknown, p: string): SceneVoice => {
+    const vo = obj(x, p);
+    return { lines: lines(vo.lines, `${p}.lines`, 1), by: oneOf(vo.by, PKEYS, `${p}.by`) };
+  };
+  const TONES = ['plain', 'accent'] as const;
+
+  const placeSeen = new Set<string>();
+  const places: ScenePlace[] = arr(o.places, `${path}.places`, 0, 3).map((x, i) => {
+    const p = `${path}.places[${i}]`;
+    const po = obj(x, p);
+    const id = oneOf(po.id, PLACE_IDS, `${p}.id`);
+    if (placeSeen.has(id)) bad(`${p}.id`, 'が重複しています');
+    placeSeen.add(id);
+    const out: ScenePlace = { id, name: lines(po.name, `${p}.name`), sub: lines(po.sub, `${p}.sub`), rect: inRect(po.rect, `${p}.rect`) };
+    if (po.art !== undefined) out.art = inRect(po.art, `${p}.art`);
+    return out;
+  });
+
+  let flow: SceneFlow | undefined;
+  if (o.flow !== undefined) {
+    const p = `${path}.flow`;
+    const fo = obj(o.flow, p);
+    const cellSeen = new Set<string>();
+    flow = {
+      rect: inRect(fo.rect, `${p}.rect`),
+      dir: oneOf(fo.dir, ['right'] as const, `${p}.dir`),
+      cells: arr(fo.cells, `${p}.cells`, 0, 3).map((x, i) => {
+        const q = `${p}.cells[${i}]`;
+        const co = obj(x, q);
+        const place = oneOf(co.place, PLACE_IDS, `${q}.place`);
+        if (cellSeen.has(place)) bad(`${q}.place`, 'が重複しています');
+        cellSeen.add(place);
+        const c: SceneCell = { place, rect: inRect(co.rect, `${q}.rect`) };
+        if (co.head !== undefined) c.head = lines(co.head, `${q}.head`);
+        if (co.headTone !== undefined) c.headTone = oneOf(co.headTone, TONES, `${q}.headTone`);
+        if (co.lines !== undefined) c.lines = lines(co.lines, `${q}.lines`);
+        if (co.voice !== undefined) c.voice = voice(co.voice, `${q}.voice`);
+        return c;
+      }),
+      steps: arr(fo.steps, `${p}.steps`, 0, 4).map((x, i) => {
+        const q = `${p}.steps[${i}]`;
+        const to = obj(x, q);
+        return { at: inPt(to.at, `${q}.at`), label: line(to.label, `${q}.label`) };
+      }),
+    };
+    if (fo.label !== undefined) flow.label = line(fo.label, `${p}.label`);
+  }
+
+  /** id つきの部品の配列（id は配列の中で重ならない） */
+  const list = <T,>(key: string, max: number, make: (po: Obj, p: string, id: string) => T): T[] => {
+    const seen = new Set<string>();
+    return arr(o[key], `${path}.${key}`, 0, max).map((x, i) => {
+      const p = `${path}.${key}[${i}]`;
+      const po = obj(x, p);
+      const id = str(po.id, `${p}.id`, { min: 1, max: 40 });
+      if (seen.has(id)) bad(`${p}.id`, 'が重複しています');
+      seen.add(id);
+      return make(po, p, id);
+    });
+  };
+
+  const fig: SceneFigureBlock = {
+    kind: 'figure',
+    id: 'kekka',
+    form: 'scene',
+    label: str(o.label, `${path}.label`, { max: 80 }),
+    heading: strs(o.heading, `${path}.heading`, 0, 8),
+    size,
+    places,
+    zones: list<SceneZone>('zones', 4, (po, p, id) => {
+      const z: SceneZone = { id, rect: inRect(po.rect, `${p}.rect`), tone: oneOf(po.tone, ['accent', 'soft'] as const, `${p}.tone`) };
+      if (po.label !== undefined) z.label = line(po.label, `${p}.label`);
+      return z;
+    }),
+    labels: list('labels', 8, (po, p, id) => ({ id, at: inPt(po.at, `${p}.at`), text: line(po.text, `${p}.text`) })),
+    kinds: list<SceneKind>('kinds', 9, (po, p, id) => ({
+      id,
+      no: str(po.no, `${p}.no`, { min: 1, max: 3 }),
+      place: oneOf(po.place, PLACE_IDS, `${p}.place`),
+      rect: inRect(po.rect, `${p}.rect`),
+      name: lines(po.name, `${p}.name`),
+      voice: voice(po.voice, `${p}.voice`),
+      things: lines(po.things, `${p}.things`),
+      tone: oneOf(po.tone, TONES, `${p}.tone`),
+    })),
+    says: list<SceneSay>('says', 6, (po, p, id) => {
+      const s: SceneSay = {
+        id,
+        rect: inRect(po.rect, `${p}.rect`),
+        lines: lines(po.lines, `${p}.lines`),
+        tone: oneOf(po.tone, TONES, `${p}.tone`),
+        form: oneOf(po.form, ['block', 'bracket'] as const, `${p}.form`),
+      };
+      if (po.voice !== undefined) s.voice = voice(po.voice, `${p}.voice`);
+      return s;
+    }),
+    notes: list<SceneNote>('notes', 8, (po, p, id) => {
+      const n: SceneNote = {
+        id,
+        rect: inRect(po.rect, `${p}.rect`),
+        lines: lines(po.lines, `${p}.lines`),
+        voices: arr(po.voices, `${p}.voices`, 0, 2).map((v, i) => voice(v, `${p}.voices[${i}]`)),
+      };
+      if (po.place !== undefined) n.place = oneOf(po.place, PLACE_IDS, `${p}.place`);
+      if (po.tag !== undefined) n.tag = line(po.tag, `${p}.tag`);
+      if (po.head !== undefined) n.head = lines(po.head, `${p}.head`);
+      return n;
+    }),
+    caption: line(o.caption, `${path}.caption`),
+  };
+  if (flow) fig.flow = flow;
+  const no = optStr(o, 'no', path, 8);
+  if (no !== undefined) fig.no = no;
+  return fig;
+}
+
+function figureBlock(v: unknown, path: string): FigureBlock | SceneFigureBlock {
   const o = obj(v, path);
   if (o.kind !== 'figure') bad(`${path}.kind`, 'が figure になっていません');
   if (o.id !== 'kekka') bad(`${path}.id`, 'が kekka になっていません');
+  // 形（form）で見分ける。無ければ今までの図
+  if (o.form !== undefined) {
+    oneOf(o.form, ['scene'] as const, `${path}.form`);
+    return sceneBlock(o, path);
+  }
   const so = obj(o.size, `${path}.size`);
   const size = { w: num(so.w, `${path}.size.w`, 1, COORD_MAX), h: num(so.h, `${path}.size.h`, 1, COORD_MAX) };
 

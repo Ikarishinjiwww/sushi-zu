@@ -6,7 +6,9 @@
 import type { CutoutApi, CutoutResult } from '../contracts/assets.ts';
 import type { DesignState } from '../contracts/design.ts';
 import type { PosterMetrics, PosterProbe } from '../contracts/poster.ts';
+import type { ContentPack } from '../contracts/content.ts';
 import { tinyImages } from '../store/testkit.ts';
+import { isStructValue } from './mask.ts';
 import { Raster, bytesToBase64, encodePng, isPng } from './png.ts';
 import type { ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
 import { ANTHROPIC_URL, OPENAI_URL } from './services.ts';
@@ -166,6 +168,28 @@ export function job(over: Partial<ArtJob> = {}): ArtJob {
 
 export function artPlan(jobs: ArtJob[]): DirectorPlan {
   return { kind: 'art', say: '3つかいてみた', themes: [], art: jobs, choices: [], arranges: [], order: [] };
+}
+
+/**
+ * 見本から、本物に見立てた内容包を作る（kind: 'real'）。かな・漢字を 1 字ずつ、決まった別の字にずらす。
+ * 見本のままだと、マスクの置き文字（すしの言葉）と本文が、たまたま一致する。
+ */
+export function realLike(pack: ContentPack): ContentPack {
+  const shift = (s: string): string =>
+    s.replace(/\{[ABC](?:さん)?\}|[\u3041-\u3093]|[\u30a1-\u30f3]|[\u4e00-\u9fff]/g, (c) => {
+      if (c.length > 1) return c;
+      const n = c.charCodeAt(0);
+      if (n < 0x30a0) return String.fromCharCode(0x3041 + ((n - 0x3041 + 29) % 83));
+      if (n < 0x3100) return String.fromCharCode(0x30a1 + ((n - 0x30a1 + 29) % 83));
+      return String.fromCharCode(0x4e00 + ((n - 0x4e00 + 4001) % 20000));
+    });
+  const walk = (v: unknown, key: string): unknown => {
+    if (typeof v === 'string') return isStructValue(key, v) ? v : shift(v);
+    if (Array.isArray(v)) return v.map((x) => walk(x, key));
+    if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walk(x, k)]));
+    return v;
+  };
+  return { ...pack, kind: 'real', blocks: walk(pack.blocks, '') as ContentPack['blocks'], ...(pack.byOrientation ? { byOrientation: walk(pack.byOrientation, '') as ContentPack['byOrientation'] } : {}) };
 }
 
 /** 切り抜きの代わり */

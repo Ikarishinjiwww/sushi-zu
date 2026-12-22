@@ -1,0 +1,1051 @@
+/*
+ * 場面の図（form: 'scene'）の見た目。クラスは p-sc- で始め、.p-sc（図の根）の中に閉じる。
+ * 上半分 = どのスキンにも共通の組み方。下 = スキンごとの形。
+ * 強調の色（--accent）は、区画・accent の項目とひとこと・accent の見出しにだけ使う。
+ */
+
+.p-sc {
+  /* --sc-bg（図がのっている面の色）などのスキンの色は、skin.ts の sceneLook が図の根に付ける */
+  --sc-tint: 9%;
+  --sc-zone: color-mix(in srgb, var(--accent) var(--sc-tint), var(--sc-bg));
+  font-size: var(--sc-kindThings);
+  line-height: var(--sl-kindThings);
+}
+.poster[data-dark='1'] .p-sc {
+  --sc-tint: 13%;
+}
+.p-sc :where(.p-b) {
+  font-weight: inherit;
+}
+.p-sc > * {
+  position: absolute;
+}
+
+/* ───────── 場所 ───────── */
+.p-sc-pname {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: var(--sc-placeName);
+  line-height: var(--sl-placeName);
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-psub {
+  font-size: var(--sc-placeSub);
+  line-height: var(--sl-placeSub);
+}
+.p-sc-art {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 絵の大きさに合わせた箱（縦横比は fitInside）。ふち・角は、この箱に付ける */
+.p-sc-pic {
+  position: relative;
+  flex: none;
+}
+.p-sc-pic > .p-art {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+/* ───────── 札 ───────── */
+.p-sc-tag {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: var(--sc-tag);
+  line-height: var(--sl-tag);
+  white-space: nowrap;
+  font-feature-settings: 'palt' 1;
+}
+
+/* 区画の札: 区画ぜんたいの題なので、ほかの札より大きい。区画の上のふちにすわる */
+.p-sc .p-sc-ztag {
+  font-size: 48px;
+  line-height: 62px;
+}
+
+/* ───────── 帯 ───────── */
+.p-sc-flow {
+  overflow: visible;
+}
+.p-sc-step {
+  display: flex;
+  align-items: center;
+  height: var(--sl-step);
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: var(--sc-step);
+  line-height: var(--sl-step);
+  white-space: nowrap;
+}
+.p-sc-step-a {
+  flex: none;
+  width: 12px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.p-sc-box {
+  --cf: 1;
+}
+.p-sc-cell {
+  display: flex;
+  align-items: center;
+  padding: 12px 26px;
+}
+.p-sc-chead {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: calc(var(--sc-cellHead) * var(--cf));
+  line-height: calc(var(--sl-cellHead) * var(--cf));
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-cell[data-tone='accent'] .p-sc-chead {
+  color: var(--accent);
+}
+.p-sc-clines {
+  font-size: calc(var(--sc-cellLines) * var(--cf));
+  line-height: calc(var(--sl-cellLines) * var(--cf));
+}
+
+/* ───────── 言葉 ───────── */
+.p-sc-voice {
+  font-family: var(--f-voice);
+  font-weight: var(--sc-w-voice);
+}
+/* 行の頭の「 の左半分・行の終わりの 、。 の右半分の空きをつめる。
+   --sc-trim は、かっこや句読点がもともと詰まっている書体では 0（skin.ts の trimOf）。見出しは palt がもうつめている */
+.p-sc :is(.p-sc-voice, .p-sc-clines, .p-sc-kthings, .p-sc-nlines) {
+  --sc-trim: var(--sc-trim-body);
+}
+.p-sc .p-sc-voice {
+  --sc-trim: var(--sc-trim-voice);
+}
+.p-sc-ob {
+  margin-left: var(--sc-trim, 0);
+}
+.p-sc-oe {
+  margin-right: var(--sc-trim, 0);
+}
+/* かっこの外側の空き（半字）は、つめておく: 言葉の字を縮めずに、だれの言葉かまで 1 行に入れるため */
+.p-sc-by {
+  margin: 0 -0.45em 0 -0.4em;
+  font-size: 0.62em;
+  /* 小さい字が、行の高さを押し広げないように */
+  line-height: 1;
+  font-weight: var(--w-voice);
+}
+.p-sc-by .p-mk {
+  margin-left: 0;
+}
+.p-sc-cvoice {
+  font-size: calc(var(--sc-cellVoice) * var(--cf));
+  line-height: calc(var(--sl-cellVoice) * var(--cf));
+}
+.p-sc-kvoice {
+  font-weight: var(--w-voice-bold);
+  font-size: calc(var(--sc-kindVoice) * var(--cf));
+  line-height: calc(var(--sl-kindVoice) * var(--cf));
+}
+/* 太い字の無い語りの書体: 同じ色の細いふちを足して、名前の太さに負けないようにする */
+.p-sc[data-thin='1'] .p-sc-kvoice .p-sc-v {
+  -webkit-text-stroke: 0.028em currentColor;
+}
+.p-sc-svoice {
+  font-size: var(--sc-sayVoice);
+  line-height: var(--sl-sayVoice);
+}
+/* 言葉が 2 つのとき: 横に並んで入るなら 1 行に、入らなければ折り返す（1 つの言葉は、いつも 1 行） */
+.p-sc-nvoices {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 40px;
+}
+.p-sc-nvoice {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  font-size: calc(var(--sc-noteVoice) * var(--cf));
+  line-height: calc(var(--sl-noteVoice) * var(--cf));
+}
+
+/* ───────── 項目 ───────── */
+.p-sc-kind {
+  --sc-tone: var(--ink);
+  --sc-on-tone: var(--paper);
+  --sc-indent: 34px;
+  padding: 22px 26px 12px;
+}
+.p-sc-kind[data-tone='accent'],
+.p-sc-say[data-tone='accent'] {
+  --sc-tone: var(--accent);
+  --sc-on-tone: var(--on-accent);
+}
+.p-sc-kname {
+  margin-left: var(--sc-indent);
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: calc(var(--sc-kindName) * var(--cf));
+  line-height: calc(var(--sl-kindName) * var(--cf));
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-kname + .p-sc-kvoice {
+  margin-top: calc(12px * var(--cf));
+}
+.p-sc-kthings {
+  margin-top: calc(10px * var(--cf));
+  font-size: calc(var(--sc-kindThings) * var(--cf));
+  line-height: calc(var(--sl-kindThings) * var(--cf));
+}
+/* 番号のしるし（共通は丸。大きさは --sl-no） */
+.p-sc-no {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sl-no);
+  height: var(--sl-no);
+  border-radius: 50%;
+  background: var(--sc-tone);
+  color: var(--sc-on-tone);
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: var(--sc-no);
+  line-height: 1;
+  font-variant-numeric: lining-nums;
+}
+/* ひとことの中の ①②③: 同じしるしを、文字の大きさに合わせて */
+.p-sc-no-in {
+  position: relative;
+  display: inline-flex;
+  width: 0.96em;
+  height: 0.96em;
+  margin-right: 0.08em;
+  /* 丸のまんなかを、漢字のまんなかに */
+  vertical-align: 0.16em;
+  font-size: inherit;
+}
+.p-sc-no-in > .p-sc-no-n {
+  font-size: 0.6em;
+}
+
+/* 強調の色に色みが無いスタイル: ふつうの番号は線だけ、4 つめ（accent）は塗って白抜き。項目でも、ひとことの中でも */
+.p-sc[data-mono='1'] [data-tone='plain'] .p-sc-no {
+  border: 3px solid var(--sc-tone);
+  background: var(--sc-bg);
+  color: var(--sc-tone);
+}
+
+/* ───────── ひとこと ───────── */
+.p-sc[data-brush='1'] .p-sc-slines {
+  -webkit-text-stroke: 0.036em currentColor;
+}
+.p-sc[data-brush='1'] .p-sc-no {
+  -webkit-text-stroke: 0;
+}
+.p-sc-say {
+  --sc-tone: var(--ink);
+  --sc-on-tone: var(--paper);
+  color: var(--ink);
+}
+.p-sc-slines .p-fi {
+  position: relative;
+}
+.p-sc-slines {
+  color: var(--sc-tone);
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: var(--sc-sayBlock);
+  line-height: var(--sl-sayBlock);
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-say[data-form='bracket'] {
+  padding-top: 34px;
+  text-align: center;
+}
+.p-sc-say[data-form='bracket'] .p-sc-slines {
+  font-size: var(--sc-sayBracket);
+  line-height: var(--sl-sayBracket);
+}
+.p-sc-srule {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--sc-tone);
+  stroke-width: 4;
+  stroke-linejoin: round;
+}
+
+/* ───────── 注 ───────── */
+.p-sc-note {
+  padding: 14px 22px;
+}
+.p-sc-ntag {
+  width: max-content;
+}
+.p-sc-nhead {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: calc(var(--sc-noteHead) * var(--cf));
+  line-height: calc(var(--sl-noteHead) * var(--cf));
+  font-feature-settings: 'palt' 1;
+}
+.p-sc-nlines {
+  font-size: calc(var(--sc-noteLines) * var(--cf));
+  line-height: calc(var(--sl-noteLines) * var(--cf));
+}
+.p-sc-caption {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  font-size: var(--sc-caption);
+  line-height: var(--sl-caption);
+}
+
+/* ═════════════ waku（わく）: しずかな紙面。細い線と余白 ═════════════ */
+
+.p-sc[data-skin='waku'] .p-sc-zone {
+  border-radius: var(--r-group);
+  background: var(--sc-zone);
+}
+.p-sc[data-skin='waku'] .p-sc-zone[data-tone='soft'] {
+  background: color-mix(in srgb, var(--ink) 4%, var(--sc-bg));
+}
+.p-sc[data-skin='waku'] .p-sc-ztag {
+  margin: -28px 0 0 24px;
+  padding: 0 26px;
+  border-radius: 31px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.p-sc[data-skin='waku'] .p-sc-band {
+  fill: var(--sc-bg);
+  stroke: var(--ink);
+  stroke-width: var(--lw);
+  stroke-linejoin: round;
+}
+/* 帯の名前: 上の線のとぎれた所にすわる */
+.p-sc[data-skin='waku'] .p-sc-ftag {
+  margin: -20px 0 0 14px;
+  padding: 0 12px;
+  background: var(--sc-bg);
+}
+.p-sc[data-skin='waku'] .p-sc-step {
+  gap: 8px;
+  padding: 0 14px 0 18px;
+  border-radius: 20px;
+  background: var(--ink);
+  color: var(--paper);
+}
+.p-sc[data-skin='waku'] .p-sc-kind {
+  --bw: var(--lw);
+  padding: calc(25px - var(--bw)) calc(25px - var(--bw)) 12px;
+  border: var(--bw) solid var(--sc-tone);
+  border-radius: var(--r);
+  background: var(--paper);
+}
+.p-sc[data-skin='waku'] .p-sc-kind[data-tone='accent'] {
+  --bw: var(--sw);
+}
+.poster[data-card-fill='soft'] .p-sc[data-skin='waku'] .p-sc-kind {
+  background: var(--soft);
+}
+.poster[data-card-fill='none'] .p-sc[data-skin='waku'] .p-sc-kind {
+  background: transparent;
+}
+.poster[data-card-shadow='hard'] .p-sc[data-skin='waku'] .p-sc-kind {
+  box-shadow: 10px 10px 0 var(--ink);
+}
+.poster[data-card-shadow='soft'] .p-sc[data-skin='waku'] .p-sc-kind {
+  box-shadow: 8px 10px 0 var(--shadow-soft);
+}
+.p-sc[data-skin='waku'] .p-sc-kind > .p-sc-no {
+  left: calc(-22px - var(--bw));
+  top: calc(-22px - var(--bw));
+}
+.p-sc[data-skin='waku'] .p-sc-note {
+  padding: calc(17px - var(--lw)) calc(19px - var(--lw));
+  border: var(--lw) dashed var(--line);
+  border-radius: var(--r);
+}
+
+/* ═════════════ fukidashi（ふきだし）: やわらかい面と、丸いシール ═════════════
+ * data-variant: soft = 線なし・大きな丸み／line = 文字の色の線つき（枠のあるスタイル）／comic = 角ばった漫画のふきだし */
+
+.p-sc[data-skin='fukidashi'] {
+  --sc-edge: 2.5px;
+}
+.p-sc[data-skin='fukidashi']:is([data-variant='line'], [data-variant='comic']) {
+  --sc-edge: var(--lw);
+}
+.p-sc[data-skin='fukidashi'] .p-sc-zone {
+  border-radius: 72px;
+  background: var(--sc-zone);
+}
+.p-sc[data-skin='fukidashi'][data-variant='comic'] .p-sc-zone {
+  border-radius: 12px;
+}
+.p-sc[data-skin='fukidashi'] .p-sc-zone[data-tone='soft'] {
+  background: var(--sc-face);
+}
+.p-sc[data-skin='fukidashi'] .p-sc-ztag {
+  margin: -30px 0 0 20px;
+  padding: 0 24px;
+  border: 5px solid var(--sc-bg);
+  border-radius: 36px;
+  background: var(--accent);
+  color: var(--on-accent);
+  transform: rotate(-1.6deg);
+}
+.p-sc[data-skin='fukidashi'] .p-sc-band {
+  fill: var(--sc-ribbon);
+  stroke: var(--sc-ribbon);
+  stroke-width: 20;
+  stroke-linejoin: round;
+}
+.p-sc[data-skin='fukidashi'] .p-sc-ftag {
+  margin: -22px 0 0 30px;
+  padding: 0 20px;
+  border-radius: 20px;
+  background: var(--sc-bg);
+  box-shadow: 0 0 0 3px var(--sc-ribbon);
+}
+.p-sc[data-skin='fukidashi'] .p-sc-step {
+  gap: 8px;
+  height: 50px;
+  margin: -5px 0 0 -5px;
+  padding: 0 13px 0 18px;
+  border: 5px solid var(--sc-bg);
+  border-radius: 25px;
+  background: var(--ink);
+  color: var(--paper);
+}
+.p-sc[data-skin='fukidashi'] .p-sc-kind {
+  --sc-indent: 38px;
+  padding: calc(26px - var(--sc-edge)) calc(25px - var(--sc-edge)) 8px;
+  border: var(--sc-edge) solid var(--sc-line);
+  border-radius: var(--sc-round);
+  background: var(--sc-face);
+}
+.p-sc[data-skin='fukidashi'] .p-sc-kind[data-tone='accent'] {
+  --sc-edge: max(4px, var(--lw));
+  --sc-line: var(--accent);
+  background: var(--sc-face-accent);
+}
+.p-sc-tail {
+  position: absolute;
+  bottom: 100%;
+  overflow: visible;
+}
+.p-sc-tail-f {
+  fill: var(--sc-face);
+}
+.p-sc-kind[data-tone='accent'] .p-sc-tail-f {
+  fill: var(--sc-face-accent);
+}
+.p-sc-tail-l {
+  fill: none;
+  stroke: var(--sc-line);
+  stroke-width: var(--sc-edge);
+  stroke-linejoin: round;
+}
+.p-sc[data-skin='fukidashi'] .p-sc-kind > .p-sc-no {
+  left: calc(-16px - var(--sc-edge));
+  top: calc(-24px - var(--sc-edge));
+  width: 68px;
+  height: 68px;
+  border: 5px solid var(--sc-bg);
+}
+.p-sc-wave {
+  position: absolute;
+  left: 0;
+  bottom: -0.14em;
+  width: 100%;
+  height: 16px;
+  overflow: hidden;
+  fill: none;
+  stroke: var(--sc-wave);
+  stroke-width: 6;
+  stroke-linecap: round;
+}
+.p-sc-say[data-tone='accent'] .p-sc-wave {
+  stroke: var(--accent);
+}
+.p-sc[data-skin='fukidashi'] .p-sc-svoice {
+  margin-top: 10px;
+}
+.p-sc[data-skin='fukidashi'] .p-sc-srule {
+  stroke: var(--sc-tone);
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.p-sc[data-skin='fukidashi'] .p-sc-note {
+  padding: 13px 15px;
+  border: 4px dotted var(--line);
+  border-radius: 28px;
+}
+.p-sc[data-skin='fukidashi'][data-variant='comic'] .p-sc-note {
+  border-radius: 8px;
+}
+/* 絵: うしろに、うすい色の丸。四角い絵（写真）は、角を丸くして丸の上にのせる */
+.p-sc[data-skin='fukidashi'] .p-sc-art::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: var(--sc-ribbon);
+}
+.p-sc[data-skin='fukidashi'] .p-sc-pic > img {
+  border-radius: 22px;
+}
+
+/* ═════════════ kappan（活字）: 箱を描かず、罫と数字で組む ═════════════
+ * data-variant: rule = 太い罫／double = 太い罫と細い罫（しんぶん・藍）／bar = 短く太い線と細い罫（活字）／hair = 細い罫と細い大きな数字（ギャラリー） */
+
+.p-sc[data-skin='kappan'] {
+  --sc-tint: 6%;
+  --sc-rule: 6px;
+}
+.poster[data-dark='1'] .p-sc[data-skin='kappan'] {
+  --sc-tint: 12%;
+}
+.p-sc[data-skin='kappan'] .p-sc-zone {
+  background: var(--sc-zone);
+  border-top: 10px solid var(--accent);
+}
+.p-sc[data-skin='kappan'] .p-sc-zone[data-tone='soft'] {
+  background: var(--soft);
+  border-top-color: var(--ink);
+}
+.p-sc[data-skin='kappan'] .p-sc-ztag {
+  padding: 5px 24px 6px 28px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.p-sc[data-skin='kappan'] .p-sc-band {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2.5;
+}
+.p-sc[data-skin='kappan'] .p-sc-bandhead {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: var(--sc-rule);
+  stroke-linejoin: miter;
+}
+.p-sc[data-skin='kappan'] .p-sc-ftag {
+  margin: -20px 0 0;
+  padding-right: 16px;
+  background: var(--sc-bg);
+}
+.p-sc[data-skin='kappan'] .p-sc-cell[data-first] {
+  padding-left: 0;
+}
+.p-sc[data-skin='kappan'] .p-sc-step {
+  gap: 10px;
+}
+.p-sc[data-skin='kappan'] .p-sc-step-a {
+  width: 38px;
+  height: 20px;
+  stroke-width: 3;
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+.p-sc[data-skin='kappan'] .p-sc-kind {
+  --sc-indent: 100px;
+  padding: 18px 0 0;
+}
+.p-sc[data-skin='kappan'] .p-sc-kind::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  border-top: var(--sc-rule) solid var(--sc-tone);
+}
+.p-sc[data-skin='kappan'][data-variant='double'] .p-sc-kind::before {
+  height: 13px;
+  border-bottom: 2px solid var(--sc-tone);
+}
+.p-sc[data-skin='kappan'][data-variant='double'] .p-sc-kind {
+  padding-top: 21px;
+}
+.p-sc[data-skin='kappan']:is([data-variant='bar'], [data-variant='hair']) .p-sc-kind::before {
+  border-top-width: 2.5px;
+}
+.p-sc[data-skin='kappan'][data-variant='bar'] .p-sc-kind::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 78px;
+  height: 11px;
+  background: var(--sc-tone);
+}
+.p-sc[data-skin='kappan'][data-variant='hair'] .p-sc-kind[data-tone='accent']::before {
+  border-top-width: 9px;
+}
+/* 名前は、大きな数字の横に。1 行でも 2 行でも、数字とまんなかをそろえる */
+.p-sc[data-skin='kappan'] .p-sc-kname {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 88px;
+}
+.p-sc[data-skin='kappan'] .p-sc-kname + .p-sc-kvoice {
+  margin-top: calc(8px * var(--cf));
+}
+.p-sc[data-skin='kappan'] .p-sc-kthings {
+  margin-top: calc(6px * var(--cf));
+}
+.p-sc[data-skin='kappan'] .p-sc-no:not(.p-sc-no-in) {
+  justify-content: flex-start;
+  left: 0;
+  top: 18px;
+  width: 90px;
+  height: 92px;
+  border-radius: 0;
+  background: none;
+  color: var(--sc-tone);
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: 122px;
+  font-feature-settings: 'palt' 1;
+}
+.p-sc[data-skin='kappan'][data-variant='double'] .p-sc-no:not(.p-sc-no-in) {
+  top: 22px;
+}
+.p-sc[data-skin='kappan'][data-variant='hair'] .p-sc-no:not(.p-sc-no-in) {
+  font-weight: 300;
+}
+.p-sc[data-skin='kappan'] .p-sc-no-in {
+  border-radius: 0;
+  margin-right: 0.12em;
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+}
+.p-sc[data-skin='kappan'] .p-sc-no-in > .p-sc-no-n {
+  font-size: 0.72em;
+}
+.poster[data-voice='marker'] .p-sc[data-skin='kappan'] .p-sc-kvoice .p-sc-v {
+  background: linear-gradient(180deg, transparent 55%, var(--mark) 55%, var(--mark) 90%, transparent 90%);
+}
+.p-sc[data-skin='kappan'] .p-sc-say[data-form='block'] {
+  padding-top: 22px;
+}
+.p-sc[data-skin='kappan'] .p-sc-say::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 120px;
+  height: 10px;
+  background: var(--sc-tone);
+}
+.p-sc[data-skin='kappan'] .p-sc-say[data-form='bracket']::before {
+  left: calc(50% - 60px);
+  top: 14px;
+}
+.p-sc[data-skin='kappan'] .p-sc-srule {
+  stroke-width: 2.5;
+  stroke-linejoin: miter;
+}
+.p-sc[data-skin='kappan'] .p-sc-note {
+  padding: 4px 0 4px 26px;
+  border-left: 6px solid var(--line);
+}
+.p-sc[data-skin='kappan'] .p-sc-art {
+  background: var(--sc-bg);
+  border: 2.5px solid var(--ink);
+}
+/* 色みの無いスタイル: 大きな数字は、4 つめだけ黒い四角に白抜き */
+.p-sc[data-skin='kappan'][data-mono='1'] .p-sc-kind[data-tone='plain'] .p-sc-no {
+  border: 0;
+  background: none;
+}
+.p-sc[data-skin='kappan'][data-mono='1'] .p-sc-kind[data-tone='accent'] .p-sc-no {
+  justify-content: center;
+  width: 84px;
+  height: 90px;
+  background: var(--sc-tone);
+  color: var(--sc-on-tone);
+  font-size: 96px;
+}
+
+/* ═════════════ fusen（ふせん）: 手で貼って、手でかいたように ═════════════ */
+
+.p-sc-rough {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+  fill: none;
+  stroke: var(--line);
+  stroke-linecap: round;
+}
+.p-sc-zone .p-sc-rough {
+  stroke: var(--accent);
+}
+.p-sc-zone[data-tone='soft'] .p-sc-rough {
+  stroke: var(--line);
+}
+.p-sc[data-skin='fusen'] .p-sc-zone {
+  --sc-tint: 6%;
+  border-radius: 34px;
+  background: var(--sc-zone);
+}
+.p-sc[data-skin='fusen'] .p-sc-ztag {
+  margin: -30px 0 0 24px;
+  padding: 1px 26px;
+  background: color-mix(in srgb, var(--accent) 34%, var(--sc-bg));
+  transform: rotate(-1.6deg);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 17%, 100% 33%, calc(100% - 5px) 50%, 100% 67%, calc(100% - 5px) 83%, 100% 100%, 0 100%, 5px 83%, 0 67%, 5px 50%, 0 33%, 5px 17%);
+}
+.p-sc[data-skin='fusen'] .p-sc-band {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.p-sc[data-skin='fusen'] .p-sc-ftag {
+  margin: -22px 0 0 26px;
+  padding: 0 12px;
+  background: var(--sc-bg);
+}
+.p-sc[data-skin='fusen'] .p-sc-step {
+  gap: 8px;
+}
+.p-sc[data-skin='fusen'] .p-sc-step-a {
+  width: 34px;
+  height: 22px;
+  stroke-width: 3.6;
+}
+.p-sc[data-skin='fusen'] .p-sc-kind {
+  --sc-indent: 54px;
+  padding: 27px 24px 8px;
+  isolation: isolate;
+}
+/* ふせんの紙と、その下にのぞく影（ぼかさない。右下が少し浮いて見える形） */
+.p-sc-pad {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--sc-face);
+}
+.p-sc-kind[data-tone='accent'] > .p-sc-pad {
+  background: var(--sc-face-accent);
+}
+.p-sc-pad::before {
+  content: '';
+  position: absolute;
+  inset: 0 -7px -9px 0;
+  background: var(--sc-shade);
+  clip-path: polygon(1% calc(100% - 9px), calc(100% - 7px) calc(100% - 9px), calc(100% - 7px) 5%, calc(100% - 3px) 6%, 100% 100%, 60% calc(100% - 4px), 2% calc(100% - 6px));
+}
+.p-sc-kind[data-tone='accent'] .p-sc-rough {
+  stroke: var(--accent);
+}
+.p-sc-tape {
+  position: absolute;
+  left: calc(50% - 75px);
+  top: -24px;
+  width: 150px;
+  height: 42px;
+  background: var(--sc-tape);
+  opacity: 0.82;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 17%, 100% 33%, calc(100% - 5px) 50%, 100% 67%, calc(100% - 5px) 83%, 100% 100%, 0 100%, 5px 83%, 0 67%, 5px 50%, 0 33%, 5px 17%);
+}
+.p-sc[data-skin='fusen'] .p-sc-kind > .p-sc-no {
+  left: 6px;
+  top: 12px;
+  width: 64px;
+  height: 64px;
+  background: none;
+  color: var(--sc-tone);
+}
+.p-sc-ring {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3.8;
+  stroke-linecap: round;
+}
+.p-sc[data-skin='fusen'] .p-sc-no-in {
+  background: none;
+  color: var(--sc-tone);
+}
+.p-sc[data-skin='fusen'] .p-sc-no-in .p-sc-ring {
+  stroke-width: 4.4;
+}
+/* ひとこと: 字のうしろに、手でひいたマーカー */
+.p-sc[data-skin='fusen'] .p-sc-slines .p-fi {
+  isolation: isolate;
+}
+.p-sc[data-skin='fusen'] .p-sc-slines .p-fi::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: -0.12em;
+  right: -0.14em;
+  top: 52%;
+  bottom: -2%;
+  background: var(--sc-marker);
+  border-radius: 40% 12% 30% 14% / 60% 30% 70% 40%;
+  transform: rotate(-0.5deg);
+}
+.p-sc[data-skin='fusen'] .p-sc-say[data-tone='accent'] .p-sc-slines .p-fi::before {
+  background: color-mix(in srgb, var(--accent) 20%, var(--sc-bg));
+}
+.p-sc[data-skin='fusen'] .p-sc-note {
+  padding: 17px 18px;
+}
+/* 絵: 白いふちの写真（下が広い）とテープ */
+.p-sc[data-skin='fusen'] .p-sc-pic {
+  box-sizing: content-box;
+  padding: 12px 12px 32px;
+  background: var(--paper);
+  outline: 2px solid var(--sc-shade);
+  box-shadow: 5px 7px 0 var(--sc-shade);
+}
+.p-sc[data-skin='fusen'] .p-sc-pic > .p-sc-tape {
+  left: calc(50% - 50px);
+  top: -18px;
+  width: 100px;
+  height: 32px;
+  transform: rotate(-3deg);
+}
+
+/* ═════════════ mado（ウィンドウ）: 画面の窓 ═════════════
+ * data-variant: bar = 上に帯のある窓／pixel = ふちが二重の、ゲームの会話の窓 */
+
+.p-sc[data-skin='mado'] {
+  --sc-corner: min(var(--r), 4px);
+}
+.p-sc[data-skin='mado'] .p-sc-zone {
+  --sc-tint: 8%;
+  border: 4px solid var(--accent);
+  border-radius: var(--sc-corner);
+  background: var(--sc-zone);
+}
+.p-sc[data-skin='mado'] .p-sc-zone[data-tone='soft'] {
+  border-color: var(--line);
+  background: var(--soft);
+}
+/* 区画の札: 窓の題の札。上のふちの太い帯につながる（幅いっぱいの帯にすると、右の絵の置き場に重なる） */
+.p-sc[data-skin='mado'] .p-sc-zone[data-tone='accent'] {
+  border-top-width: 14px;
+}
+.p-sc[data-skin='mado'] .p-sc-ztag {
+  height: 66px;
+  padding: 0 28px;
+  line-height: 66px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.p-sc[data-skin='mado'] .p-sc-band {
+  fill: var(--soft);
+  stroke: var(--ink);
+  stroke-width: 4;
+  stroke-linejoin: miter;
+}
+.p-sc[data-skin='mado'] .p-sc-ftag {
+  margin: -20px 0 0 16px;
+  padding: 0 16px;
+  border: 4px solid var(--ink);
+  line-height: 32px;
+  background: var(--sc-bg);
+}
+.p-sc[data-skin='mado'] .p-sc-step {
+  gap: 7px;
+  height: 46px;
+  margin-top: -3px;
+  padding: 0 11px 0 13px;
+  border: 3px solid var(--ink);
+  background: var(--paper);
+  box-shadow: 4px 4px 0 var(--ink);
+}
+.p-sc[data-skin='mado'] .p-sc-step-a {
+  stroke-linecap: butt;
+  stroke-linejoin: miter;
+}
+.p-sc[data-skin='mado'] .p-sc-kind {
+  --sc-indent: 52px;
+  padding: 26px 20px 4px;
+  border: 4px solid var(--sc-tone);
+  border-radius: var(--sc-corner);
+  background: var(--sc-face);
+  box-shadow: 10px 10px 0 var(--sc-tone);
+}
+.p-sc[data-skin='mado'] .p-sc-kind[data-tone='accent'] {
+  background: var(--sc-face-accent);
+}
+.p-sc[data-skin='mado'][data-variant='bar'] .p-sc-kind::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 16px;
+  background: var(--sc-tone);
+}
+/* 色みの無いスタイル: ふつうの窓は、帯も影も線だけ。4 つめだけ塗る */
+.p-sc[data-skin='mado'][data-mono='1'] .p-sc-kind[data-tone='plain'] {
+  box-shadow: 10px 10px 0 color-mix(in srgb, var(--ink) 26%, var(--sc-bg));
+}
+.p-sc[data-skin='mado'][data-mono='1'][data-variant='bar'] .p-sc-kind[data-tone='plain']::before {
+  border-bottom: 4px solid var(--sc-tone);
+  background: none;
+}
+.p-sc[data-skin='mado'][data-variant='pixel'] .p-sc-kind {
+  padding: 25px 21px 6px;
+  box-shadow: inset 0 0 0 4px var(--sc-face), inset 0 0 0 7px var(--sc-tone), 10px 10px 0 var(--sc-tone);
+}
+.p-sc[data-skin='mado'] .p-sc-no {
+  border-radius: 0;
+}
+.p-sc[data-skin='mado'] .p-sc-kind > .p-sc-no {
+  left: 0;
+  top: 0;
+}
+.p-sc[data-skin='mado'][data-mono='1'] .p-sc-kind[data-tone='plain'] > .p-sc-no {
+  left: -4px;
+  top: -4px;
+  width: 64px;
+  height: 64px;
+  border: 4px solid var(--sc-tone);
+}
+.p-sc[data-skin='mado'] .p-sc-slines .p-fi {
+  isolation: isolate;
+}
+.p-sc[data-skin='mado'] .p-sc-slines .p-fl:last-child .p-fi::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  left: 0;
+  right: 0;
+  bottom: -0.1em;
+  height: 16px;
+  background: var(--sc-under);
+}
+.p-sc[data-skin='mado']:not([data-mono='1']) .p-sc-say[data-tone='accent'] .p-fl:last-child .p-fi::before {
+  background: color-mix(in srgb, var(--accent) 38%, var(--sc-bg));
+}
+.p-sc[data-skin='mado'] .p-sc-srule {
+  stroke-width: 5;
+  stroke-linejoin: miter;
+}
+.p-sc[data-skin='mado'] .p-sc-note {
+  padding: 13px 15px;
+  border: 4px dashed var(--line);
+}
+.p-sc[data-skin='mado'] .p-sc-pic {
+  background: var(--paper);
+  outline: 4px solid var(--ink);
+  box-shadow: 13px 13px 0 var(--ink);
+}
+
+/* ═════════════ akari（ネオン）: 暗い紙に灯り ═════════════ */
+
+.p-sc[data-skin='akari'] {
+  --sc-round: max(18px, var(--r));
+}
+.p-sc[data-skin='akari'] .p-sc-zone {
+  border: 3px solid var(--accent);
+  border-radius: 36px;
+  background: var(--soft);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--accent) 26%, transparent), inset 0 0 40px color-mix(in srgb, var(--accent) 9%, transparent);
+}
+.p-sc[data-skin='akari'] .p-sc-zone[data-tone='soft'] {
+  border-color: var(--line);
+  box-shadow: none;
+}
+.p-sc[data-skin='akari'] .p-sc-ztag {
+  margin: -28px 0 0 26px;
+  padding: 0 26px;
+  border-radius: 31px;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.p-sc-flowlight {
+  background: linear-gradient(90deg, var(--sc-flow-a) 0%, var(--sc-flow-a) 45%, var(--sc-flow-b) 100%);
+}
+.p-sc-flowglow {
+  width: 140px;
+  height: 140px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, transparent) 0%, transparent 68%);
+}
+.p-sc[data-skin='akari'] .p-sc-ftag {
+  margin: -22px 0 0 24px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: var(--sc-bg);
+}
+.p-sc[data-skin='akari'] .p-sc-step {
+  gap: 8px;
+  padding: 0 13px 0 17px;
+  border-radius: 20px;
+  background: var(--sc-bg);
+  color: var(--sc-light);
+  box-shadow: 0 0 0 2.5px var(--sc-light);
+}
+.p-sc[data-skin='akari'] .p-sc-kind {
+  --sc-indent: 36px;
+  padding: 23px 22px 8px;
+  border: 3px solid var(--sc-tone);
+  border-radius: var(--sc-round);
+  background: var(--sc-face);
+  box-shadow: 0 0 20px color-mix(in srgb, var(--sc-tone) 24%, transparent);
+}
+.p-sc[data-skin='akari'] [data-tone='plain'] {
+  --sc-tone: var(--sc-light);
+}
+.p-sc[data-skin='akari'] .p-sc-kind[data-tone='accent'] {
+  border-width: 5px;
+  padding: 21px 20px 6px;
+  background: var(--sc-face-accent);
+  box-shadow: 0 0 34px color-mix(in srgb, var(--accent) 46%, transparent);
+}
+.p-sc[data-skin='akari'] .p-sc-no {
+  border: 4px solid var(--sc-tone);
+  background: var(--sc-bg);
+  color: var(--sc-tone);
+}
+.p-sc[data-skin='akari'] .p-sc-kind > .p-sc-no {
+  left: -26px;
+  top: -26px;
+}
+.p-sc[data-skin='akari'] .p-sc-say[data-tone='plain'] .p-sc-slines {
+  color: var(--ink);
+}
+.p-sc[data-skin='akari'] .p-sc-say[data-tone='accent'] .p-sc-slines {
+  text-shadow: 0 0 22px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.p-sc[data-skin='akari'] .p-sc-note {
+  padding: 14px 16px;
+  border: 3px dotted var(--line);
+  border-radius: var(--sc-round);
+}
+/* 絵: 光の輪の中に */
+.p-sc[data-skin='akari'] .p-sc-art::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border: 4px solid var(--sc-light);
+  border-radius: 50%;
+  background: var(--sc-face);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--sc-light) 34%, transparent);
+}
+.p-sc[data-skin='akari'] .p-sc-pic > img {
+  border-radius: 12px;
+}

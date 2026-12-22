@@ -11,6 +11,8 @@ import { checkFirebase, cleanName, firebaseFromHash, parseFirebaseSnippet, readP
 import { TOAST_CAP, createAppContext, placeToast, seatOf, type AppContextX } from './context.ts';
 import { appliedToAll, celebration, FINISH_NAME, sweepTick, watchRoomEvents } from './room/events.ts';
 import { guideNowFor, stageNoteKind } from './room/lines.ts';
+import { normalizeLayout } from '../contracts/design.ts';
+import { presetFor } from '../presets/layouts.ts';
 import { THEMES } from '../presets/themes.ts';
 import { readFileSync } from 'node:fs';
 
@@ -123,6 +125,83 @@ describe('AppContext', () => {
     await sleep(20);
     return { host, guest, p };
   }
+
+  /** 段の幅だけがちがう、見本の写し */
+  const wide = (): ContentPack => {
+    const c = structuredClone(REAL);
+    const row = (c.byOrientation!.landscape!.layout!.layout as { children: { dir?: string; weights?: number[] }[] }).children.find((x) => x.dir === 'row')!;
+    row.weights = row.weights!.map((w, i) => (i === 0 ? w * 1.3 : w));
+    return c;
+  };
+  const blob = (c: ContentPack) => new Blob([JSON.stringify(c)], { type: 'application/json' });
+  const layoutOf = (c: ContentPack | null) => normalizeLayout(presetFor(c, 'landscape').layout);
+
+  it('ホストが文章ファイルを読むと、始まりのままの配置はファイルに合う（履歴 1 件・元に戻せる）。見本に戻しても同じ', async () => {
+    const { host, guest } = await room();
+    // ホストの続けての変更は 1 件にまとまるので、はじめの形はもう一人が当てておく
+    guest.store.applyPreset(presetFor(DUMMY, 'landscape'));
+    await sleep(20);
+    const n = host.store.history.peek().length;
+    await host.packs.loadFile(blob(wide()));
+    await sleep(20);
+    expect(guest.store.design.peek().layout).toEqual(layoutOf(wide()));
+    expect(host.store.history.peek().length).toBe(n + 1);
+    await host.packs.forget();
+    await sleep(20);
+    expect(guest.store.design.peek().layout).toEqual(layoutOf(DUMMY));
+    await host.packs.loadFile(blob(wide()));
+    await sleep(20);
+    host.store.undo();
+    await sleep(40);
+    expect(guest.store.design.peek().layout).toEqual(layoutOf(DUMMY));
+    // 元に戻したあとで共有しても、もう一度は替えない
+    await host.followOnShare();
+    expect(host.store.design.peek().layout).toEqual(layoutOf(DUMMY));
+  });
+
+  it('並べかえたあと・組み込みの配置の部屋・メンバーが読んだときは、配置を変えない', async () => {
+    const { host, guest } = await room();
+    const built = host.store.design.peek().layout;
+    await host.packs.loadFile(blob(wide()));
+    expect(host.store.design.peek().layout).toEqual(built);
+    host.store.applyPreset(presetFor(wide(), 'landscape'));
+    host.store.setTypeScale(0.95);
+    const mine = host.store.design.peek().layout;
+    await host.packs.forget();
+    expect(host.store.design.peek().layout).toEqual(mine);
+    host.store.applyPreset(presetFor(DUMMY, 'landscape'));
+    await sleep(20);
+    await guest.packs.loadFile(blob(wide()));
+    await sleep(20);
+    expect(host.store.design.peek().layout).toEqual(layoutOf(DUMMY));
+  });
+
+  it('開いたときからファイルを使っていたホストは、はじめて共有するときに、見本のままの配置をファイルに合わせる', async () => {
+    p = await party(1);
+    p.host.applyPreset(presetFor(DUMMY, 'landscape'));
+    const saved = packStore();
+    await saved.loadFile(blob(wide()));
+    const host = createAppContext({ store: p.host, packs: saved, link: { roomId: p.roomId, firebase: null, key: null, mode: null }, cutout });
+    ctxs.push(host);
+    await sleep(20);
+    expect(p.host.design.peek().layout).toEqual(layoutOf(DUMMY));
+    await host.followOnShare();
+    await sleep(20);
+    expect(p.guests[0]!.design.peek().layout).toEqual(layoutOf(wide()));
+  });
+
+  it('配っている部屋で、ホストが別のファイルを読んでも共有は続き、見本に戻すと共有をやめる', async () => {
+    const key = newKey();
+    const { host } = await room(key);
+    host.store.setSealed(await sealPack(REAL, key));
+    await sleep(20);
+    await host.packs.loadFile(blob(wide()));
+    await sleep(60);
+    expect(host.store.sealed.peek()).not.toBeNull();
+    await host.packs.forget();
+    await sleep(60);
+    expect(host.store.sealed.peek()).toBeNull();
+  });
 
   it('反映前と比べる: 押しているあいだ preview は null。プレビューが終われば比べるのも終わる', async () => {
     const { guest } = await room();

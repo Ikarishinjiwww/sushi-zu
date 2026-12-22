@@ -1,12 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { AiOptions } from '../../contracts/ai.ts';
-import type { ContentPack } from '../../contracts/content.ts';
+import { packFor } from '../../content/orientation.ts';
+import { isSceneFigure, type ContentPack } from '../../contracts/content.ts';
 import type { DesignState, Sticker } from '../../contracts/design.ts';
 import { GESTURE, decide, resolveDrop, type ElementLike } from './gesture.ts';
 import { centreSticker, describeUses, findStyleCard, participantNames, rotateBy, scaleAboutCentre, slotLabels, usesOf } from './model.ts';
 
-const DUMMY: ContentPack = JSON.parse(readFileSync(new URL('../../../public/packs/dummy.json', import.meta.url), 'utf8'));
+const read = (u: string): ContentPack => JSON.parse(readFileSync(new URL(u, import.meta.url), 'utf8'));
+/** もとの図の見本 */
+const DUMMY = read('../../content/fixtures/dummy-kj.json');
+/** 場面の図の見本（公開しているもの。横と縦で図がちがう） */
+const SCENE = read('../../../public/packs/dummy.json');
 
 describe('引っぱる・スクロールの見分け', () => {
   it('マウスは 5px 動いたら引っぱる', () => {
@@ -103,6 +108,35 @@ describe('場所の名前', () => {
     // 印（A・B・C）は、空でも出せる
     expect(participantNames(pack, null).map((n) => n.letter)).toEqual(['A', 'B', DUMMY.participants.C.letter]);
     expect(slotLabels(null).group.label).toBe('グループのマーク');
+  });
+});
+
+describe('場所の名前（場面の図）', () => {
+  const placesOf = (o: 'landscape' | 'portrait') => {
+    const k = packFor(SCENE, o).blocks.kekka;
+    if (!isSceneFigure(k)) throw new Error('場面の図ではない');
+    return k.places;
+  };
+  const IDS = { self: 'place:self', screen: 'place:screen', beyond: 'place:beyond' } as const;
+  it('「図の行」ではなく、いまの向きの図の場所の名前で言う', () => {
+    for (const o of ['landscape', 'portrait'] as const) {
+      const l = slotLabels(SCENE, { orientation: o });
+      for (const p of placesOf(o)) expect(l[IDS[p.id]].label).toBe(`図の「${p.name.join('')}」の横`);
+      expect([l['place:self'].sub, l['place:screen'].sub, l['place:beyond'].sub]).toEqual(['図の左', '図の中央', '図の右']);
+      expect(JSON.stringify(l)).not.toContain('図の行');
+    }
+  });
+  it('名前が空なら左・中央・右で言う。絵の置き場が無い場所には none が付く（一覧に出さない）', () => {
+    const pack = structuredClone(SCENE);
+    delete pack.byOrientation;
+    const k = pack.blocks.kekka;
+    if (!isSceneFigure(k)) throw new Error('場面の図ではない');
+    k.places[0]!.name = [];
+    delete k.places[1]!.art;
+    const l = slotLabels(pack, { orientation: 'landscape' });
+    expect(l[IDS[k.places[0]!.id]].label).toBe('図の左');
+    expect(l[IDS[k.places[0]!.id]].none).toBeUndefined();
+    expect(l[IDS[k.places[1]!.id]].none).toBe(true);
   });
 });
 

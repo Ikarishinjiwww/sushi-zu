@@ -1,8 +1,9 @@
 /**
- * タブ「スタイル」。色・フォント・形を決める。切りかえは 4 つ（順番は無い）。
+ * タブ「スタイル」。色・フォント・形を決める。切りかえは 5 つ（順番は無い）。
  *   スタイル   一覧（いまのポスターを、そのスタイルで描いた小さな絵。2 列）。上に、あるときだけ「最近使ったスタイル」「みんなの♡」
  *   色         いまのスタイルのまま色だけ。いちばん上に「自分で色を選ぶ」
  *   フォント   いまのスタイルのままフォントだけ。カードは、そのフォントで書いた見本の文字
+ *   図の形     結果の図の描き方だけ（形を選べる図のときだけ出る）
  *   部分ごと   ポスターの見出しや段落をクリックすると、そこだけ変えられる（部分の名前からも選べる）
  * カードの動きは、どれも同じ: カーソルを合わせる（0.35 秒）= プレビュー（自分の画面だけ）、クリック = 全員のポスターに反映（../../ask/hoverPeek.ts）。
  * 説明はパネルに置かない（はじめての札と〔使い方〕が受け持つ。AI-FIRST 8-1）。言葉でリクエストはカウンターだけ。
@@ -12,7 +13,7 @@ import { useComputed } from '@preact/signals';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PanelComponent } from '../../../contracts/app.ts';
 import type { ThemeTokens } from '../../../contracts/design.ts';
-import { PART_NAMES } from '../../../contracts/poster.ts';
+import { partNameOf } from '../../../contracts/poster.ts';
 import type { PosterPart } from '../../../contracts/poster.ts';
 import type { SushiAvatar } from '../../../contracts/room.ts';
 import { ensureFonts, fontStack, nearestWeight } from '../../../poster/index.ts';
@@ -26,6 +27,7 @@ import { OverflowAsk } from '../../ask/OverflowAsk.tsx';
 import { ThemeSketch, ThumbOrSketch, sketchBoxes, thumbDesign, useThumb, useVisible } from '../../ask/preview.tsx';
 import type { AppContextX } from '../../context.ts';
 import { likesOfMembers, styleCandidates, topLiked } from '../../guide/index.ts';
+import { OWN_MARK, ShapeArt, TALL_NOTE, sceneNow, shapeItems, tallNow } from '../../look/figureShape.tsx';
 import { lookItems, type LookWhat } from '../../look/logic.ts';
 import lookCss from '../../look/look.module.css';
 import { PART_ORDER, PartPopover } from '../../parts/PartPopover.tsx';
@@ -39,11 +41,12 @@ import { shuffleLook } from './shuffle.ts';
 import { MakeJump, StyleMake, canMakeStyle } from './StyleMake.tsx';
 import s from './funiki.module.css';
 
-type Mode = 'list' | 'color' | 'font' | 'parts';
+type Mode = 'list' | 'color' | 'font' | 'shape' | 'parts';
 const MODES: { value: Mode; label: string }[] = [
   { value: 'list', label: 'スタイル' },
   { value: 'color', label: '色' },
   { value: 'font', label: 'フォント' },
+  { value: 'shape', label: '図の形' },
   { value: 'parts', label: '部分ごと' },
 ];
 
@@ -93,6 +96,9 @@ function LookCard({
   ink,
   testid,
   orientation,
+  name,
+  same,
+  mark,
 }: {
   ctx: AppContextX;
   pick: LookPick;
@@ -107,16 +113,22 @@ function LookCard({
   testid: string;
   /** 絵の入れ物の向き（無ければポスターの向き。フォントの見本はいつも横） */
   orientation?: 'landscape' | 'portrait';
+  /** カードの名前（無ければ pick.name。プレビューの札と言い方を変えるとき） */
+  name?: string;
+  /** 「適用中」とは言わないが、いまの見た目と同じ（プレビューも変更もしない） */
+  same?: boolean;
+  /** 名前の右の、控えめな印（♡の無いカードだけ） */
+  mark?: string;
 }) {
   const busy = fittingKey(ctx).value === pick.key;
   const peeking = peekKeyOf(ctx).value === pick.key;
   const h = peekHandlers(
     ctx,
     () => pick,
-    () => applied,
+    () => applied || !!same,
   );
   const use = () => {
-    if (applied) {
+    if (applied || same) {
       stopPeek(ctx);
       return;
     }
@@ -138,7 +150,7 @@ function LookCard({
       onFocusOut={h.onFocusOut}
     >
       <ThemeCard
-        name={pick.name}
+        name={name ?? pick.name}
         lead={lead}
         orientation={orientation ?? ctx.store.design.value.orientation}
         preview={preview}
@@ -151,6 +163,7 @@ function LookCard({
         compact={compact}
       />
       {ink && <InkMark />}
+      {mark && <span class={s.ownMark}>{mark}</span>}
     </div>
   );
 }
@@ -427,6 +440,37 @@ function LookGrid({ ctx, what }: { ctx: AppContextX; what: LookWhat }) {
   );
 }
 
+/** 図の形。もとは、いま全員に当たっているスタイル */
+function ShapeGrid({ ctx }: { ctx: AppContextX }) {
+  const theme = ctx.store.design.value.theme;
+  const tall = tallNow(ctx);
+  const items = useMemo(() => shapeItems(theme, tall), [theme, tall]);
+  return (
+    <>
+      {tall && (
+        <p class={s.tallNote} data-testid="shape-tall-note">
+          {TALL_NOTE}
+        </p>
+      )}
+      <div class={s.grid} data-testid="shape-picker">
+        {items.map((it) => (
+          <LookCard
+            ctx={ctx}
+            pick={it.pick}
+            name={it.name}
+            applied={it.applied}
+            same={it.same}
+            mark={it.own ? OWN_MARK : undefined}
+            preview={<ShapeArt skin={it.skin} theme={theme} portrait={tall} />}
+            orientation="landscape"
+            testid="look-shape"
+          />
+        ))}
+      </div>
+    </>
+  );
+}
+
 /** 色のいちばん上: 自分で色を選ぶ（「部分ごと」の「台紙と配色」を開く。好きな色を自由に選べる） */
 function MakeColor({ onOpen }: { onOpen: () => void }) {
   return (
@@ -447,11 +491,12 @@ function MakeColor({ onOpen }: { onOpen: () => void }) {
 
 function Parts({ ctx }: { ctx: AppContextX }) {
   const picked = ctx.pickedPart.value?.part ?? null;
+  const scene = useComputed(() => sceneNow(ctx)).value;
   return (
       <PanelSection title="変える部分を選ぶ">
         <div class={s.parts} data-testid="part-chips">
           {PART_ORDER.map((p) => (
-            <Chip size="sm" label={PART_NAMES[p]} selected={picked === p} onClick={() => (ctx.pickedPart.value = picked === p ? null : pickByName(p))} />
+            <Chip size="sm" label={partNameOf(p, scene)} selected={picked === p} onClick={() => (ctx.pickedPart.value = picked === p ? null : pickByName(p))} />
           ))}
         </div>
         <p class={s.partsNote}>ポスターの見出しや段落をクリックしても選べます</p>
@@ -477,7 +522,10 @@ function pickInBlock(block: string): ReturnType<typeof pickByName> | null {
 
 const Funiki: PanelComponent = ({ ctx: c }) => {
   const ctx = c as AppContextX;
-  const [mode, setMode] = useState<Mode>('list');
+  const [picked, setMode] = useState<Mode>('list');
+  // もとの図（形を選べない）のときは、「図の形」を出さない。開いているあいだに文章が替わったら、一覧に戻る
+  const shapeOn = useComputed(() => sceneNow(ctx)).value;
+  const mode: Mode = picked === 'shape' && !shapeOn ? 'list' : picked;
   const reason = readOnlyReason(ctx);
   const tabsRef = useRef<HTMLDivElement>(null);
   const modeRef = useRef(mode);
@@ -545,7 +593,7 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
       data-testid="panel-funiki"
     >
       <div ref={tabsRef} data-guide="look-tabs" class={s.tabs} role="tablist" aria-label="スタイルの決め方">
-        {MODES.map((m) => (
+        {MODES.filter((m) => m.value !== 'shape' || shapeOn).map((m) => (
           <button
             type="button"
             role="tab"
@@ -579,6 +627,7 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
           </>
         )}
         {mode === 'font' && <LookGrid ctx={ctx} what="font" />}
+        {mode === 'shape' && <ShapeGrid ctx={ctx} />}
         {mode === 'parts' && <Parts ctx={ctx} />}
       </div>
       {mode === 'parts' && <PartPopover ctx={live} />}

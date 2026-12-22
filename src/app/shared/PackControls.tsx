@@ -38,6 +38,7 @@ export async function sharePackToMembers(ctx: AppContextX): Promise<boolean> {
   const { store, link, packs } = ctx; // 配るのは、もとの文章（直しは別に同期する）
   if (!store.isHost.peek() || !link.key || packs.source.peek() !== 'file') return false;
   try {
+    await ctx.followOnShare();
     store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
     ctx.toast({ text: '本番の文章を、メンバーの画面にも表示しました', tone: 'good' });
     return true;

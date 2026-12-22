@@ -4,7 +4,7 @@
  * - この端末に保存した本物（IndexedDB）があれば、それを使う。読むたびに検査し、おかしければ捨てる。
  * - 配られた内容包（useShared）は保存しない。
  */
-import { signal } from '@preact/signals';
+import { batch, signal } from '@preact/signals';
 import type { ContentPack } from '../contracts/content.ts';
 import type { PackSource, PackStore } from '../contracts/store.ts';
 import { openKV } from '../store/idb.ts';
@@ -83,9 +83,17 @@ export function createPackStore(opts: PackStoreOptions = {}): PackStore {
     return null;
   }
 
+  /** 内容包と出どころは、いっしょに替える（片方だけ新しい瞬間を見ると、配っている文章の配り直しをまちがえる） */
+  const use = (p: ContentPack, from: PackSource): void =>
+    batch(() => {
+      pack.value = p;
+      source.value = from;
+    });
+
   return {
     pack,
     source,
+    sample: loadDummy,
 
     init() {
       if (!initDone) {
@@ -93,11 +101,9 @@ export function createPackStore(opts: PackStoreOptions = {}): PackStore {
           const [d, saved] = await Promise.all([loadDummy(), loadSaved().catch(() => null)]);
           if (touched) return;
           if (saved) {
-            pack.value = saved;
-            source.value = 'file';
+            use(saved, 'file');
           } else if (d) {
-            pack.value = d;
-            source.value = 'dummy';
+            use(d, 'dummy');
           }
         })();
       }
@@ -117,8 +123,7 @@ export function createPackStore(opts: PackStoreOptions = {}): PackStore {
         const r = validatePack(json);
         if (!r.ok) return { ok: false as const, reason: r.reason };
         touched = true;
-        pack.value = r.pack;
-        source.value = 'file';
+        use(r.pack, 'file');
         if (kv) await kv.set(SAVED_KEY, r.pack); // 保存できなくても、このページでは使える
         return { ok: true as const };
       } catch {
@@ -130,16 +135,14 @@ export function createPackStore(opts: PackStoreOptions = {}): PackStore {
       const r = validatePack(p);
       if (!r.ok) return;
       touched = true;
-      pack.value = r.pack;
-      source.value = 'shared';
+      use(r.pack, 'shared');
     },
 
     async forget() {
       touched = true;
       if (kv) await kv.del(SAVED_KEY);
       const d = await loadDummy();
-      pack.value = d ?? PLACEHOLDER_PACK;
-      source.value = 'dummy';
+      use(d ?? PLACEHOLDER_PACK, 'dummy');
     },
   };
 }

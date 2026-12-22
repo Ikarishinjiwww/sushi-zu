@@ -1,0 +1,491 @@
+/* 構図 koma（まんがのコマ）の見た目。どれも .p-sc[data-comp='koma'] の中に閉じる。scene.css が、base.css のあとに読む（小さい絵にも入る） */
+
+.p-sc[data-comp='koma'] {
+  --k-voice: 52px;
+  --k-line: 5px;
+  --k-ink: var(--ink);
+  --k-pan: var(--sc-bg);
+}
+.p-sc[data-comp='koma'][data-variant='soft'] {
+  --k-line: 0px;
+  --k-pan: var(--sc-face);
+}
+.p-sc[data-comp='koma'][data-variant='line'] {
+  --k-pan: var(--sc-face);
+}
+/* 欄のまとまりの名前だけを持つ包み。箱は作らず、中の部品は図の直下にあるときと同じに置く */
+.p-sc-kg {
+  display: contents;
+}
+.p-sc-kg > * {
+  position: absolute;
+}
+.p-sc-kpage {
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+.p-sc-kintro {
+  fill: none;
+  stroke: var(--line);
+  stroke-width: 2.5;
+}
+.p-sc-kpan {
+  fill: var(--k-pan);
+  stroke: var(--k-ink);
+  stroke-width: var(--k-line);
+  stroke-linejoin: round;
+}
+.p-sc-kban-f {
+  fill: var(--ink);
+}
+.p-sc-kzone {
+  fill: var(--k-pale);
+}
+.p-sc-kzone-l {
+  fill: none;
+  stroke: var(--k-acc);
+  stroke-width: 7;
+  stroke-linejoin: round;
+}
+.p-sc-kfour,
+.p-sc-kban-o {
+  fill: var(--k-acc);
+}
+.p-sc-krays {
+  /* 面より暗い線: 上にのる白い字が、線の上でも読める */
+  fill: var(--k-ray);
+}
+.p-sc-kgut {
+  fill: var(--sc-bg);
+}
+.p-sc-kban-o {
+  stroke: none;
+}
+
+/* ───────── 導入のコマ ───────── */
+.p-sc[data-comp='koma'] .p-sc-pname {
+  font-size: 54px;
+  line-height: 66px;
+}
+.p-sc[data-comp='koma'] .p-sc-kplace-big .p-sc-pname {
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: 96px;
+  line-height: 118px;
+}
+.p-sc[data-comp='koma'] .p-sc-kplace-one .p-sc-pname {
+  font-size: 104px;
+  line-height: 128px;
+}
+.p-sc[data-comp='koma'] .p-sc-kplace-big .p-sc-psub {
+  font-size: 34px;
+  line-height: 46px;
+}
+.p-sc-kftag,
+.p-sc-kltag {
+  padding: 0 14px;
+  background: var(--sc-bg);
+}
+.p-sc-kltag {
+  border-radius: 6px;
+}
+.p-sc[data-comp='koma'] .p-sc-step {
+  gap: 8px;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+}
+.p-sc[data-comp='koma'] .p-sc-step-a {
+  width: 17px;
+  height: 30px;
+}
+.p-sc-kcell-one .p-sc-chead {
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: calc(58px * var(--cf));
+  line-height: calc(76px * var(--cf));
+  color: var(--k-acc-t);
+}
+/* 絵が無いとき: 言葉も大きくして、絵のぶんの広さを使う */
+.p-sc-kcell-big .p-sc-chead {
+  font-size: calc(50px * var(--cf));
+  line-height: calc(68px * var(--cf));
+}
+.p-sc-kcell-one.p-sc-kcell-big .p-sc-chead {
+  font-size: calc(57px * var(--cf));
+  line-height: calc(82px * var(--cf));
+}
+.p-sc-kcell-big .p-sc-clines {
+  font-size: calc(36px * var(--cf));
+  line-height: calc(50px * var(--cf));
+}
+.p-sc[data-comp='koma'] .p-sc-kcell-big .p-sc-cvoice {
+  font-size: calc(48px * var(--cf));
+  line-height: calc(66px * var(--cf));
+}
+
+/* ───────── 場所の札（縦） ───────── */
+.p-sc-ktab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  writing-mode: vertical-rl;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: 52px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+}
+
+/* ───────── コマの中 ───────── */
+.p-sc-kstrip {
+  display: flex;
+  align-items: center;
+  padding: 8px 10px 8px 12px;
+}
+.p-sc-kstrip > .p-card-in {
+  display: flex;
+  flex-direction: var(--k-dir);
+  align-items: center;
+  justify-content: space-between;
+  gap: 11px;
+}
+.p-sc-ktext {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.p-sc-khead {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.p-sc-khead > .p-sc-kname {
+  flex: 1 1 0;
+  min-width: 0;
+  margin-left: 0;
+}
+.p-sc[data-comp='koma'] .p-sc-khead > .p-sc-no {
+  position: relative;
+  flex: none;
+  width: 92px;
+  height: 92px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: 58px;
+}
+.p-sc-kbub {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.p-sc-kbub > svg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  overflow: visible;
+}
+.p-sc-kbub-l {
+  fill: none;
+  stroke: var(--k-ink);
+  stroke-width: 8;
+  stroke-linejoin: round;
+}
+.p-sc-kbub-f {
+  fill: var(--sc-bg);
+}
+.p-sc-kbub > .p-sc-voice {
+  position: relative;
+  width: calc(100% - 76px);
+}
+.p-sc[data-comp='koma'] .p-sc-kvoice {
+  margin: 0;
+  font-size: calc(var(--k-voice) * var(--cf));
+  line-height: calc(68px * var(--cf));
+}
+
+/* ───────── ④ ───────── */
+.p-sc-kone {
+  padding: 44px 26px 30px 20px;
+}
+.p-sc-kone > .p-card-in {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.p-sc-kone .p-sc-kname {
+  color: var(--on-accent);
+  font-size: calc(54px * var(--cf));
+  line-height: calc(66px * var(--cf));
+}
+.p-sc[data-comp='koma'] .p-sc-kone .p-sc-khead > .p-sc-no {
+  width: 124px;
+  height: 124px;
+  background: var(--sc-bg);
+  color: var(--k-acc);
+  font-size: 80px;
+}
+.p-sc-kone .p-sc-kbub {
+  align-self: flex-end;
+  margin-right: -18px;
+}
+.p-sc-kone .p-sc-kbub-l {
+  stroke: var(--ink);
+}
+.p-sc-kone .p-sc-kthings {
+  padding-left: 24px;
+  color: var(--on-accent);
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: calc(40px * var(--cf));
+  line-height: calc(54px * var(--cf));
+}
+
+/* ───────── ひとことの帯 ───────── */
+.p-sc-kban {
+  display: flex;
+  align-items: center;
+  padding: 10px 36px;
+}
+.p-sc[data-comp='koma'] .p-sc-kban .p-sc-slines {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.12em;
+  color: var(--paper);
+  font-size: calc(74px * var(--cf));
+  line-height: calc(92px * var(--cf));
+}
+.p-sc[data-comp='koma'] .p-sc-kban .p-sc-slines > .p-fl {
+  flex: none;
+  max-width: 100%;
+}
+.p-sc[data-comp='koma'] .p-sc-kban .p-sc-svoice {
+  margin: 0;
+  color: var(--paper);
+  font-size: calc(38px * var(--cf));
+  line-height: calc(52px * var(--cf));
+}
+.p-sc[data-comp='koma'] .p-sc-kban .p-sc-no-in {
+  background: var(--paper);
+  color: var(--ink);
+}
+.p-sc[data-comp='koma'] .p-sc-kban-one .p-sc-slines {
+  flex-direction: column;
+  font-size: calc(82px * var(--cf));
+  line-height: calc(94px * var(--cf));
+}
+.p-sc[data-comp='koma'] .p-sc-kban-one .p-sc-slines,
+.p-sc[data-comp='koma'] .p-sc-kban-one .p-sc-svoice {
+  color: var(--on-accent);
+}
+.p-sc[data-comp='koma'] .p-sc-kban-one .p-sc-no-in {
+  background: var(--on-accent);
+  color: var(--k-acc);
+}
+
+/* ───────── 注・図の説明・区画の名前 ───────── */
+.p-sc-knote {
+  padding: 8px 8px 0 4px;
+}
+.p-sc-kztag {
+  padding: 6px 44px 10px 34px;
+  background: var(--k-acc);
+  color: var(--on-accent);
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+  font-size: 56px;
+  line-height: 70px;
+  white-space: nowrap;
+  font-feature-settings: 'palt' 1;
+}
+
+.p-sc[data-comp='koma'] .p-sc-kcell-one.p-sc-kcell-big .p-sc-cvoice {
+  font-size: calc(42px * var(--cf));
+  line-height: calc(60px * var(--cf));
+}
+
+/* ───────── 縦向き（図は横に長い帯） ───────── */
+.p-sc-kplate {
+  fill: var(--ink);
+}
+.p-sc-kplace-t {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 24px 0 28px;
+  color: var(--paper);
+}
+.p-sc[data-comp='koma'] .p-sc-kplace-t .p-sc-pname {
+  font-size: 72px;
+  line-height: 90px;
+}
+.p-sc[data-comp='koma'] .p-sc-kplace-tb .p-sc-pname {
+  font-size: 104px;
+  line-height: 124px;
+}
+.p-sc[data-comp='koma'] :is(.p-sc-kplace-t, .p-sc-kplace-z) .p-sc-psub {
+  font-size: 35px;
+  line-height: 48px;
+}
+.p-sc-kcell-t > .p-card-in {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+[data-ori='tate'] .p-sc-kcell-t:not(.p-sc-kcell-big) .p-sc-chead {
+  font-size: calc(46px * var(--cf));
+  line-height: calc(60px * var(--cf));
+}
+[data-ori='tate'] .p-sc-kcell-t .p-sc-clines {
+  font-size: calc(38px * var(--cf));
+  line-height: calc(50px * var(--cf));
+}
+.p-sc-kpanel {
+  padding: 20px 26px 28px 28px;
+}
+/* 行がふえて高さが足りないとき: 字を縮める前に、下のゆとりを使う */
+.p-sc-kpanel-s {
+  padding: 18px 26px 14px 28px;
+}
+.p-sc-kpanel > .p-card-in {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.p-sc-kpanel .p-sc-kname {
+  font-size: calc(44px * var(--cf));
+  line-height: calc(54px * var(--cf));
+}
+.p-sc-kbubrow {
+  display: flex;
+  margin-left: -10px;
+}
+.p-sc-kbubrow-r {
+  justify-content: flex-end;
+  margin: 0 -10px 0 0;
+}
+.p-sc-kpanel .p-sc-kthings {
+  margin: 0;
+}
+[data-ori='tate'] .p-sc-kban-all > .p-card-in {
+  display: flex;
+  align-items: center;
+  gap: 60px;
+}
+.p-sc[data-comp='koma'] [data-ori='tate'] .p-sc-kban-all .p-sc-svoice {
+  font-size: calc(50px * var(--cf));
+  line-height: calc(64px * var(--cf));
+}
+.p-sc[data-comp='koma'] [data-ori='tate'] .p-sc-kban-all .p-sc-slines {
+  flex: none;
+  flex-direction: column;
+  font-size: calc(86px * var(--cf));
+  line-height: calc(100px * var(--cf));
+}
+.p-sc[data-comp='koma'] [data-ori='tate'] .p-sc-kban-all.p-sc-kban-2 .p-sc-slines {
+  font-size: calc(58px * var(--cf));
+  line-height: calc(70px * var(--cf));
+}
+.p-sc[data-comp='koma'] [data-ori='tate'] .p-sc-kban-one .p-sc-slines {
+  font-size: calc(112px * var(--cf));
+  line-height: calc(126px * var(--cf));
+}
+.p-sc[data-comp='koma'] [data-ori='tate'] .p-sc-kban-one.p-sc-kban-2 .p-sc-slines {
+  font-size: calc(72px * var(--cf));
+  line-height: calc(84px * var(--cf));
+}
+.p-sc[data-comp='koma'] [data-ori='tate'] .p-sc-kban-one .p-sc-svoice {
+  font-size: calc(46px * var(--cf));
+  line-height: calc(60px * var(--cf));
+}
+.p-sc-knote-w > .p-card-in {
+  display: flex;
+  gap: 44px;
+}
+.p-sc-knote-h {
+  flex: none;
+}
+.p-sc-knote-b {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.p-sc-kplace-z {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+.p-sc[data-comp='koma'] .p-sc-kplace-zb .p-sc-pname {
+  font-family: var(--f-title);
+  font-weight: var(--w-title);
+  font-size: 104px;
+  line-height: 126px;
+}
+.p-sc-kone-t {
+  padding: 16px 40px 16px 36px;
+}
+.p-sc-kone-t > .p-card-in {
+  flex-direction: row;
+  align-items: center;
+  gap: 34px;
+}
+.p-sc-kone-t .p-sc-khead {
+  flex: none;
+}
+.p-sc-kone-t .p-sc-khead > .p-sc-kname {
+  flex: none;
+  font-size: calc(56px * var(--cf));
+  line-height: calc(70px * var(--cf));
+}
+.p-sc[data-comp='koma'] .p-sc-kone-t .p-sc-khead > .p-sc-no {
+  width: 148px;
+  height: 148px;
+  font-size: 96px;
+}
+.p-sc-kone-t .p-sc-kbub {
+  align-self: center;
+  margin: 0;
+}
+.p-sc-kone-t .p-sc-kthings {
+  align-self: center;
+  margin: 0;
+  padding: 0;
+  font-size: calc(38px * var(--cf));
+}
+/* 最後の矢印は、下の大ゴマへ */
+.p-sc-step-down .p-sc-step-a {
+  transform: rotate(90deg);
+}
+.p-sc[data-comp='koma'] [data-ori='tate'] .p-sc-kcell-big .p-sc-cvoice {
+  font-size: calc(45px * var(--cf));
+  line-height: calc(62px * var(--cf));
+}
+
+/* 昭和レトロの題字は漢字の形をくずすので、短い名前と見出しは、見出しの書体で */
+.p-sc[data-comp='koma'][data-variant='comic'] :is(.p-sc-ktab, .p-sc-kcell-one .p-sc-chead, .p-sc-kplace-big .p-sc-pname, .p-sc-kplace-zb .p-sc-pname) {
+  font-family: var(--f-heading);
+  font-weight: var(--w-heading);
+}
+
+/* 縦の札・矢印・図の説明は、横より少し大きく（紙の幅が広いので、1 行に入る） */
+[data-ori='tate'] .p-sc-tag {
+  font-size: 32px;
+}
+.p-sc[data-comp='koma'] [data-ori='tate'] .p-sc-step {
+  font-size: 35px;
+}
+[data-ori='tate'] .p-sc-caption {
+  bottom: 10px;
+  font-size: 32px;
+}
