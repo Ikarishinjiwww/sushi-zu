@@ -9,7 +9,12 @@ import type { RenderCtx } from './ctx.ts';
 import { Frame } from './Frame.tsx';
 import { FitLine, Marker, R } from './Rich.tsx';
 import { parseRich, whoText } from './rich.ts';
-import { cardBleed, panelInset } from './theme.ts';
+import { cardBleed, panelInset, scaleVars } from './theme.ts';
+
+/** ブロックごとの大きさがあるときだけ、根に付ける文字まわりの CSS 変数（無ければ空。紙の変数をそのまま使う） */
+export function blockVars(ctx: RenderCtx): Record<string, string> {
+  return ctx.scale !== ctx.design.type.scale ? scaleVars(ctx.scale) : {};
+}
 
 /**
  * 横にならべた列（cols）の 1 列の幅の下限（px、文字の倍率 1 のとき）。これより狭くなる幅では、はじめから縦に積む
@@ -279,6 +284,7 @@ export function TextBlock({ block, grow }: { block: TBlock; grow?: number }) {
         margin: box.margin,
         flexGrow: grow != null ? String(grow) : undefined,
         '--pb': pf.border ? `${pf.border}px` : undefined,
+        ...blockVars(ctx),
       }}
     >
       {pf.node}

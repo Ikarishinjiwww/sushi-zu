@@ -1,0 +1,25 @@
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: var(--ui-fs-14, 14px);
+  line-height: 1.6;
+  color: var(--ui-ink-2);
+}
+.row b {
+  display: block;
+  color: var(--ui-ink);
+  font-weight: 700;
+}
+.pic {
+  flex: none;
+  color: var(--ui-primary-ink);
+}

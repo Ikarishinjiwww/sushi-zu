@@ -1,0 +1,128 @@
+/**
+ * スタンプを押す: 色をつけた SVG を PNG にして素材にし（同じものがルームにあれば使い回す）、ポスターに置く。
+ *
+ * - 色は 3 つ: 強調の色（いまのスタイルの accent）・文字の色・白。
+ *   「文字の色」は線の絵（lineArt）として入れるので、あとでスタイルを替えても、文字の色についていく。
+ * - 置く所は、いま舞台に見えているポスターのまんなか（同じ所に重ならないよう、少しずつずらす）。
+ * - 升目 1 つを同じ長さで置くので、どのスタンプも線の太さがそろう。
+ */
+import type { AppContext } from '../../../contracts/app.ts';
+import type { CutoutResult } from '../../../contracts/assets.ts';
+import { STICKER_LIMITS } from '../../../contracts/design.ts';
+import { freeSpot, visibleCentre } from '../../lane/index.ts';
+import { stampAspect, stampById, stampSvg, stampTag, parseStampTag, type StampColor, type StampDef } from './stamps.ts';
+
+/** ポスターの上で、升目 1 つの長さ（px）。アイコン（24）が短い辺の 1 割ほどになる */
+const UNIT = 12.5;
+
+export function stampHex(ctx: AppContext, color: StampColor): string {
+  const p = ctx.store.design.peek().theme.palette;
+  if (color === 'white') return '#ffffff';
+  if (color === 'ink') return p.ink;
+  return p.accent;
+}
+
+function svgToPng(svg: string, maxSide: number, aspect: number): Promise<{ data: string; w: number; h: number }> {
+  return new Promise((resolve, reject) => {
+    const w = aspect <= 1 ? maxSide : Math.round(maxSide / aspect);
+    const h = Math.max(1, Math.round(w * aspect));
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const g = c.getContext('2d');
+        if (!g) throw new Error('canvas');
+        g.drawImage(img, 0, 0, w, h);
+        resolve({ data: c.toDataURL('image/png'), w, h });
+      } catch (e) {
+        reject(e);
+      }
+    };
+    img.onerror = () => reject(new Error('svg'));
+    img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  });
+}
+
+async function makeImages(def: StampDef, hex: string): Promise<CutoutResult> {
+  const aspect = stampAspect(def);
+  // 大きいほうの辺で px を決める（SVG は幅で描くので、幅に直して渡す）
+  const draw = async (side: number) => {
+    const wpx = aspect <= 1 ? side : side / aspect;
+    return svgToPng(stampSvg(def, hex, wpx), side, aspect);
+  };
+  const [thumb, screen, orig] = await Promise.all([draw(200), draw(900), draw(1800)]);
+  return {
+    thumb: thumb.data,
+    screen: { mime: 'image/png', data: screen.data, w: screen.w, h: screen.h },
+    orig: { mime: 'image/png', data: orig.data, w: orig.w, h: orig.h },
+  };
+}
+
+/** 同じスタンプ・同じ色の素材を探す。無ければ作る */
+export async function stampAsset(ctx: AppContext, def: StampDef, color: StampColor): Promise<string> {
+  const hex = stampHex(ctx, color);
+  // 文字の色は lineArt でスタイルについていくので、色の数字では分けない
+  const tag = stampTag(def.id, color, color === 'ink' ? 'ink' : hex);
+  const have = ctx.store.assets.peek().find((a) => a.reqId === tag);
+  if (have) return have.id;
+  const images = await makeImages(def, color === 'ink' ? '#000000' : hex);
+  return ctx.store.addAsset({ kind: 'upload', label: def.label, mock: false, reqId: tag, ...(color === 'ink' ? { lineArt: true } : {}) }, images);
+}
+
+/** 押す。置けたら sticker の id（置けなければ null。理由はお知らせで出す） */
+export async function placeStamp(ctx: AppContext, id: string, color: StampColor = 'accent'): Promise<string | null> {
+  const { store } = ctx;
+  if (!store.canEdit.peek()) {
+    ctx.toast({ text: store.meta.peek()?.locked ? 'ホストがロック中のため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
+    return null;
+  }
+  const def = stampById(id);
+  if (!def) return null;
+  const d = store.design.peek();
+  if (Object.keys(d.stickers).length >= STICKER_LIMITS.max) {
+    ctx.toast({ text: `イラストとスタンプは、あわせて${STICKER_LIMITS.max}個までです`, tone: 'warn' });
+    return null;
+  }
+  let assetId: string;
+  try {
+    assetId = await stampAsset(ctx, def, color);
+  } catch (e) {
+    ctx.toast({ text: e instanceof Error && /個まで/.test(e.message) ? e.message : 'スタンプを置けませんでした。もう一度押してください', tone: 'warn' });
+    return null;
+  }
+  const w = Math.round((def.w + 3) * UNIT);
+  const h = w * stampAspect(def);
+  // いま見えている所のまんなかから、置いてあるものと重ならない所へ（押すたびに同じ所に重ならない）
+  const at = freeSpot(ctx, visibleCentre(ctx), w, h);
+  const sid = store.addSticker({ assetId, anchor: 'page', x: at.x, y: at.y, w, ...(def.back ? { layer: 'back' as const } : {}) });
+  if (!sid) {
+    ctx.toast({ text: '配置できませんでした。もう一度お試しください', tone: 'warn' });
+    return null;
+  }
+  ctx.selectedSticker.value = sid;
+  return sid;
+}
+
+/** 置いたスタンプの色を替える（同じ形・別の色の素材に差しかえる。場所・大きさ・回転はそのまま） */
+export async function recolorStamp(ctx: AppContext, stickerId: string, color: StampColor): Promise<void> {
+  const { store } = ctx;
+  const st = store.design.peek().stickers[stickerId];
+  if (!st) return;
+  const meta = store.assets.peek().find((a) => a.id === st.assetId);
+  const tag = parseStampTag(meta?.reqId);
+  const def = tag ? stampById(tag.id) : null;
+  if (!def) return;
+  try {
+    const assetId = await stampAsset(ctx, def, color);
+    if (assetId === st.assetId) return;
+    // 素材を差しかえる口が店に無いので、同じ形で置き直して、もとを外す（重なりの順は手前になる）
+    const nid = store.addSticker({ assetId, anchor: st.anchor, x: st.x, y: st.y, w: st.w, rot: st.rot, layer: st.layer });
+    if (!nid) return;
+    store.removeSticker(stickerId);
+    ctx.selectedSticker.value = nid;
+  } catch {
+    ctx.toast({ text: '色を変えられませんでした。もう一度押してください', tone: 'warn' });
+  }
+}

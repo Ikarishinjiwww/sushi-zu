@@ -12,12 +12,10 @@ import type { DesignState } from '../../../contracts/design.ts';
 import type { ViewDistance } from '../../../contracts/poster.ts';
 import type { Snapshot } from '../../../contracts/room.ts';
 import { rasterize, thumbUrl } from '../../../poster/index.ts';
-import { Avatar, Button, Dialog, Icon, IconButton, PanelSection, PanelShell, Segmented, Spinner, TextField, countChars, sushiSrc } from '../../../ui/index.ts';
+import { Avatar, Button, Dialog, Icon, IconButton, PanelSection, PanelShell, Segmented, Spinner, TabAbilities, TextField, countChars, sushiSrc } from '../../../ui/index.ts';
 import { useThumb } from '../../ask/preview.tsx';
 import type { AppContextX } from '../../context.ts';
-import { GuideCard } from '../../guide/GuideCard.tsx';
 import { isTitleDecided } from '../../guide/facts.ts';
-import { stepInfo } from '../../guide/steps.ts';
 import { FINISH_NAME } from '../../room/events.ts';
 import { snapshotName } from '../../room/legacy.ts';
 import { ProjectControls } from '../../shared/ProjectControls.tsx';
@@ -27,7 +25,6 @@ import { checksFor, checksLeft, defaultSnapshotName, evaluateChecks, quoteName, 
 import { drawMemento, mementoFileName, saveBlob } from './memento.ts';
 import s from './shiage.module.css';
 
-const STEP = stepInfo('shiage');
 
 const DISTANCES: { value: ViewDistance; label: string; text: string }[] = [
   { value: 'fit', label: '全体表示', text: '用紙全体を表示しています' },
@@ -68,9 +65,13 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
   const isHost = store.isHost.value;
   const locked = !!store.meta.value?.locked;
 
+  // 舞台の道具: 全体表示のときは、ほかのタブと同じく全部さわれる（'free'）。離れて見ているあいだは見るだけ（'view'）
+  const distance = ctx.distance.value;
   useEffect(() => {
-    ctx.tool.value = 'view';
-    // 色覚シミュレーションは、このステップを離れたら外す（ほかのステップで色を選ぶときに、うその色を見せない）
+    ctx.tool.value = distance === 'fit' ? 'free' : 'view';
+  }, [ctx, distance]);
+  useEffect(() => {
+    // 色覚シミュレーションは、このタブを離れたら外す（ほかのタブで色を選ぶときに、うその色を見せない）
     return () => {
       ctx.cvd.value = null;
     };
@@ -88,6 +89,13 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
     store.saveSnapshot(FINISH_NAME);
     store.setLocked(true);
   };
+  // 「!」が残っているときだけ、完成にする前に 1 回たずねる（残っていなければ、今までどおりすぐ）
+  const left = checksLeft(rows, isHost) ?? 0;
+  const [askFinish, setAskFinish] = useState(false);
+  const pressFinish = () => {
+    if (left > 0) setAskFinish(true);
+    else void finish();
+  };
 
   const primary = isHost ? (
     locked ? (
@@ -97,7 +105,7 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
         </Button>
       </div>
     ) : (
-      <Button variant="primary" size="lg" block icon="check" onClick={() => void finish()} data-guide="finish" data-testid="finish">
+      <Button variant="primary" size="lg" block icon="check" onClick={pressFinish} data-guide="finish" data-testid="finish">
         完成にする
       </Button>
     )
@@ -106,10 +114,24 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
   return (
     <PanelShell
       mission="shiage"
-      title={STEP.heading}
-      who={STEP.who ?? undefined}
-      // 完成したあとは、「いまやること」の代わりに、完成の 1 行と、すぐ押せる「記念カードを保存」「PDFを作成」
-      guide={locked ? <FinishedCard ctx={ctx} problems={problems} isHost={isHost} /> : <GuideCard ctx={ctx} />}
+      kicker=""
+      title="仕上げ"
+      goal="印刷の前に確かめて、PDFを作ります"
+      who={isHost ? undefined : 'PDFの作成はホストが行います'}
+      // 完成したあとは、完成の 1 行と、すぐ押せる「記念の画像を保存」「PDFを作成」。それまでは「いまやること」は出さない（タブは順番に進むものではないため）
+      guide={
+        locked ? (
+          <FinishedCard ctx={ctx} problems={problems} isHost={isHost} />
+        ) : (
+          <TabAbilities
+            items={[
+              { id: 'distance', icon: 'eye', text: '離れて見る', sub: '3mや1.5mから読めるか', target: 'distance' },
+              { id: 'checks', icon: 'check', text: 'チェックを見る', sub: 'はみ出し・文字の大きさ', target: 'checks' },
+              { id: 'save', icon: 'save', text: '保存する', sub: 'いまのデザインに名前を付けて', target: 'save' },
+            ]}
+          />
+        )
+      }
       primary={primary}
       primaryNote={isHost && !locked ? '保存して、編集をロックします' : undefined}
       data-testid="panel-shiage"
@@ -121,6 +143,37 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
       <div class={s.files}>
         <ProjectControls ctx={ctx} testid="shiage-project" linkClass={s.link} />
       </div>
+      <Dialog
+        open={askFinish}
+        onClose={() => setAskFinish(false)}
+        title={`確認が必要な項目が${left}件残っています。このまま完成にしますか？`}
+        text="完成にすると、保存して編集をロックします。ロックはあとで解除できます"
+        actions={
+          <>
+            <Button
+              variant="quiet"
+              onClick={() => {
+                setAskFinish(false);
+                document.querySelector('[data-guide=checks]')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+              }}
+              data-testid="finish-see-checks"
+            >
+              項目を見る
+            </Button>
+            <Button
+              variant="primary"
+              icon="check"
+              onClick={() => {
+                setAskFinish(false);
+                void finish();
+              }}
+              data-testid="finish-go"
+            >
+              完成にする
+            </Button>
+          </>
+        }
+      />
     </PanelShell>
   );
 };
@@ -247,7 +300,6 @@ function ChecksSection({ ctx, rows: all, isHost }: { ctx: AppContextX; rows: Che
 function SaveSection({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
   const [name, setName] = useState(() => defaultSnapshotName(new Date()));
-  const [touched, setTouched] = useState(false);
   const [restore, setRestore] = useState<Snapshot | null>(null);
   const [remove, setRemove] = useState<Snapshot | null>(null);
   const [openAuto, setOpenAuto] = useState(false);
@@ -262,31 +314,25 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
   const n = countChars(name.trim());
   const ok = n > 0 && n <= 12;
 
-  // さわっていなければ、時刻に合わせて名前を新しくする
-  useEffect(() => {
-    if (touched) return;
-    const t = setInterval(() => setName(defaultSnapshotName(new Date())), 20_000);
-    return () => clearInterval(t);
-  }, [touched]);
+  // 名前の欄は、時刻で勝手に書きかえない（見えていた名前と、保存された名前がちがう、が起きたため）。
+  // はじめの値は、この欄を開いたときと、保存したあとの時刻
 
   const save = () => {
     if (!ok) return;
     store.saveSnapshot(name.trim());
-    setTouched(false);
     setName(defaultSnapshotName(new Date()));
   };
   const now = store.now();
   return (
-    <PanelSection title="保存したデザイン" note={snaps.length > 0 ? `${snaps.length}件` : undefined}>
+    <PanelSection title="保存したデザイン" note={named.length > 0 ? `${named.length}件` : undefined}>
       {/* ロック中は、保存の欄を出さない（押せない欄を見せない。下に理由の 1 行） */}
-      <div class={s.saveRow} data-testid="snap-form" hidden={!canEdit}>
+      <div class={s.saveRow} data-testid="snap-form" data-guide="save" hidden={!canEdit}>
         <TextField
           label="名前"
           hideLabel
           disabled={!canEdit}
           value={name}
           onInput={(v) => {
-            setTouched(true);
             setName(v);
           }}
           max={12}

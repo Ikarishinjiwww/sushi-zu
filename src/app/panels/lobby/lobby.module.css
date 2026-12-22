@@ -32,6 +32,19 @@
   background: var(--ui-mint-pale);
   box-shadow: 0 0 0 2px var(--ui-mint);
 }
+.camera {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--ui-surface);
+  color: var(--ui-primary-ink);
+  box-shadow: 0 0 0 1px var(--ui-line);
+}
 .device {
   position: absolute;
   right: -8px;

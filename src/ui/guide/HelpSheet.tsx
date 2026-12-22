@@ -1,27 +1,26 @@
 /**
  * ヘルプ「使い方」（案内の設計 7 章）。右上の「？」から、いつでも開ける 1 枚。
- * 中身: 3 つの約束・6 つのステップ（名前と一言）・困ったときは。文は設計のまま。
+ * 中身: 3 つの約束・5 つのタブ（名前と一言）・困ったときは。
  */
 import { Sheet } from '../primitives/overlay.tsx';
 import { cx } from '../util.ts';
 import type { StepView } from './types.ts';
 import s from './guide.module.css';
 
-/** 3 つの約束（入る画面と同じ文） */
+/** 3 つの約束（作り直し 2。はじめのカードと同じこと） */
 export const PROMISES: readonly string[] = [
-  'みんなで1枚のポスターのデザインを決めます（約40分）',
-  'タイトル、レイアウト、スタイル、イラストの順に進めます',
-  'まず自分の画面でプレビュー → よければ全員に反映。いつでも元に戻せます',
+  '文章は変わりません。変えられるのは、並べ方と大きさ・色とフォント・絵です',
+  'だれかが変えると、全員のポスターが変わります。〔元に戻す〕でいつでも戻せます',
+  '上のタブは、どれからでも、いつでも開けます',
 ];
 
-/** 6 つのステップ（src/app/guide/steps.ts と同じ文。画面の側から渡せば、そちらが先） */
+/** 5 つのタブ（それぞれのタブの上の説明と同じ文） */
 export const HELP_STEPS: readonly StepView[] = [
-  { no: 1, name: '集合', line: 'メンバーがそろうのを待ちます' },
-  { no: 2, name: 'タイトル', line: 'ポスターのタイトルを、3つの案から選びます' },
-  { no: 3, name: 'レイアウト', line: '用紙の向きと、ブロックの並びを決めます' },
-  { no: 4, name: 'スタイル', line: '色やフォントなど、全体のスタイルを決めます' },
-  { no: 5, name: 'イラスト', line: 'イラストを用意して、ポスターに置きます' },
-  { no: 6, name: '仕上げ', line: '離れて見て確認し、保存します' },
+  { no: 1, name: 'タイトル', line: 'ポスターのタイトルを、3つの案から決めます（投票 → ホストが決定）' },
+  { no: 2, name: 'レイアウト', line: '用紙の向きと、ブロックの並べ方・大きさを決めます' },
+  { no: 3, name: 'スタイル', line: '色・フォント・かたちを決めます。もとになるスタイルを選んでから、自由に変えられます' },
+  { no: 4, name: 'イラスト', line: 'ポスターにスタンプや絵を足せます。足さなくてもかまいません' },
+  { no: 5, name: '仕上げ', line: '印刷の前に確かめて、PDFを作ります' },
 ];
 
 export interface HelpFaq {
@@ -32,9 +31,9 @@ export interface HelpFaq {
 }
 
 export const HELP_FAQ: readonly HelpFaq[] = [
-  { q: '間違えて反映した', a: '右上の「元に戻す」で、ひとつ前の状態に戻せます' },
+  { q: '間違えて変えてしまった', a: '右上の「元に戻す」で、ひとつ前の状態に戻せます' },
   { q: '画面が動かなくなった', a: 'ページを再読み込みしてください。続きから再開できます' },
-  { q: 'スマホでイラストを撮りたい', a: '「イラスト」のステップでQRコードを表示して、スマホで読み取ります' },
+  { q: 'スマホでイラストを撮りたい', a: '「イラスト」のタブでQRコードを表示して、スマホで読み取ります' },
   { q: 'ホストの画面を閉じてしまった', a: '保存しておいたホスト用リンクを開くと、ホストとして戻れます', hostOnly: true },
 ];
 
@@ -68,7 +67,7 @@ export function HelpSheet({ open, onClose, steps = HELP_STEPS, current, isHost, 
           ))}
         </ol>
 
-        <h3 class={s.helpH}>6つのステップ</h3>
+        <h3 class={s.helpH}>5つのタブ</h3>
         <ol class={s.helpSteps}>
           {steps.map((st) => (
             <li key={st.no} class={cx(st.no === current && s.helpStepNow)} aria-current={st.no === current ? 'step' : undefined}>

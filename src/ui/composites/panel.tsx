@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import { MISSIONS, type MissionId } from '../../contracts/room.ts';
+import type { MissionId } from '../../contracts/room.ts';
 import { cx } from '../util.ts';
 import { Icon } from '../art/icons.tsx';
 import s from './panel.module.css';
@@ -54,8 +54,9 @@ function Kicker({ text }: { text: string }) {
  *   → 下に固定のボタン（primary）と、言葉でリクエストの欄（ask）
  */
 export function PanelShell({ mission, title, goal, peek, children, primary, primaryNote, who, kicker, guide, ask, class: cls, ...rest }: PanelShellProps) {
-  const idx = mission ? MISSIONS.findIndex((m) => m.id === mission) : -1;
-  const label = kicker ?? (idx >= 0 ? `ステップ${idx + 1}/${MISSIONS.length}` : undefined);
+  // 作り直し 2: タブはどれからでも開けるので、「ステップ4/6」の番号は出さない（kicker を渡されたときだけ出す）
+  void mission;
+  const label = kicker;
   return (
     <aside class={cx(s.panel, cls)} aria-label={title} {...rest}>
       <div class={s.head} data-guide="panel-head">

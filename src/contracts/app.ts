@@ -5,7 +5,8 @@
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { AiTarget, HelperHost } from './ai.ts';
 import type { CutoutApi } from './assets.ts';
-import type { DesignState } from './design.ts';
+import type { BlockId } from './content.ts';
+import type { DesignState, SlotId } from './design.ts';
 import type { EditorTool, PickedPart, PosterEditorHandle, PosterMetrics, PosterPart, ViewDistance } from './poster.ts';
 import type { MissionId } from './room.ts';
 import type { PackStore, RoomLink, RoomStore } from './store.ts';
@@ -25,6 +26,8 @@ export interface TryState {
    * 端では、その側を省く。at は位置（「3 / 11」）。押すと、呼ばれた側が tryOut で次のものに差しかえる。
    */
   step?: { prev?: () => void; next?: () => void; at?: string };
+  /** のぞき見（カードにのせているあいだだけ）。true なら帯を出さず、舞台の左上に「のぞき見中（自分だけ）：◯◯」の札だけ */
+  peek?: boolean;
 }
 
 export interface Toast {
@@ -90,6 +93,18 @@ export interface AppContext {
   toasts: ReadonlySignal<Toast[]>;
   toast(t: Omit<Toast, 'id'>): void;
   dismissToast(id: string): void;
+
+  // ── できること・舞台とパネルの受けわたし ──
+  /** 「できること」の札を舞台に出しているか */
+  abilities: Signal<boolean>;
+  /** イラストのタブが開いているあいだ true（役 A が立てる・舞台へ渡す） */
+  slotHints: Signal<boolean>;
+  /** 舞台で「絵を置ける場所」が押された（役 A が受けて窓を開き、null に戻す） */
+  slotPicked: Signal<SlotId | null>;
+  /** 舞台でブロックの〔スタイル〕が押された（スタイルのタブを開く。役 S が受けて null に戻す） */
+  styleBlock: Signal<BlockId | null>;
+  /** 舞台の見本の動き（データは変えない。舞台がまだ無ければ何もしない） */
+  demo(kind: 'move' | 'width' | 'size'): void;
 }
 
 /** ミッションのパネルの形。src/app/panels/<名前>/index.tsx が default export する */

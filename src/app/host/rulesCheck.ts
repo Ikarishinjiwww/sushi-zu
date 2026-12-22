@@ -57,7 +57,7 @@ const CHECK_WORDS: [RegExp, string][] = [
   [/^cursor/, 'カーソル'],
   [/^lock/, '操作中マーク'],
   [/^design: atomic/, 'デザインの変更'],
-  [/^mission/, 'ステップの切り替え'],
+  [/^mission/, 'タブの呼び出し'],
   [/^read design/, 'デザインの読み込み'],
   [/^unlock/, '操作中マークの解除'],
   [/^remove cursors/, 'カーソルの削除'],

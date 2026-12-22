@@ -406,7 +406,7 @@ export function HostDrawer({ open, onClose, mission, onJump, endsAt = 0, now }: 
                 endsAt ? <Timer endsAt={endsAt} minutes={m.minutes} now={now} /> : null
               ) : (
                 <Button size="sm" variant="quiet" onClick={() => onJump?.(m.id)}>
-                  全員をこのステップへ
+                  呼ぶ
                 </Button>
               )}
             </div>

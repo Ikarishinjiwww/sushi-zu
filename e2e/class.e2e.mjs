@@ -1162,6 +1162,9 @@ async function classSession(base, mode, state) {
   await shot(m1, '3-likes');
   // 1 人（なな）が抜けると、その人の♡は数えない。入り直すと、また数える
   await pullTips(m3);
+  // 同じ端末（同じブラウザ）で入り直す: 窓を閉じても、ブラウザ（コンテキスト = localStorage）は残す。
+  // （本物のデータベースでは 1 人 1 つのコンテキストなので、新しいコンテキストで開くと別の人になってしまう）
+  const m3ctx = m3.page.context();
   await m3.page.close();
   bad = await onAll([host, m1, m2], (u) => !window.__app.store.members.value.some((m) => m.uid === u), m3.uid, 20000);
   ok('抜けた人は、全員の画面のメンバーから消える', bad.length === 0, bad.join(','));
@@ -1169,7 +1172,7 @@ async function classSession(base, mode, state) {
   ok('「みんなの♡」: 抜けた人の♡は数えない（レモン 1）', bad.length === 0, bad.join(',') + ' ' + (await host.page.evaluate(() => document.querySelector('[data-testid=likes-row]')?.textContent ?? 'なし')));
   ok('抜けた人がいても、下の一覧の順番は動かない', (await galleryOrder(m1)) === order0);
   {
-    const p = await (shared ?? (await newCtx({ viewport: VIEW.m3 }))).newPage();
+    const p = await m3ctx.newPage();
     await p.setViewportSize(VIEW.m3);
     m3.page = p;
     watch(m3);
@@ -1631,6 +1634,11 @@ async function classSession(base, mode, state) {
   await guideHonest(pcs, '仕上げ・完成の前');
   await host.page.locator('[data-testid=finish]').scrollIntoViewIfNeeded();
   await host.page.click('[data-testid=finish]');
+  // 完成の確認の窓が出る版では、そこで「完成にする」を押す（P2）
+  {
+    const go = host.page.locator('[data-testid=finish-go]');
+    if (await go.first().waitFor({ state: 'visible', timeout: 3000 }).then(() => true).catch(() => false)) await go.first().click();
+  }
   bad = await onAll([m1, m2, m3, ph], () => window.__app.store.canEdit.value === false);
   ok('完成にすると、メンバーは変えられない（ロック）', bad.length === 0, bad.join(','));
   bad = await onAll(all, () => window.__app.store.snapshots.value.some((s) => /完成/.test(s.name)));

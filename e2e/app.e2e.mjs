@@ -256,7 +256,10 @@ await withServer(PORT, async (base) => {
   check('決まったカードに 決まった の印（メンバーの画面）', await until(m1, () => document.querySelector('[data-testid=panel-daimoku] [data-variant=ketsuron]')?.getAttribute('data-decided') === 'true'));
   check('ホストの画面: 決定のボタンの代わりに「タイトルが決まりました」', await until(host, () => /タイトルが決まりました/.test(document.querySelector('[data-testid=title-decided-line]')?.textContent ?? '') && !document.querySelector('[data-testid=decide-title]')));
   check('決定（meta.decided.title）が全員に届く', (await Promise.all([host, m1, m2].map((p) => until(p, () => window.__app.store.meta.value?.decided?.title === 'ketsuron')))).every(Boolean));
-  check('ほかの人に「あおが 題目を…」と知らせる（〔もどす〕は付けない）', await until(m1, () => [...document.querySelectorAll('[data-testid=toasts] [role=status], [data-ui-notices] [role=status]')].some((e) => e.textContent.includes('あおさんが') && !e.textContent.includes('元に戻す'))));
+  // 18:xx の版から: 決定は「決定」の言い方 1 つ。メンバーにはお祝いのカードだけ（「…に変更しました」は重ねない）、ホストには「タイトルを「結論」に決定しました」
+  check('ホストに「タイトルを「結論」に決定しました」と知らせる', await until(host, (l) => [...document.querySelectorAll('[data-testid=toasts] [role=status], [data-ui-notices] [role=status]')].some((e) => e.textContent.includes(`タイトルを「${l}」に決定しました`)), LABELS.ketsuron, 6000));
+  await sleep(1200);
+  check('メンバーには、決定にともなう「…に変更しました」を重ねない（お祝いのカードだけ）', !(await m1.evaluate(() => [...document.querySelectorAll('[data-testid=toasts] [role=status], [data-ui-notices] [role=status]')].some((e) => /タイトルを「.+」に変更しました/.test(e.textContent ?? '')))));
   await sleep(3600);
   const counts = [await celebs(host), await celebs(m1), await celebs(m2)];
   check('お祝いは 1 回だけ', counts.every((n) => n === 1), counts.join(','));

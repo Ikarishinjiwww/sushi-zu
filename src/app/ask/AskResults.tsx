@@ -18,7 +18,9 @@ import { Avatar, Button, DRAG_ASSET, DRAG_OPTION, Icon, LikeButton, MiniSheet, P
 import { drawingProgress } from '../../ai/work.ts';
 import type { AppContextX } from '../context.ts';
 import { cardCount, expandedIds, lookFromCard, optionLikeId, requestsFor, viewOf, WORDS, type RequestView } from './logic.ts';
-import { fittingKey, stepAt, tryLook } from './look.ts';
+import { fittingKey, stepAt, tryLook, type LookPick } from './look.ts';
+import { applyPick, confirmOverflow, peekHandlers, peekKeyOf } from './hoverPeek.ts';
+import { sameTokens } from '../parts/draft.ts';
 import { ThemeSketch, ThumbOrSketch, sketchBoxes, thumbDesign, useThumb, useVisible } from './preview.tsx';
 import { sentHere } from './sent.ts';
 import s from './ask.module.css';
@@ -286,7 +288,7 @@ export function tryAskCardAt(ctx: AppContextX, req: AiRequest, all: AiCard[], k:
   void tryLook(ctx, { key: `opt:${req.id}:${hit.i}`, name: hit.c.label || look.theme.name, look, step: stepAt(k, themes.length, (j) => tryAskCardAt(ctx, req, all, j)) });
 }
 
-function ThemeResult({ ctx, req, card, index, all }: { ctx: AppContextX; req: AiRequest; card: Extract<AiCard, { kind: 'theme' }>; index: number; all: AiCard[] }) {
+function ThemeResult({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest; card: Extract<AiCard, { kind: 'theme' }>; index: number; all: AiCard[] }) {
   const { store } = ctx;
   const d = store.design.value;
   const look = useMemo(() => lookFromCard(card, d.theme), [card, d.theme]);
@@ -298,20 +300,24 @@ function ThemeResult({ ctx, req, card, index, all }: { ctx: AppContextX; req: Ai
   const likers = hereLikers(store.likes.value[likeId], store.members.value);
   const key = `opt:${req.id}:${index}`;
   const fitting = fittingKey(ctx).value === key;
-  const tryingTheme = ctx.trying.value?.patch.theme;
-  const trying = !!look && !!tryingTheme && JSON.stringify(tryingTheme) === JSON.stringify(look.theme);
+  // のせる = のぞき見（自分だけ）、クリック = みんなのポスターが変わる（スタイルのカードと同じ。./hoverPeek.ts）
+  const peeking = peekKeyOf(ctx).value === key;
+  const applied = !!look && sameTokens(look.theme, d.theme, ['density']);
   const canEdit = store.canEdit.value;
   const ab = ctx.askAbout.value?.card;
   const isAbout = !!ab && ab.reqId === req.id && ab.index === index;
   const boxes = useComputed(() => sketchBoxes(ctx, store.design.value.layout, store.design.value.orientation)).value;
+  const pick: LookPick | null = look ? { key, name: card.label || look.theme.name, look } : null;
+  const h = peekHandlers(
+    ctx,
+    () => pick,
+    () => applied,
+  );
+  const trying = peeking || applied;
 
   const onTry = () => {
-    if (!look) return;
-    if (trying) {
-      ctx.stopTrying();
-      return;
-    }
-    tryAskCardAt(ctx, req, all, all.slice(0, index).filter((c) => c.kind === 'theme').length);
+    if (!pick || applied) return;
+    applyPick(ctx, pick, confirmOverflow(ctx));
   };
 
   return (
@@ -322,8 +328,13 @@ function ThemeResult({ ctx, req, card, index, all }: { ctx: AppContextX; req: Ai
       onDragStart={(e) => setDrag(e as unknown as DragEvent, [[DRAG_OPTION, `${req.id}:${index}`]], card.label)}
       data-testid="ask-theme-card"
       data-index={index}
+      data-applied={applied ? 'true' : undefined}
+      onPointerEnter={h.onPointerEnter}
+      onPointerLeave={h.onPointerLeave}
+      onFocusIn={h.onFocusIn}
+      onFocusOut={h.onFocusOut}
     >
-      <button type="button" class={s.optHit} onClick={onTry} aria-pressed={trying ? 'true' : 'false'} aria-label={`${card.label}をプレビュー`} disabled={!look}>
+      <button type="button" class={s.optHit} onClick={onTry} aria-pressed={applied ? 'true' : 'false'} aria-label={applied ? `${card.label}（いまのスタイル）` : `${card.label}に変更`} disabled={!look}>
         <span class={s.optMedia}>
           <MiniSheet orientation={d.orientation}>
             {look && <ThumbOrSketch src={thumb.url} onBroken={thumb.broken} sketch={<ThemeSketch theme={look.theme} orientation={d.orientation} boxes={boxes} />} />}
@@ -337,7 +348,8 @@ function ThemeResult({ ctx, req, card, index, all }: { ctx: AppContextX; req: Ai
         <span class={s.optText}>
           <span class={s.optLabel}>{card.label}</span>
           {card.hint && <span class={s.optHint}>{card.hint}</span>}
-          {!canEdit && <span class={s.optHint}>閲覧のみ（いまは反映できません）</span>}
+          {applied && <span class={s.optHint}>いまのスタイル</span>}
+          {!canEdit && <span class={s.optHint}>閲覧のみ（いまは変更できません）</span>}
         </span>
       </button>
       <span class={s.optFoot}>

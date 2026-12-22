@@ -232,6 +232,11 @@ export interface ContentPack {
   };
   /** 向きごとの差しかえ（無ければ、どちらの向きも blocks のまま。src/content/orientation.ts の packFor が当てる） */
   byOrientation?: Partial<Record<Orientation, OrientationOverride>>;
+  /** イラストのタブで使う言葉（無くてもよい） */
+  art?: {
+    /** 言葉でリクエストの例（押すと欄に入る札）。1〜12 字・8 つまで。画面には 4 つまで出す */
+    examples?: string[];
+  };
 }
 
 export const BLOCK_IDS: BlockId[] = [

@@ -236,8 +236,10 @@
     font-size: var(--ui-fs-12);
     line-height: 1.5;
   }
+  /* だれが決めるか・だれがするか（「PDFの作成はホストが行います」など）は、低くても 1 行で残す */
   .who {
-    display: none;
+    margin-top: 2px;
+    font-size: var(--ui-fs-12);
   }
   .peek {
     margin-top: 8px;
@@ -265,7 +267,8 @@
     padding-bottom: 6px;
   }
   .goal {
-    display: none;
+    font-size: var(--ui-fs-12);
+    line-height: 1.4;
   }
   .footNote {
     display: none;

@@ -22,7 +22,15 @@ import l from './lobby.module.css';
 
 /** 招待リンクをコピーする（「いまやること」の行と、メンバーの欄の下の両方から） */
 async function copyInvite(ctx: AppContextX): Promise<void> {
-  if (await copyText(ctx.inviteUrl)) ctx.toast({ text: '招待リンクをコピーしました。LINEなどでメンバーに送ってください', tone: 'good', ttl: 5000 });
+  if (await copyText(ctx.inviteUrl)) {
+    // 練習用のルーム（つなぐ先の無いリンク）は、このブラウザの中だけ。メンバーに送っても入れない
+    const practice = !ctx.link.firebase;
+    ctx.toast({
+      text: practice ? '練習用のリンクをコピーしました。このブラウザの別のタブで開けます' : '招待リンクをコピーしました。LINEなどでメンバーに送ってください',
+      tone: 'good',
+      ttl: 5000,
+    });
+  }
   else ctx.toast({ text: 'コピーできませんでした。「QRコードを表示」から参加してもらえます', tone: 'warn' });
 }
 
@@ -97,6 +105,12 @@ const Lobby: PanelComponent = ({ ctx: c }) => {
             </Button>
           </div>
         )}
+        {!ctx.link.firebase && (
+          <p class={l.sampleNote} data-testid="lobby-practice-note">
+            <Icon name="lock" size={15} />
+            ひとりで試すモードです。ほかのパソコンからは入れません
+          </p>
+        )}
       </PanelSection>
       {isHost && (
         <PanelSection title="ポスターの文章">
@@ -145,9 +159,15 @@ function MemberGrid({ members, onEditMe }: { members: MemberView[]; onEditMe?: (
           <span class={l.face} aria-hidden="true">
             <Sushi kind={m.avatar} size={38} />
             {m.device === 'phone' && <span class={l.device}>スマホ</span>}
+            {m.camera && (
+              <span class={l.camera} title="スマホとつながっています">
+                <Icon name="phone" size={11} stroke={2.6} />
+              </span>
+            )}
           </span>
           <span class={l.name} title={m.name}>
             {m.name}
+            {m.camera && <span class="ui-visually-hidden">（スマホとつながっています）</span>}
           </span>
           <span class={l.sub}>
             {m.me ? <b class={l.meTag}>あなた</b> : m.host ? 'ホスト' : SUSHI_LABEL[m.avatar]}
@@ -209,14 +229,16 @@ function EditMe({ ctx, onClose }: { ctx: AppContextX; onClose: () => void }) {
               aria-checked={avatar === k ? 'true' : 'false'}
               class={l.pick}
               disabled={!!who}
-              aria-label={who ? `${SUSHI_LABEL[k]}（${who}さんが選択中）` : SUSHI_LABEL[k]}
+              // 入る画面と同じ言い方: 名前の欄は「使用中」。だれが使っているかは、読み上げと、マウスを乗せたときに
+              aria-label={who ? `${SUSHI_LABEL[k]}（使用中：${who}さん）` : SUSHI_LABEL[k]}
+              title={who ? `${who}さんが使用中` : undefined}
               onClick={() => setAvatar(k)}
               key={k}
             >
               <span class={l.pickArt}>
                 <Sushi kind={k} size={40} />
               </span>
-              <span class={l.pickName}>{who ? `${who}さん` : SUSHI_LABEL[k]}</span>
+              <span class={l.pickName}>{who ? '使用中' : SUSHI_LABEL[k]}</span>
             </button>
           );
         })}

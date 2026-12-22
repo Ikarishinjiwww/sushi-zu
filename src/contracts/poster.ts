@@ -7,6 +7,7 @@
  */
 import type { AssetMeta } from './assets.ts';
 import type { BlockId, ContentPack, Rect } from './content.ts';
+import type { SlotId } from './design.ts';
 import type { DesignState } from './design.ts';
 import type { RoomStore } from './store.ts';
 import type { ReadonlySignal } from '@preact/signals';
@@ -232,13 +233,18 @@ export const PART_TOKENS: Record<PosterPart, { tokens: string[]; palette: string
 
 /** どの操作を受けるか（ミッションで変わる） */
 export type EditorTool =
-  /** 見るだけ（動かせない） */
+  /** 見るだけ（動かせない）。離れて見る・ロック中・閲覧のみ・参加前 */
   | 'view'
+  /**
+   * ブロックの操作（動かす・幅・大きさ）と、イラストの操作（選ぶ・動かす・大きさ・回す）を同時に受ける。
+   * タイトル・レイアウト・イラスト・仕上げ（全体表示）のタブがこれ。
+   */
+  | 'free'
   /** ブロックをならべかえる・境目を動かす */
   | 'layout'
   /** 絵を置く・動かす・大きさと向きを変える */
   | 'stickers'
-  /** 部分を指さす（さわって変える）。なぞると部分が光り、タップで onPickPart */
+  /** free + 文字の部分をクリックで選ぶ（引いたらブロックの操作）。タップで onPickPart */
   | 'style';
 
 /** 指さした部分 */
@@ -277,6 +283,14 @@ export interface PosterEditorProps {
    * （onSelect は呼ばない）。undefined なら舞台が自分で決める。
    */
   selected?: string | null;
+  /** 「できること」の札を重ねる */
+  affordances?: boolean;
+  /** 空いている「絵を置ける場所」に点線の枠と「＋」を出す */
+  slotHints?: boolean;
+  /** 点線の枠（絵を置ける場所）が押された */
+  onSlotPick?: (slot: SlotId) => void;
+  /** ブロックの道具の帯の〔スタイル〕が押された */
+  onBlockStyle?: (block: BlockId) => void;
 }
 
 /** src/editor が外へ出す操作（親が ref 経由で呼ぶ） */
@@ -288,4 +302,6 @@ export interface PosterEditorHandle {
   toPoster(clientX: number, clientY: number): { x: number; y: number };
   /** ドラッグしてきた素材をその場所に置く。置けたらステッカーの id */
   dropAsset(assetId: string, clientX: number, clientY: number): string | null;
+  /** 見本の動き（データは変えない。自分の画面だけ） */
+  demo(kind: 'move' | 'width' | 'size'): void;
 }

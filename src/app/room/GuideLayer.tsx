@@ -1,73 +1,50 @@
 /**
- * 案内の土台（案内の設計 2〜4 章）。パソコンの部屋に 1 つだけ置く。
- *
- * - アプリの根（.ui-root）に data-guide-now を付ける。「いま」の行の押す場所が、静かに光る。
- *   自分だけほかのステップのパネルを開いているあいだは付けない（そのパネルに、光る相手がいない）。
- *   ホストで、必須の行が全部できたら「次のステップへ」を光らせる。
- * - 最初の 1 回だけのヒント（CoachTip）。何か操作したら消える（pointerdown / keydown を拾って 'action'）。
- * - ステップが変わった瞬間のカード（StepCard）。全員の画面。開いたときのステップでは出さない。
+ * 案内の土台（作り直し 2）。パソコンの部屋に 1 つだけ置く。
+ * - 最初の 1 回だけのヒント（CoachTip）。舞台の左下の決まった帯に出し、相手を光らせる。何か操作したら消える。
+ * - ステップの切りかわりのカードと「いま」の光は、もう出さない（タブはだれでも・いつでも開ける）。
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import type { MissionId } from '../../contracts/room.ts';
-import { CoachTip, StepCard } from '../../ui/index.ts';
+import { CoachTip, WelcomeCard } from '../../ui/index.ts';
 import type { Box } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
-import { STEP_CARD_MS, stepCard, stepInfo, useGuide } from '../guide/index.ts';
-import type { StepCard as StepCardData } from '../guide/index.ts';
-import { guideNowFor } from './lines.ts';
+import { useGuide } from '../guide/index.ts';
+import { welcomeDone } from './welcome.ts';
+import { voteTrialOf } from '../guide/voteTrial.ts';
 
 /**
- * ヒントの吹き出しを、どちら側に出すか（相手と、そのとなりの押せるものをふさがない側）。
- * パネルの中の相手（♡・イラスト一覧）は左（舞台の側）。右上の「元に戻す」は下。舞台の右の縦の帯は左。
- * 「全員に反映」は舞台の左下の帯の中なので上（ポスターの上にかかるが、押すものはない）。
+ * 最初のヒントの出し場所は、舞台の左下の決まった帯だけ（お知らせ・プレビューの帯の、すぐ上）。
+ * 押す物・読む物（次のステップへ・パネルの見出し・イラストの帯）の上に出さないため。相手は光らせて結ぶ（矢印では指さない）。
  */
-const HINT_SIDE: Record<string, ('top' | 'bottom' | 'left' | 'right')[]> = {
-  like: ['left', 'bottom'],
-  lane: ['left', 'top'],
-  // 下に出すと、パネルの見出しにかぶる。左（バーのメンバーの並びの上）に出す
-  undo: ['left', 'bottom'],
-  zoom: ['left', 'bottom'],
-  'apply-all': ['top', 'right'],
-  poster: ['top', 'bottom'],
-};
-
-/** パネルの中の相手。吹き出しは、パネルと舞台の縦の帯の外（ポスターの上）に出す（一覧のカードやボタンをふさがない） */
-const IN_PANEL = new Set(['like', 'lane']);
-
-/**
- * パネルの中の相手のための、指す四角: 相手と同じ高さで、左はパネルの左のふち。
- * これを左に出せば、吹き出しはパネルの外（舞台の上）に出て、矢印はパネルのふちの、相手の高さを指す。
- * 相手が画面に無ければ null（吹き出しも出ない: 光る相手が無いのに指さない）。出ているあいだだけ追いかける。
- */
-function useOutsideAnchor(target: string | null): Box | null | undefined {
+function useBandAnchor(open: boolean): Box | null {
   const [box, setBox] = useState<Box | null>(null);
-  const on = !!target && IN_PANEL.has(target);
   useEffect(() => {
-    if (!on || !target) return;
+    if (!open) {
+      setBox(null);
+      return;
+    }
     let raf = 0;
     let last = '';
     const tick = () => {
       let b: Box | null = null;
       try {
-        for (const el of Array.from(document.querySelectorAll<HTMLElement>(`.ui-root [data-guide="${CSS.escape(target)}"]`))) {
-          if (el.closest('.ui-poster-slot')) continue;
-          const r = el.getBoundingClientRect();
-          const slot = el.closest<HTMLElement>('[data-testid=panel-slot]')?.getBoundingClientRect();
-          if (!slot || r.width <= 0 || r.height <= 0 || r.bottom < slot.top || r.top > slot.bottom) continue;
-          // 上に貼りついた切りかえ（タブ）の下などに隠れている相手は、指さない（矢印の先に何も無くなる）
-          const cy = Math.min(Math.max(r.top + r.height / 2, slot.top + 1), slot.bottom - 1);
-          const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 40), cy);
-          if (!hit || !(el === hit || el.contains(hit) || hit.contains(el))) continue;
-          // 舞台の右のふちの縦の帯（拡大・全体表示…）もふさがないよう、その左から
-          const rail = document.querySelector<HTMLElement>('[data-testid=stage-controls]')?.getBoundingClientRect();
-          const left = rail && rail.width > 0 && rail.left < slot.left ? rail.left : slot.left;
-          b = { x: left, y: r.top, w: Math.max(1, r.right - left), h: r.height };
-          break;
+        const stage = document.querySelector<HTMLElement>('[data-testid=stage]');
+        if (stage) {
+          const r = stage.getBoundingClientRect();
+          const reserve = parseFloat(getComputedStyle(stage).getPropertyValue('--ui-stage-reserve-bottom')) || 82;
+          let top = r.bottom - reserve + 8;
+          // プレビューの帯・お知らせが左下にあれば、その上
+          for (const sel of ['[data-testid=try-bar]', '[data-ui-notices] [role=status]']) {
+            for (const el of Array.from(stage.querySelectorAll<HTMLElement>(sel))) {
+              const er = el.getBoundingClientRect();
+              if (er.height > 0 && er.left < r.left + r.width / 2) top = Math.min(top, er.top - 4);
+            }
+          }
+          b = { x: r.left + 16, y: top, w: 280, h: 1 };
         }
       } catch {
         b = null;
       }
-      const k = b ? `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}` : '';
+      const k = b ? `${Math.round(b.x)},${Math.round(b.y)}` : '';
       if (k !== last) {
         last = k;
         setBox(b);
@@ -76,30 +53,26 @@ function useOutsideAnchor(target: string | null): Box | null | undefined {
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [on, target]);
-  return on ? box : undefined;
+  }, [open]);
+  return box;
+}
+
+/** ヒントの相手を、出ているあいだだけ光らせる（data-guide-glow） */
+function useGlowTarget(target: string | null) {
+  useEffect(() => {
+    if (!target) return;
+    const els = Array.from(document.querySelectorAll<HTMLElement>(`.ui-root [data-guide="${CSS.escape(target)}"]`)).filter((el) => !el.closest('.ui-poster-slot'));
+    for (const el of els) el.setAttribute('data-guide-glow', 'on');
+    return () => {
+      for (const el of els) el.removeAttribute('data-guide-glow');
+    };
+  }, [target]);
 }
 
 export function GuideLayer({ ctx }: { ctx: AppContextX }) {
   const g = useGuide(ctx);
   const { store } = ctx;
-  const mission: MissionId = store.meta.value?.mission ?? 'lobby';
-  const now = guideNowFor({ now: g.model.guideNow.value, done: g.done, isHost: store.isHost.value, mission, viewing: ctx.panel.value });
   const anchor = useRef<HTMLSpanElement>(null);
-
-  // 根に「いま」を付ける（根は main.tsx の UiRoot。ここからは属性だけを書く）
-  useEffect(() => {
-    const root = anchor.current?.closest<HTMLElement>('.ui-root');
-    if (!root) return;
-    if (now) root.setAttribute('data-guide-now', now);
-    else root.removeAttribute('data-guide-now');
-  }, [now]);
-  useEffect(
-    () => () => {
-      anchor.current?.closest<HTMLElement>('.ui-root')?.removeAttribute('data-guide-now');
-    },
-    [],
-  );
 
   // 何か操作したら、出ているヒントを消す（ヒントそのものの中の操作は数えない）
   useEffect(() => {
@@ -118,35 +91,68 @@ export function GuideLayer({ ctx }: { ctx: AppContextX }) {
     };
   }, [g.model]);
 
-  // ステップが変わった瞬間のカード（開いたときのステップでは出さない）
-  const [card, setCard] = useState<StepCardData | null>(null);
-  const last = useRef<MissionId | null>(store.meta.peek()?.mission ?? null);
+  // はじめて入ったとき（このブラウザで 1 回だけ）のカード。入る前（名前を決める前）は出さない
+  const joined = !!store.me.value;
+  const [welcome, setWelcome] = useState(false);
   useEffect(() => {
-    if (last.current === null) {
-      last.current = mission;
+    if (!joined) return;
+    try {
+      if (localStorage.getItem('sushi:welcome') === '1') {
+        welcomeDone.value = true;
+        return;
+      }
+      localStorage.setItem('sushi:welcome', '1');
+    } catch {
+      welcomeDone.value = true;
       return;
     }
-    if (mission === last.current) return;
-    last.current = mission;
-    setCard(stepCard(stepInfo(mission)));
-  }, [mission]);
+    // いちばん先に出す（ホストのメンバーの窓は、このカードを閉じてから。Bar が待つ）
+    const t = setTimeout(() => setWelcome(true), 300);
+    return () => clearTimeout(t);
+  }, [joined]);
 
-  const me = store.members.value.find((m) => m.uid === store.uid);
-  const hint = g.hint;
-  const outside = useOutsideAnchor(hint?.target ?? null);
+  const hint = welcome ? null : g.hint;
+  const band = useBandAnchor(!!hint);
+  useGlowTarget(hint?.target ?? null);
+  // タイトル・向きのプレビュー（投票で決めるもの）では、帯に「全員に反映」が無い。そこにあるボタンの名前で言う
+  // プレビューをやめたあとも、出ているあいだは同じ文のまま（帯が消えたとたんに、別のボタンの名前に変わらない）
+  const voteSeen = useRef<boolean | null>(null);
+  const tryingNow = ctx.trying.value;
+  if (hint?.id !== 'preview') voteSeen.current = null;
+  else if (tryingNow) voteSeen.current = !!voteTrialOf(tryingNow);
+  const vote = hint?.id === 'preview' && voteSeen.current;
+  const hintText = !hint
+    ? ''
+    : vote
+      ? store.isHost.value
+        ? 'いまは自分の画面だけのプレビューです。「この案に決定」で、全員のポスターが変わります'
+        : 'いまは自分の画面だけのプレビューです。良ければ「この案に投票」を押します'
+      : hint.text;
 
   return (
     <>
-      <span ref={anchor} hidden data-testid="guide-layer" data-guide-now-value={now ?? ''} />
+      <span ref={anchor} hidden data-testid="guide-layer" />
       <CoachTip
-        open={!!hint && outside !== null}
-        text={hint?.text ?? ''}
+        open={!!hint && !!band}
+        text={hintText}
         target={hint?.target}
-        anchor={outside ?? undefined}
-        prefer={outside ? ['left'] : hint ? HINT_SIDE[hint.target] : undefined}
+        anchor={band ?? undefined}
+        prefer={['top']}
+        noArrow
         onClose={() => g.model.event('close')}
       />
-      <StepCard card={card} ms={STEP_CARD_MS} sushi={me?.avatar} onClose={() => setCard(null)} />
+      <WelcomeCard
+        open={welcome}
+        onStart={() => {
+          setWelcome(false);
+          welcomeDone.value = true;
+        }}
+        onShow={() => {
+          setWelcome(false);
+          welcomeDone.value = true;
+          ctx.abilities.value = true;
+        }}
+      />
     </>
   );
 }

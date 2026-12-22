@@ -94,6 +94,20 @@ describe('はみ出しの知らせ', () => {
     expect(JSON.stringify(host.store.design.value)).toBe(before);
   });
 
+  it('自動調整では収まらないと分かったら、自分の変更のお知らせのボタンは〔元に戻す〕になり、押すと戻る', async () => {
+    const { host } = await setup();
+    (host.probe as unknown as { value: unknown }).value = fakeProbe({ overflow: () => 500 });
+    host.setMetrics(metrics(-20));
+    const before = JSON.stringify(host.store.design.value);
+    host.store.setTypeScale(1.05);
+    await sleep(20);
+    host.setMetrics(metrics(500));
+    const find = () => host.toasts.value.find((x) => x.text.includes('はみ出しています'));
+    expect(await until(() => find()?.action?.label === '元に戻す')).toBe(true);
+    find()!.action!.run();
+    expect(await until(() => JSON.stringify(host.store.design.value) === before)).toBe(true);
+  });
+
   it('同じ操作で 2 回は言わない。もともとはみ出していたら言わない。ためし中は見ない', async () => {
     const { host } = await setup();
     host.setMetrics(metrics(-20));

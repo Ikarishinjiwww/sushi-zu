@@ -132,7 +132,7 @@ export function AskBox({
         <input
           class={s.input}
           value={value}
-          placeholder={off ? 'いまはリクエストできません' : attached ? 'どう変えたいですか？' : placeholder}
+          placeholder={off ? 'いまはリクエストできません' : attached ? '変え方を入力' : placeholder}
           disabled={off}
           aria-label="言葉でリクエスト"
           enterKeyHint="send"

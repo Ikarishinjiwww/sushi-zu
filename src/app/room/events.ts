@@ -96,7 +96,23 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
 
     /** 履歴 id ごとに、何回知らせたか（続けた操作がまとめられたかを知るため） */
     const times = new Map<string, number>();
+    /** ホストが「決定」した時刻（タイトル・向き）。決定にともなう変更は「…に変更」「全員に反映しました」と言わず、決定の言い方 1 つにする */
+    const decidedAt: { title: number; orientation: number } = { title: 0, orientation: 0 };
+    const decisionTopic = (h: HistoryEntry): 'title' | 'orientation' | null =>
+      h.kind === 'title' ? 'title' : h.kind === 'layout' ? 'orientation' : null;
     const onHistory = (h: HistoryEntry) => {
+      const topic = decisionTopic(h);
+      if (topic && h.by === store.meta.peek()?.hostUid) {
+        // 決定は「デザインを変える → 決定を書く」の順で届く。少し待って、決定にともなうものか見る
+        setTimeout(() => {
+          if (Date.now() - decidedAt[topic] < 4000) return;
+          tellHistory(h);
+        }, 900);
+        return;
+      }
+      tellHistory(h);
+    };
+    const tellHistory = (h: HistoryEntry) => {
       if (h.by === store.uid) {
         if (!appliedToAll(h, ctx.appliedAt.current, Date.now())) return;
         sweepTick.value += 1;
@@ -104,7 +120,8 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
         const n = (times.get(h.id) ?? 0) + 1;
         times.set(h.id, n);
         ctx.toast({
-          text: '全員に反映しました',
+          // 作り直し 2: 「全員に反映」はもう無い。何を変えたかを言う（「スタイルを「ゆうやけ」に変更しました」）
+          text: `${historyLabel(h.label)}しました`,
           tone: 'info',
           // 「元に戻す」を押しに行くあいだに消えないように
           ttl: 8000,
@@ -202,12 +219,48 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
     // ホストの「決定」（meta.decided.title）が新しく書かれたら、全員の画面でお祝い（1 回だけ）。
     // 古いルームの「タイトル「…」」の自動保存によるお祝いと重ならないよう、近い時刻のお祝いは 1 つにする
     let lastDecided = store.meta.peek()?.decided?.title ?? null;
+    let titleReady = !!store.meta.peek();
+    offs.push(
+      effect(() => {
+        if (store.meta.value && !titleReady) queueMicrotask(() => (titleReady = true));
+      }),
+    );
+    // ルームを読みこむ前（meta が無い）は undefined。読みこんだときの値は、知らせない（前からの決定）
+    let lastOrient: string | null | undefined = store.meta.peek() ? (store.meta.peek()?.decided?.orientation ?? null) : undefined;
+    offs.push(
+      effect(() => {
+        const m = store.meta.value;
+        if (!m) return;
+        const o = m.decided?.orientation ?? null;
+        if (lastOrient === undefined) {
+          lastOrient = o;
+          return;
+        }
+        if (o === lastOrient) return;
+        lastOrient = o;
+        if (!o) return;
+        decidedAt.orientation = Date.now();
+        const name = o === 'portrait' ? '縦' : '横';
+        ctx.toast({
+          text: store.isHost.peek() ? `用紙の向きを「${name}」に決定しました` : `ホストが用紙の向きを「${name}」に決定しました`,
+          tone: 'good',
+          ttl: 5000,
+          key: 'decided:orientation',
+        });
+      }),
+    );
     offs.push(
       effect(() => {
         const d = store.meta.value?.decided?.title ?? null;
         if (d === lastDecided) return;
         lastDecided = d;
         if (!d) return;
+        decidedAt.title = Date.now();
+        // ホストには、決めた本人として 1 行（メンバーには、お祝いのカードだけ）
+        if (titleReady && store.isHost.peek()) {
+          const tv = packFor(ctx.packs.pack.peek(), store.design.peek().orientation).blocks.title.variants.find((x) => x.id === d);
+          ctx.toast({ text: `タイトルを「${tv?.label ?? d}」に決定しました`, tone: 'good', ttl: 5000, key: 'decided:title' });
+        }
         const k = `d:${d}:${Math.floor(store.now() / 60_000)}`;
         if (seen.has(k)) return;
         seen.add(k);
@@ -231,7 +284,12 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
           const i = MISSIONS.findIndex((x) => x.id === m.mission);
           const def = MISSIONS[i];
           // パソコンでは、まん中に出るカード（GuideLayer の StepCard）で伝える。お知らせはスマホだけ
-          if (def) ctx.toast({ text: `ステップ${i + 1}「${def.name}」に進みました。${def.goal}`, tone: 'good', ttl: 6000, phone: true, phoneOnly: true });
+          // ホストが前のステップへ戻したときは「戻りました」
+          const prev = MISSIONS.findIndex((x) => x.id === lastMission);
+          const verb = prev >= 0 && i < prev ? '戻りました' : '進みました';
+          // 作り直し 2: ステップは無い。ホストの「全員をこのタブに呼ぶ」をスマホにも知らせる（パソコンは context のお知らせ）
+          void verb;
+          if (def && m.mission !== 'lobby') ctx.toast({ text: `ホストが「${def.name}」を開いています`, tone: 'info', ttl: 6000, phone: true, phoneOnly: true });
         }
         lastMission = m.mission;
         if (lastLocked !== null && m.locked !== lastLocked) {

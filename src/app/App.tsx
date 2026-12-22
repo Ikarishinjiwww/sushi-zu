@@ -174,14 +174,17 @@ function RoomRoot({ session }: { session: Session }) {
     void store.join({ name: owner.name, avatar: owner.avatar, device: 'phone', owner: owner.uid }).catch(() => undefined);
   }, [store, phase, !!owner]);
 
+  // 練習用のルーム（ひとりで試す）: つなぐ先の入っていないリンク。作ったブラウザの中にしか無い
+  const practice = !ctx.link.firebase;
   if (!me) {
-    if (phase === 'missing') return <Missing />;
+    if (phase === 'missing') return <Missing practice={practice} />;
     if (owner) return <Waiting text={`${owner.name}さんのスマホとしてつないでいます`} />;
     if (rejoin.current) return phase === 'loading' ? <Waiting /> : <Waiting text="ルームに再接続しています" />;
     if (phase === 'loading') return <Waiting />;
     return (
       <Join
         store={store}
+        practice={practice}
         onJoined={(p: Profile) => {
           rememberJoined(store.roomId, store.uid, p);
           try {
@@ -193,7 +196,7 @@ function RoomRoot({ session }: { session: Session }) {
       />
     );
   }
-  if (phase === 'missing') return <Missing />;
+  if (phase === 'missing') return <Missing practice={practice} />;
   if (phase === 'loading') return <Waiting />;
 
   const phone = phoneLayout({ device, cam: ctx.link.mode === 'cam', touchFirst, width });
@@ -239,7 +242,7 @@ function useSushiClash(ctx: AppContextX) {
     const p = { name: me.name, avatar: free, device: me.device };
     store.updateProfile(p);
     rememberJoined(store.roomId, store.uid, p);
-    ctx.toast({ text: `${clash.name}さんと同じアイコンだったため、${SUSHI_LABEL[free]}に変更しました。「集合」のステップで変更できます`, tone: 'info', ttl: 8000 });
+    ctx.toast({ text: `${clash.name}さんと同じアイコンだったため、${SUSHI_LABEL[free]}に変更しました。上のメンバーのアイコンから変更できます`, tone: 'info', ttl: 8000 });
   });
 }
 

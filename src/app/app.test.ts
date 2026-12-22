@@ -180,6 +180,22 @@ describe('AppContext', () => {
     expect(celebration.peek()).toBeNull();
   });
 
+  it('決定の言い方は 1 つ: ホストに「…に決定しました」、メンバーには「…に変更しました」を出さない', async () => {
+    const { host, guest } = await room();
+    stops.push(watchRoomEvents(host), watchRoomEvents(guest));
+    await sleep(20);
+    host.store.setTitleVariant('katari');
+    host.store.decide('title', 'katari');
+    await sleep(1100);
+    expect(host.toasts.value.some((t) => /^タイトルを「.+」に決定しました$/.test(t.text))).toBe(true);
+    expect(host.toasts.value.some((t) => t.text === '全員に反映しました')).toBe(false);
+    expect(guest.toasts.value.some((t) => t.text.includes('に変更しました'))).toBe(false);
+    host.store.decide('orientation', 'landscape');
+    await sleep(60);
+    expect(host.toasts.value.some((t) => t.text === '用紙の向きを「横」に決定しました')).toBe(true);
+    expect(guest.toasts.value.some((t) => t.text === 'ホストが用紙の向きを「横」に決定しました')).toBe(true);
+  });
+
   it('お知らせ: 席は 2 つ（ふつう・気をつける）。同じ席は入れかわる。時間で消える', async () => {
     const { guest } = await room();
     for (let i = 0; i < 6; i += 1) guest.toast({ text: `t${i}` });
@@ -260,7 +276,8 @@ describe('AppContext', () => {
     expect(mine?.undoOf).toBe(p.guests[0]!.history.peek()[0]!.id);
     // ほかの人が次に変えたら、消える
     p.host.setTitleVariant('katari');
-    await sleep(30);
+    // ホストのタイトル・向きの変更は、決定にともなうものか少し待って見てから知らせる（決定なら、決定の言い方 1 つ）
+    await sleep(1000);
     expect(guest.toasts.value.some((t) => t.text === '全員に反映しました')).toBe(false);
     expect(guest.toasts.value.some((t) => t.text.startsWith('人0さんが'))).toBe(true);
   });

@@ -3,8 +3,9 @@
  * 見た目の数字はここと poster.css にだけある。描く部品は変数を参照するだけ。
  */
 import { TYPE, BASELINE } from '../contracts/poster.ts';
-import { contrast, hasGround, luminance, onColor, onGround } from '../contracts/design.ts';
-import type { ThemeTokens } from '../contracts/design.ts';
+import { BLOCK_SCALE, TYPE_SCALE, contrast, hasGround, luminance, onColor, onGround } from '../contracts/design.ts';
+import type { DesignState, ThemeTokens } from '../contracts/design.ts';
+import type { BlockId } from '../contracts/content.ts';
 import { fontStack, nearestWeight, hasDistinctBold } from './fonts.ts';
 import { GROUND_CARD } from './layout.ts';
 import type { Sides } from './layout.ts';
@@ -301,6 +302,34 @@ export function themeVars(theme: ThemeTokens, scale: number): CssVars {
   v['--shadow-soft-g'] = sh.soft;
   v['--title-fg'] = titleGround(theme).fg;
   Object.assign(v, titleDecor(theme).vars);
+  return v;
+}
+
+/**
+ * そのブロックの文字の倍率 = clamp(type.scale × blockScale[id], TYPE_SCALE.min, BLOCK_SCALE.max)。
+ * 読める下限（type.scale の下限 = 本文 9.0mm）より小さくはしない。図（kekka）は持たない（type.scale のまま）。
+ * 古いデータ（blockScale が無い）では type.scale と同じ。
+ */
+export function blockTypeScale(design: Pick<DesignState, 'type' | 'blockScale'>, id: BlockId): number {
+  const base = design.type.scale;
+  const k = id === 'kekka' ? 1 : design.blockScale?.[id];
+  if (typeof k !== 'number' || !Number.isFinite(k) || k === 1) return base;
+  return Math.min(BLOCK_SCALE.max, Math.max(TYPE_SCALE.min, base * k));
+}
+
+/** 文字まわりの CSS 変数（themeVars の、scale を掛けて作るものだけ）。ブロックの根に付けて、そのブロックだけ大きさを変える */
+export function scaleVars(scale: number): CssVars {
+  const v: CssVars = {};
+  v['--s'] = String(scale);
+  for (const [k, [fs, lh]] of Object.entries(TYPE.block)) {
+    v[`--t-${k}`] = px(fs * scale);
+    v[`--l-${k}`] = px(lh * scale);
+  }
+  for (const [k, [fs, lh]] of Object.entries(TYPE.title)) {
+    v[`--t-title-${k}`] = px(fs * scale);
+    v[`--l-title-${k}`] = px(lh * scale);
+  }
+  v['--gap-s'] = px(14 * scale);
   return v;
 }
 

@@ -25,24 +25,39 @@ function cleanLine(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
 }
 
-/** 7 つの場所の名前。人はすしの名前、図の行はその行の名前（無ければ「図の行 1〜3」） */
+/**
+ * 7 つの「絵を置ける場所」の名前（ポスターに決まった枠がある所）。
+ * 協力者は「Aさんのマーク」、図の行はその行の名前（無ければ「図の行 1〜3」）、グループは「グループのマーク」。
+ * すしの名前は使わない（すしのポスターでなくても通じるように）
+ */
 export function slotLabels(pack: ContentPack | null | undefined): Record<SlotId, SlotLabel> {
   const out = {} as Record<SlotId, SlotLabel>;
   const parts = pack?.participants;
   (['A', 'B', 'C'] as ParticipantKey[]).forEach((k) => {
     const p = parts?.[k];
     const letter = typeof p?.letter === 'string' && p.letter.trim() ? p.letter.trim() : k;
-    const sushi = typeof p?.sushi === 'string' && p.sushi.trim() ? p.sushi.trim() : '';
-    out[`participant:${k}`] = { label: sushi || `${letter}さん`, sub: sushi ? `${letter}さんのアイコン` : '協力者のアイコン', group: 'people' };
+    out[`participant:${k}`] = { label: `${letter}さんのマーク`, sub: '協力者', group: 'people' };
   });
   const places = Array.isArray(pack?.blocks?.kekka?.places) ? pack!.blocks.kekka!.places : [];
   (['place:self', 'place:screen', 'place:beyond'] as SlotId[]).forEach((id, i) => {
     const pl = places.find((x) => x && x.id === PLACE_OF[id]);
     const name = cleanLine(pl?.name);
-    out[id] = { label: name || `図の行${i + 1}`, sub: name ? `図の行${i + 1}` : '図の行のアイコン', group: 'rows' };
+    out[id] = { label: name ? `図の「${name}」` : `図の行${i + 1}`, sub: `図の行${i + 1}のマーク`, group: 'rows' };
   });
-  out.group = { label: 'グループのアイコン', sub: 'タイトルの横', group: 'group' };
+  out.group = { label: 'グループのマーク', sub: 'タイトルの横', group: 'group' };
   return out;
+}
+
+// ───── スタンプの素材 ─────
+
+/** スタンプの素材（reqId が「stamp:」で始まる）。イラスト一覧・場所の窓には出さない */
+export function isStampAsset(a: { reqId?: string } | null | undefined): boolean {
+  return !!a && typeof a.reqId === 'string' && a.reqId.startsWith('stamp:');
+}
+
+/** 自分たちで足したイラストだけ（スタンプの素材を除く） */
+export function ownArt<T extends { reqId?: string }>(list: readonly T[]): T[] {
+  return list.filter((a) => !isStampAsset(a));
 }
 
 // ───── どこで使っているか ─────
@@ -72,8 +87,7 @@ export function describeUses(uses: Uses, labels: Record<SlotId, SlotLabel>): str
   else if (uses.stickers.length > 1) parts.push(`ポスター上の${uses.stickers.length}か所`);
   for (const s of uses.slots) {
     // 「グループのアイコン」のように名前がすでに「アイコン」で終わるものは、「〜のアイコン」を重ねない
-    const l = labels[s]?.label ?? s;
-    parts.push(l.endsWith('アイコン') ? l : `「${l}」のアイコン`);
+    parts.push(labels[s]?.label ?? s);
   }
   if (parts.length === 0) return null;
   return `${parts.join('、')}で使用中です。削除すると、そこからも消えます`;

@@ -5,7 +5,7 @@
  * 出てきた絵の案（カード）も、レーンの絵と同じく指・マウスで引っぱれるようにする（舞台・場所・欄へ）。
  */
 import type { ComponentType } from 'preact';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { AiCard, AiTarget } from '../../../contracts/ai.ts';
 import type { AppContext } from '../../../contracts/app.ts';
 import { AskBox, type AskStatus } from '../../../ui/index.ts';
@@ -50,12 +50,31 @@ function useAskModule() {
   return m;
 }
 
-export function AskSeam({ ctx, target, examples, placeholder }: { ctx: AppContext; target: AiTarget; examples?: string[]; placeholder?: string }) {
+export function AskSeam({ ctx, target, examples: all, placeholder }: { ctx: AppContext; target: AiTarget; examples?: string[]; placeholder?: string }) {
   const m = useAskModule();
   const over = assetDrag.value?.over === 'ask';
+  // 例の札は、欄にカーソルがあるときだけ（ふだんはパネルの高さを使わない）。
+  // 札を押す瞬間に欄からカーソルが外れても札が消えないよう、外れてから少し待って隠す
+  const [focused, setFocused] = useState(false);
+  const hideT = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onIn = () => {
+    if (hideT.current) clearTimeout(hideT.current);
+    setFocused(true);
+  };
+  const onOut = (e: FocusEvent) => {
+    const box = e.currentTarget as HTMLElement;
+    const next = e.relatedTarget as Node | null;
+    if (next && box.contains(next)) return;
+    if (hideT.current) clearTimeout(hideT.current);
+    hideT.current = setTimeout(() => {
+      if (!box.contains(document.activeElement)) setFocused(false);
+    }, 220);
+  };
+  useEffect(() => () => void (hideT.current && clearTimeout(hideT.current)), []);
+  const examples = focused ? all : undefined;
   if (m === 'loading') return <div class={s.askDrop} data-ask-drop="" />;
   return (
-    <div class={s.askDrop} data-ask-drop="" data-over={over ? 'true' : undefined} data-testid="ask-drop">
+    <div class={s.askDrop} data-ask-drop="" data-over={over ? 'true' : undefined} data-testid="ask-drop" onFocusIn={onIn} onFocusOut={onOut}>
       {m.Ask ? <m.Ask ctx={ctx} target={target} examples={examples} placeholder={placeholder} /> : <FallbackAsk ctx={ctx} target={target} examples={examples} placeholder={placeholder} />}
     </div>
   );

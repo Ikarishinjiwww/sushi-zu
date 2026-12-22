@@ -7,7 +7,7 @@ import type { TitleBlock as TB } from '../contracts/content.ts';
 import { TYPE, BASELINE } from '../contracts/poster.ts';
 import { GAP, hasGround } from '../contracts/design.ts';
 import { gapFor } from './layout.ts';
-import { blockBox } from './TextBlock.tsx';
+import { blockBox, blockVars } from './TextBlock.tsx';
 import { Art } from './Art.tsx';
 import { Ctx } from './ctx.ts';
 import { FitLine, R } from './Rich.tsx';
@@ -61,7 +61,7 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
       data-edge-top={edgeTop ? '1' : '0'}
       data-short={h1.length <= 1 ? '1' : '0'}
       data-title-card={card.padding ? '1' : undefined}
-      style={{ '--title-min': `${BASELINE.titleH * s}px`, flexGrow: grow != null ? String(grow) : undefined, padding: card.padding, margin: card.margin, marginBottom }}
+      style={{ ...blockVars(ctx), '--title-min': `${BASELINE.titleH * s}px`, flexGrow: grow != null ? String(grow) : undefined, padding: card.padding, margin: card.margin, marginBottom }}
     >
       <div class="p-title-main">
         <h1 class="p-h1" data-fg="" data-fit-min="0.6" style={{ fontSize: `${fs}px`, lineHeight: `${lh}px` }}>

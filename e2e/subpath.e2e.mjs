@@ -265,6 +265,9 @@ try {
   // 「PDFを作成」は、ホストが「完成にする」（保存 + ロック）を押したあとに出る
   if ((await page.locator('[data-testid=pdf]').count()) === 0) {
     await page.locator('[data-guide=finish]:visible').first().click();
+    // 完成の確認の窓が出る版では、そこで「完成にする」を押す
+    const go = page.locator('[data-testid=finish-go]');
+    if (await go.first().waitFor({ state: 'visible', timeout: 3000 }).then(() => true).catch(() => false)) await go.first().click();
     await page.waitForSelector('[data-testid=pdf]', { timeout: 15000 });
     await page.waitForTimeout(3500); // 完成のお祝いが消えるのを待つ
   }

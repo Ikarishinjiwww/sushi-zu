@@ -253,7 +253,9 @@ export type SlotId =
   | 'place:self'
   | 'place:screen'
   | 'place:beyond'
-  | 'group';
+  | 'group'
+  /** タイトルの横の、大きい絵の場所（作り直し 2。描く側は poster/Title.tsx） */
+  | 'hero';
 
 export const SLOT_IDS: SlotId[] = [
   'participant:A',
@@ -263,6 +265,7 @@ export const SLOT_IDS: SlotId[] = [
   'place:screen',
   'place:beyond',
   'group',
+  'hero',
 ];
 
 /** ポスターの上に自由に置いた絵 */
@@ -310,9 +313,30 @@ export interface DesignState {
   };
   slots: Partial<Record<SlotId, string>>;
   stickers: Record<string, Sticker>;
+  /** ブロックごとの文字の倍率（無ければ 1。kekka は持たない）。BLOCK_SCALE の範囲・きざみ */
+  blockScale?: Partial<Record<BlockId, number>>;
 }
 
 export const TYPE_SCALE = { min: 0.85, max: 1.15, step: 0.05 };
+/** ブロックごとの文字の倍率の範囲（全体の type.scale に掛ける）。図（kekka）は持たない */
+export const BLOCK_SCALE = { min: 0.7, max: 1.6, step: 0.05 };
+
+/** ブロックごとの倍率を、範囲・5% きざみに丸める。1（ふつう）・知らない id・kekka・数でないものは落とす（無ければ undefined） */
+export function normalizeBlockScale(v: unknown): Partial<Record<BlockId, number>> | undefined {
+  const r = rec(v);
+  const out: Partial<Record<BlockId, number>> = {};
+  let n = 0;
+  for (const [id, x] of Object.entries(r)) {
+    if (id === 'kekka' || !BLOCK_SET.has(id)) continue;
+    if (typeof x !== 'number' || !Number.isFinite(x)) continue;
+    const c = Math.min(BLOCK_SCALE.max, Math.max(BLOCK_SCALE.min, x));
+    const s = Math.round(Math.round(c / BLOCK_SCALE.step) * BLOCK_SCALE.step * 100) / 100;
+    if (Math.abs(s - 1) < 1e-9) continue;
+    out[id as BlockId] = s;
+    n += 1;
+  }
+  return n > 0 ? out : undefined;
+}
 export const FIGURE_SCALE = { min: 0.95, max: 1.3 };
 
 // ───────────── 安全弁（だれが・何が書いても、読める・こわれない範囲に収める） ─────────────
@@ -621,6 +645,10 @@ export function normalizeDesign(input: unknown, fallback: DesignState): DesignSt
     },
     slots,
     stickers,
+    ...(() => {
+      const bs = normalizeBlockScale(d.blockScale);
+      return bs ? { blockScale: bs } : {};
+    })(),
   };
 }
 

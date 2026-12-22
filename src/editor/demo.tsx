@@ -41,7 +41,7 @@ const store: RoomStoreX = openRoom({ adapter: createAdapter(link), roomId: link.
 const packs = createPackStore({ dummyUrl: new URL('../packs/dummy.json', location.href).href });
 void packs.init();
 
-const tool = signal<EditorTool>((['layout', 'stickers', 'style', 'view'] as const).find((t) => t === q.get('tool')) ?? 'layout');
+const tool = signal<EditorTool>((['free', 'layout', 'stickers', 'style', 'view'] as const).find((t) => t === q.get('tool')) ?? 'free');
 const distance = signal<ViewDistance>('fit');
 const preview = signal<PreviewPatch | null>(null);
 const dragAsset = signal<{ assetId: string; clientX: number; clientY: number } | null>(null);
@@ -249,7 +249,7 @@ function Controls() {
   return (
     <div style={bar} data-demo-bar="">
       <b>道具</b>
-      {(['view', 'layout', 'stickers', 'style'] as const).map((t) => (
+      {(['view', 'free', 'style', 'layout', 'stickers'] as const).map((t) => (
         <button key={t} style={btn(tool.value === t)} data-tool-btn={t} onClick={() => (tool.value = t)}>
           {t}
         </button>

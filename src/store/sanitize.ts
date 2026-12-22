@@ -116,6 +116,8 @@ export function readMember(uid: string, v: unknown): Member | null {
   };
   // つないだスマホの持ち主（自分自身を指すもの・形のおかしいものは、ふつうのメンバーとして読む）
   if (isUid(m.owner) && m.owner !== uid) out.owner = m.owner;
+  // いま開いているタブ（だれがどこにいるか）
+  if (typeof m.tab === 'string' && (MISSIONS as readonly { id: string }[]).some((x) => x.id === m.tab)) out.tab = m.tab as Member['tab'];
   return out;
 }
 
@@ -359,7 +361,7 @@ export function readSnapshot(id: string, v: unknown): Snapshot | null {
 
 const HISTORY_KINDS: HistoryEntry['kind'][] = ['theme', 'layout', 'restore', 'title', 'size', 'flag'];
 
-const DESIGN_KEYS = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers'] as const;
+const DESIGN_KEYS = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers', 'blockScale'] as const;
 type DesignKey = (typeof DESIGN_KEYS)[number];
 
 export function readHistory(id: string, v: unknown): (HistoryEntry & { scope?: DesignKey[] }) | null {

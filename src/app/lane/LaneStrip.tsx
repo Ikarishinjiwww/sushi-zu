@@ -15,7 +15,7 @@ import { SLOT_IDS, type SlotId } from '../../contracts/design.ts';
 import { Avatar, Button, Dialog, Icon, Lane, Popover, TextField, countChars, type Box, type IconName, type LaneItem } from '../../ui/index.ts';
 import { askAboutAsset, assignSlot, finishAsset, placeOnSheet, removeAsset } from './actions.ts';
 import { beginAssetDrag, shouldSwallowClick } from './drag.ts';
-import { describeUses, inUse, slotLabels, usesOf } from './model.ts';
+import { describeUses, inUse, ownArt, slotLabels, usesOf } from './model.ts';
 import { usePaperThumbs } from './thumbs.ts';
 import s from './lane.module.css';
 
@@ -49,7 +49,8 @@ function useFresh(ids: string[]): string[] {
 
 export function LaneStrip({ ctx, onAdd, addLabel = 'イラストを追加' }: LaneStripProps) {
   const { store } = ctx;
-  const assets = store.assets.value;
+  // スタンプの素材は出さない（一覧は、自分たちで足した絵だけ）
+  const assets = ownArt(store.assets.value);
   const design = store.design.value;
   const members = store.members.value;
   const paper = design.theme.palette.paper;
@@ -145,8 +146,8 @@ export function AssetMenu({ ctx, assetId, anchor, onClose }: { ctx: AppContext; 
   if (!a) return null;
 
   const rows: Row[] = [
-    { icon: 'image', label: 'ポスターに配置', testid: 'menu-place', disabled: !canEdit, run: () => (placeOnSheet(ctx, a.id), onClose()) },
-    { icon: 'people', label: 'アイコンに使う', testid: 'menu-slots', more: true, disabled: !canEdit, run: () => setView('slots') },
+    { icon: 'image', label: 'ポスターに置く', testid: 'menu-place', disabled: !canEdit, run: () => (placeOnSheet(ctx, a.id), onClose()) },
+    { icon: 'people', label: '絵の場所に入れる', testid: 'menu-slots', more: true, disabled: !canEdit, run: () => setView('slots') },
     { icon: 'fan', label: '清書する', testid: 'menu-finish', run: () => (finishAsset(ctx, a.id), onClose()) },
     { icon: 'ask', label: '言葉で修正', testid: 'menu-ask', run: () => (askAboutAsset(ctx, a.id, a.label), onClose()) },
     { icon: 'sheet', label: '名前を変更', testid: 'menu-rename', run: () => setView('rename') },
@@ -198,7 +199,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
     <div class={s.sub}>
       <button type="button" class={s.back} onClick={onBack} data-autofocus="">
         <Icon name="chevronLeft" size={16} />
-        どこのアイコンに使いますか？
+        どの場所に入れますか？
       </button>
       <ul class={s.menuList} role="menu">
         {SLOT_IDS.map((id: SlotId) => {
@@ -221,7 +222,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
                 </span>
                 <span class={s.slotText}>
                   {labels[id].label}
-                  <small>{here ? 'このイラストを使用中です。もう一度押すと外します' : taken ? `${labels[id].sub}（今のイラストと入れ替わります）` : labels[id].sub}</small>
+                  <small>{here ? 'このイラストが入っています。もう一度押すと外します' : taken ? `${labels[id].sub}（今のイラストと入れ替わります）` : labels[id].sub}</small>
                 </span>
               </button>
             </li>

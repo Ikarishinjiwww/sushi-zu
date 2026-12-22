@@ -25,6 +25,8 @@ export interface CoachTipProps {
   prefer?: Side[];
   /** 幅（px）。既定 260 */
   width?: number;
+  /** 矢印を出さない（決まった場所に出すとき。相手は光で結ぶ） */
+  noArrow?: boolean;
   class?: string;
   'data-testid'?: string;
 }
@@ -46,7 +48,7 @@ function targetBox(target: string | undefined): Box | null {
 
 const same = (a: Box | null, b: Box | null) => (!a || !b ? a === b : Math.abs(a.x - b.x) < 0.5 && Math.abs(a.y - b.y) < 0.5 && Math.abs(a.w - b.w) < 0.5 && Math.abs(a.h - b.h) < 0.5);
 
-export function CoachTip({ open, text, target, anchor, onClose, prefer = ['top', 'bottom', 'left', 'right'], width = 260, class: cls, ...rest }: CoachTipProps) {
+export function CoachTip({ open, text, target, anchor, onClose, prefer = ['top', 'bottom', 'left', 'right'], width = 260, noArrow, class: cls, ...rest }: CoachTipProps) {
   const [box, setBox] = useState<Box | null>(() => anchor ?? null);
   // 相手の四角を、出ているあいだだけ追いかける（スクロール・大きさの変化）
   useEffect(() => {
@@ -106,7 +108,7 @@ export function CoachTip({ open, text, target, anchor, onClose, prefer = ['top',
         style={{ left: `${place?.x ?? -9999}px`, top: `${place?.y ?? 0}px`, width: `${Math.round(width)}px` }}
         data-testid={rest['data-testid'] ?? 'coach-tip'}
       >
-        {place && place.arrow !== null && (
+        {place && place.arrow !== null && !noArrow && (
           <span class={s.tipArrow} aria-hidden="true" style={side === 'top' || side === 'bottom' ? { left: `${place.arrow}px` } : { top: `${place.arrow}px` }} />
         )}
         <p class={s.tipText}>{text}</p>

@@ -679,3 +679,101 @@
 .packLine[hidden] {
   display: none;
 }
+
+/* 作り直し 2: 舞台の左下の札の並び（文章・収まり） */
+.stageChips {
+  position: absolute;
+  left: 18px;
+  bottom: 22px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  max-width: calc(100% - 36px);
+}
+.stageChips .textSource {
+  position: static;
+}
+.fitChip {
+  color: var(--ui-ok);
+}
+.fitChip svg {
+  color: currentColor;
+}
+.fitChipOver {
+  color: #b0473f;
+  box-shadow: inset 0 0 0 1px rgba(232, 85, 122, 0.45);
+}
+.fitChipBtn {
+  margin-left: 6px;
+  padding: 2px 10px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-primary);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.peekNote {
+  position: absolute;
+  left: 18px;
+  top: 14px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 12px 5px 10px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-ink);
+  color: #fff;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  box-shadow: var(--ui-lift-2);
+  pointer-events: none;
+}
+
+/* 作り直し 2: 前回のあとの変更（舞台の上の 1 枚） */
+.sinceLast {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  width: min(440px, calc(100% - 40px));
+  padding: 12px 16px 10px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-lift-3);
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+}
+.sinceHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0 0 6px;
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.sinceList {
+  margin: 0;
+  padding: 0 0 0 22px;
+  line-height: 1.6;
+}
+.sinceList b {
+  color: var(--ui-ink);
+}
+.sinceClose {
+  display: block;
+  margin: 8px 0 0 auto;
+  padding: 4px 14px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-mist);
+  font: inherit;
+  font-weight: 700;
+  color: var(--ui-ink);
+  cursor: pointer;
+}

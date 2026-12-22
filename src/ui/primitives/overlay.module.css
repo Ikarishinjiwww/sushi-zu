@@ -144,6 +144,9 @@
   width: min(440px, 100%);
   max-height: calc(100dvh - 32px);
   overflow: auto;
+  /* 低い画面でも、下のボタン（閉じる など）は窓の中に見えたまま。あふれたら中身のほうがスクロールする */
+  display: flex;
+  flex-direction: column;
   border-radius: var(--ui-r-xl);
   background: var(--ui-surface);
   box-shadow: var(--ui-lift-3);
@@ -185,8 +188,11 @@
 }
 .dialogBody {
   margin-top: 14px;
+  min-height: 0;
+  overflow: auto;
 }
 .dialogActions {
+  flex-shrink: 0;
   display: flex;
   justify-content: flex-end;
   flex-wrap: wrap;

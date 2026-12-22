@@ -97,6 +97,8 @@ export function PosterFallback(props: FallbackProps) {
         setZoom((z) => Math.min(maxZoom, Math.max(0.5, z * f)));
       },
       toPoster,
+      // 代わりの表示では、見本の動きは出さない
+      demo() {},
       dropAsset(assetId: string, clientX: number, clientY: number) {
         const p = toPoster(clientX, clientY);
         const meta = store.assets.peek().find((a) => a.id === assetId);

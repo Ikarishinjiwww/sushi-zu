@@ -7,8 +7,10 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { AiTarget, HelperHost } from '../contracts/ai.ts';
 import type { AppContext, AskAbout, PreviewPatch, Toast, TryState } from '../contracts/app.ts';
 import type { CutoutApi } from '../contracts/assets.ts';
-import type { ContentPack } from '../contracts/content.ts';
+import type { BlockId, ContentPack } from '../contracts/content.ts';
+import type { SlotId } from '../contracts/design.ts';
 import type { EditorTool, PickedPart, PosterEditorHandle, PosterMetrics, PosterProbe, ViewDistance } from '../contracts/poster.ts';
+import { MISSIONS } from '../contracts/room.ts';
 import type { MissionId, SealedPack, SushiAvatar } from '../contracts/room.ts';
 import type { PackSource, PackStore, RoomLink, RoomStore } from '../contracts/store.ts';
 import { inviteUrl as makeInviteUrl, openPack, sealPack } from '../store/index.ts';
@@ -117,8 +119,20 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
 
   // ───── 舞台 ─────
   const editor = signal<PosterEditorHandle | null>(null);
+  const abilities = signal(false);
+  const slotHints = signal(false);
+  const slotPicked = signal<SlotId | null>(null);
+  const styleBlock = signal<BlockId | null>(null);
+  /** 舞台の見本の動き。舞台の口（役 E の handle.demo）がまだ無ければ何もしない */
+  const demo = (kind: 'move' | 'width' | 'size'): void => {
+    try {
+      editor.peek()?.demo?.(kind);
+    } catch {
+      /* 見本は無くてよい */
+    }
+  };
   const metricsSig = signal<PosterMetrics | null>(null);
-  const tool = signal<EditorTool>('view');
+  const tool = signal<EditorTool>('free');
   const distance = signal<ViewDistance>('fit');
   const selectedSticker = signal<string | null>(null);
   const pickedPart = signal<PickedPart | null>(null);
@@ -202,15 +216,74 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   );
 
   // ───── パネル ─────
-  const panel = signal<MissionId>(store.meta.peek()?.mission ?? 'lobby');
+  // タブ（作り直し 2）: だれでも・いつでも・どれからでも。ホストがタブを変えても、ほかの人の画面は勝手に切りかえない。
+  // 入った直後: このブラウザが覚えているタブ → 無ければ、タイトルが未決定なら「タイトル」、決まっていれば「レイアウト」
+  const tabKey = `sushi:tab:${store.roomId}`;
+  const savedTab = ((): MissionId | null => {
+    try {
+      const v = localStorage.getItem(tabKey) as MissionId | null;
+      return v && v !== 'lobby' && ['daimoku', 'narabe', 'funiki', 'sushi', 'shiage'].includes(v) ? v : null;
+    } catch {
+      return null;
+    }
+  })();
+  const firstTab = (): MissionId => savedTab ?? (store.meta.peek()?.decided?.title ? 'narabe' : 'daimoku');
+  const panel = signal<MissionId>(firstTab());
+  tool.value = panel.peek() === 'funiki' ? 'style' : 'free';
   const hostDrawer = signal(false);
+  // meta がまだ読めていないうちに決めたタブは、読めたときに 1 回だけ決め直す（覚えているタブがあれば、それのまま）
+  let metaSeen = !!store.meta.peek();
   let lastMission: MissionId | null = store.meta.peek()?.mission ?? null;
   disposers.push(
     effect(() => {
-      const m = store.meta.value?.mission ?? null;
-      if (m && m !== lastMission) {
-        lastMission = m;
-        panel.value = m;
+      const meta = store.meta.value;
+      if (!meta) return;
+      if (!metaSeen) {
+        metaSeen = true;
+        lastMission = meta.mission;
+        if (!savedTab) panel.value = firstTab();
+        return;
+      }
+      const m = meta.mission;
+      if (m === lastMission) return;
+      lastMission = m;
+      // ホストの「全員をこのタブに呼ぶ」: 切りかえずに、お知らせで誘う（何かをつかんでいる人をじゃましない）
+      if (m === 'lobby' || store.isHost.peek() || panel.peek() === m) return;
+      const name = MISSIONS.find((x) => x.id === m)?.name ?? '';
+      toast({
+        text: `ホストが「${name}」を開いています`,
+        tone: 'info',
+        ttl: 10000,
+        key: 'host-tab',
+        action: { label: '開く', run: () => (panel.value = m) },
+      });
+    }),
+  );
+  // 舞台でブロックの〔スタイル〕が押されたら、スタイルのタブを開く（そのブロックを選ぶのは役 S）
+  disposers.push(
+    effect(() => {
+      if (styleBlock.value && panel.peek() !== 'funiki') panel.value = 'funiki';
+    }),
+  );
+  // 古い「集合」は「タイトル」と読む。開いたタブは、このブラウザが覚え、全員に知らせる（タブの下のアイコン）
+  disposers.push(
+    effect(() => {
+      const p = panel.value;
+      if (p === 'lobby') {
+        panel.value = 'daimoku';
+        return;
+      }
+      try {
+        localStorage.setItem(tabKey, p);
+      } catch {
+        /* 覚えられなくてよい */
+      }
+      // 入る前（メンバーの記録がまだ無い）に書いても残らないので、入ったときにもう一度書く
+      if (!store.me.value) return;
+      try {
+        store.setPresence?.({ tab: p });
+      } catch {
+        /* 店がまだ口を持っていなくてよい */
       }
     }),
   );
@@ -225,7 +298,8 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
         trying.value = null;
         pickedPart.value = null;
         selectedSticker.value = null;
-        tool.value = 'view';
+        // 作り直し 2: 舞台はどのタブでも全部さわれる（スタイルのタブだけ、文字の部分をクリックで選べる）
+        tool.value = p === 'funiki' ? 'style' : 'free';
       });
     }),
   );
@@ -423,7 +497,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     preview,
     tryOut(state: TryState) {
       if (!state || typeof state.apply !== 'function' || !state.patch) return;
-      trying.value = { label: String(state.label ?? ''), patch: { ...state.patch }, apply: state.apply, ...(cleanStep(state.step) ? { step: cleanStep(state.step) } : {}) };
+      trying.value = { label: String(state.label ?? ''), patch: { ...state.patch }, apply: state.apply, ...(cleanStep(state.step) ? { step: cleanStep(state.step) } : {}), ...(state.peek ? { peek: true } : {}) };
     },
     stopTrying,
     applyTrying() {
@@ -448,6 +522,11 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     toastsX: toasts,
     toast,
     dismissToast,
+    abilities,
+    slotHints,
+    slotPicked,
+    styleBlock,
+    demo,
     shared,
     appliedAt,
     cvd,

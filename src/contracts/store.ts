@@ -23,7 +23,7 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { AiOptions, AiRequest, AiTarget } from './ai.ts';
 import type { AssetData, AssetKind, AssetMeta, CutoutResult } from './assets.ts';
-import type { ContentPack, TitleVariantId } from './content.ts';
+import type { BlockId, ContentPack, TitleVariantId } from './content.ts';
 import type { DesignState, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from './design.ts';
 import type {
   ArtStyle,
@@ -69,6 +69,8 @@ export interface RoomStore {
   readonly me: ReadonlySignal<Member | null>;
   /** 入った順 */
   /** つないだスマホ（owner のある人）の一覧。members には入らない */
+  /** だれがどのタブを開いているか（uid → { tab }）。自分も入る。つないだスマホは入らない */
+  readonly presence: ReadonlySignal<Record<string, { tab?: MissionId }>>;
   readonly companions: ReadonlySignal<Member[]>;
   readonly members: ReadonlySignal<Member[]>;
   /** 自分以外のカーソル（10 秒より古いものは入れない） */
@@ -153,6 +155,15 @@ export interface RoomStore {
   setLayout(layout: LayoutNode, opts?: { transient?: boolean }): void;
   setTypeScale(scale: number): void;
   setFigureMaxScale(scale: number): void;
+  /**
+   * ブロックごとの文字の倍率（BLOCK_SCALE の範囲・5% きざみに丸める。1 は「ふつう」= 消す。kekka は持たない）。
+   * 履歴 1 件「「方法」の大きさを変更」（kind 'size'）。同じ人が同じブロックを 10 秒以内に続けて変えたら 1 件にまとめる。
+   * transient: 引いているあいだ（手元はすぐ変わり、ほかの人へは間引いて送る。履歴は書かない）。最後に transient なしで呼ぶ。
+   * label: 履歴に出すブロックの名前（内容包の見出しなど）。無ければ決まった名前
+   */
+  setBlockScale(id: BlockId, scale: number, opts?: { transient?: boolean; label?: string }): void;
+  /** 自分の「いまのタブ」を全員に知らせる（members/<uid>/tab。切断で消える。300ms より細かくは書かない） */
+  setPresence(p: { tab?: MissionId }): void;
   setFlag<K extends keyof DesignState['flags']>(key: K, value: DesignState['flags'][K]): void;
   /** テーマを丸ごと変える。label は履歴に出す名前（省くと theme.name） */
   applyTheme(theme: ThemeTokens, label?: string): void;

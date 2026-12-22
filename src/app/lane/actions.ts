@@ -1,11 +1,12 @@
 /**
  * 絵の操作（置く・場所に使う・しあげる・ことばで直す・けす）。レーン・場所のタイル・選んだ絵・出てきた案が、同じものを使う。
  */
+import { signal } from '@preact/signals';
 import type { AppContext } from '../../contracts/app.ts';
 import type { SlotId } from '../../contracts/design.ts';
 import { POSTER_SIZE } from '../../contracts/design.ts';
 import { DROP_SELECTOR } from './gesture.ts';
-import { aspectOf, centreCrowd, centreSticker, findStyleCard, slotLabels } from './model.ts';
+import { aspectOf, centreSticker, findStyleCard, slotLabels } from './model.ts';
 
 export const ABOUT_LABEL = 'このイラストについて';
 
@@ -14,6 +15,9 @@ function cannotEdit(ctx: AppContext): boolean {
   ctx.toast({ text: ctx.store.meta.peek()?.locked ? 'ホストがロック中のため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
   return true;
 }
+
+/** 「タッチを変更」が押された回数（イラストのタブが見ていて、細かい設定のタッチの棚を開く） */
+export const touchChangeAsk = signal(0);
 
 /** 少しのあいだ、同じ部屋で 2 回「ふんいきを決める」をしない */
 let lookGuard = { room: '', until: 0 };
@@ -34,24 +38,89 @@ export function afterUse(ctx: AppContext, assetId: string): void {
   ctx.toast({
     text: `このあとのイラストは「${card.style.label}」のタッチにそろえます`,
     tone: 'info',
+    ttl: 7000,
     action: {
-      label: '取り消す',
+      label: '変更',
       run: () => {
-        lookGuard = { room: '', until: 0 };
-        store.setArtStyle(null);
+        touchChangeAsk.value += 1;
       },
     },
   });
 }
 
-/** 引っぱらずに、紙のまんなかに置く */
+/** いま舞台に見えている、ポスターの部分のまんなか（ポスターの座標）。分からなければ紙のまんなか */
+export function visibleCentre(ctx: AppContext): { x: number; y: number } {
+  const d = ctx.store.design.peek();
+  const paper = POSTER_SIZE[d.orientation] ?? POSTER_SIZE.landscape;
+  const fallback = { x: paper.w / 2, y: paper.h / 2 };
+  try {
+    const ed = ctx.editor.peek();
+    const stage = document.querySelector<HTMLElement>(DROP_SELECTOR.stage);
+    if (!ed || !stage) return fallback;
+    const r = stage.getBoundingClientRect();
+    const a = ed.toPoster(r.left, r.top);
+    const b = ed.toPoster(r.right, r.bottom);
+    const x0 = Math.max(0, Math.min(a.x, b.x));
+    const x1 = Math.min(paper.w, Math.max(a.x, b.x));
+    const y0 = Math.max(0, Math.min(a.y, b.y));
+    const y1 = Math.min(paper.h, Math.max(a.y, b.y));
+    if (!(x1 > x0 && y1 > y0)) return fallback;
+    return { x: (x0 + x1) / 2, y: (y0 + y1) / 2 };
+  } catch {
+    return fallback;
+  }
+}
+
+/**
+ * c のまわりで、置いてあるイラスト・スタンプと重ならない所（左上の座標）を探す。
+ * まんなかから外へ、うずまきの順に試す。見つからなければ、まんなか。
+ * （ブロックについていくイラストは、その位置が分からないので数えない）
+ */
+export function freeSpot(ctx: AppContext, c: { x: number; y: number }, w: number, h: number): { x: number; y: number } {
+  const d = ctx.store.design.peek();
+  const paper = POSTER_SIZE[d.orientation] ?? POSTER_SIZE.landscape;
+  const assets = ctx.store.assets.peek();
+  const boxes = Object.values(d.stickers ?? {})
+    .filter((s) => s && s.anchor === 'page')
+    .map((s) => {
+      const m = assets.find((a) => a.id === s.assetId);
+      return { x: s.x, y: s.y, w: s.w, h: s.w * aspectOf(m) };
+    });
+  const hits = (x: number, y: number) =>
+    boxes.some((b) => {
+      const ox = Math.min(x + w, b.x + b.w) - Math.max(x, b.x);
+      const oy = Math.min(y + h, b.y + b.h) - Math.max(y, b.y);
+      // 少しの重なり（1 割まで）は気にしない
+      return ox > w * 0.1 && oy > h * 0.1;
+    });
+  const step = Math.max(w, h) * 1.1;
+  const clampX = (x: number) => Math.round(Math.min(paper.w - w, Math.max(0, x)));
+  const clampY = (y: number) => Math.round(Math.min(paper.h - h, Math.max(0, y)));
+  const x0 = c.x - w / 2;
+  const y0 = c.y - h / 2;
+  for (let ring = 0; ring <= 4; ring++) {
+    for (let i = -ring; i <= ring; i++) {
+      for (let j = -ring; j <= ring; j++) {
+        if (Math.max(Math.abs(i), Math.abs(j)) !== ring) continue;
+        const x = clampX(x0 + i * step);
+        const y = clampY(y0 + j * step * 0.9);
+        if (!hits(x, y)) return { x, y };
+      }
+    }
+  }
+  return { x: clampX(x0), y: clampY(y0) };
+}
+
+/** 引っぱらずに置く（いま舞台に見えている所のまんなか）。置いたら、それを選んだ状態にする */
 export function placeOnSheet(ctx: AppContext, assetId: string): string | null {
   if (cannotEdit(ctx)) return null;
   const { store } = ctx;
   const meta = store.assets.peek().find((a) => a.id === assetId);
   if (!meta) return null;
   const d = store.design.peek();
-  const id = store.addSticker(centreSticker(d.orientation, meta, centreCrowd(d)));
+  const base = centreSticker(d.orientation, meta);
+  const at = freeSpot(ctx, visibleCentre(ctx), base.w, base.w * aspectOf(meta));
+  const id = store.addSticker({ ...base, ...at });
   if (!id) {
     ctx.toast({ text: Object.keys(d.stickers).length >= 60 ? 'イラストは60個までです' : '配置できませんでした。もう一度お試しください', tone: 'warn' });
     return null;
@@ -91,7 +160,7 @@ export function placeDropped(ctx: AppContext, assetId: string, clientX: number, 
   const ed = ctx.editor.peek();
   const id = ed ? ed.dropAsset(assetId, clientX, clientY) : dropByPage(ctx, assetId, clientX, clientY);
   if (!id) return false;
-  if (ctx.selectedSticker.peek() !== id && ctx.tool.peek() === 'stickers') ctx.selectedSticker.value = id;
+  if (ctx.selectedSticker.peek() !== id) ctx.selectedSticker.value = id;
   afterUse(ctx, assetId);
   return true;
 }
@@ -106,7 +175,7 @@ export function assignSlot(ctx: AppContext, slot: SlotId, assetId: string | null
   if (assetId) {
     afterUse(ctx, assetId);
     const l = slotLabels(ctx.packs.pack.peek())[slot];
-    ctx.toast({ text: `「${l.label}」のアイコンに設定しました`, tone: 'good', ttl: 2600 });
+    ctx.toast({ text: `${l.label}に入れました`, tone: 'good', ttl: 2600 });
   }
   return true;
 }

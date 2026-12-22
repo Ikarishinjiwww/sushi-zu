@@ -16,13 +16,12 @@ import type { DesignState, LayoutPreset, Orientation } from '../../../contracts/
 import { READABLE_MM } from '../../../contracts/poster.ts';
 import type { SushiAvatar } from '../../../contracts/room.ts';
 import { presetFor } from '../../../presets/layouts.ts';
-import { AvatarStack, Badge, Button, Card, Dialog, FitMeter, Icon, LayoutSketch, MiniSheet, OutlookBadge, PanelSection, PanelShell, Spinner, Stepper, Switch } from '../../../ui/index.ts';
+import { AvatarStack, Badge, Button, Card, Dialog, FitMeter, Icon, LayoutSketch, MiniSheet, OutlookBadge, PanelSection, PanelShell, Spinner, Stepper, Switch, TabAbilities } from '../../../ui/index.ts';
 import type { AppContextX } from '../../context.ts';
 import { fitFor, fittingKey, overflowOf, stepAt, tryPreset } from '../../ask/look.ts';
 import { ThumbOrSketch, thumbDesign, useThumb, useVisible } from '../../ask/preview.tsx';
 import { estimateBoxes } from '../../ask/sketch.ts';
-import { GuideCard } from '../../guide/GuideCard.tsx';
-import { guideFor, isOrientationDecided, orientationOutlook, reportOrientationFit, stepInfo } from '../../guide/index.ts';
+import { guideFor, isOrientationDecided, orientationOutlook, reportOrientationFit, sharedMetrics } from '../../guide/index.ts';
 import type { Outlook } from '../../guide/index.ts';
 import { DENSITY, FIGURE_STEP, bodyMm, densityText, figureStepper, figureText, fitTolerance, growCandidate, overflowCm, round2, snapTo } from './fix.ts';
 import { FitPlanView, useFitPlan } from './FitPlan.tsx';
@@ -43,7 +42,7 @@ function changeNote(m: { knobs: { typeScale: number } | null; checking: boolean 
 }
 
 /**
- * その向きで当てるレイアウト。探し方はここ 1 か所だけ: 内容包が向きごとのならべ方を持っていればそれ、
+ * その向きで当てるレイアウト。探し方はここ 1 か所だけ: 内容包が向きごとの並べ方を持っていればそれ、
  * 無ければ組み込みのその向きの 1 つ（presetFor。たて用に描き直した内容を、内容包だけで差しかえられるように）。
  */
 export function presetForOrientation(ctx: AppContextX, o: Orientation): LayoutPreset {
@@ -241,6 +240,13 @@ function OrientationCard({
   const busy = fittingKey(ctx).value === `preset:${preset.id}`;
   const boxes = useMemo(() => estimateBoxes(preset.layout, preset.orientation).map((b) => ({ ...b, strong: b.block === 'title', figure: b.block === 'kekka' })), [preset]);
   const name = ORIENT_NAME[preset.orientation];
+  // 適用中の向きは、見こみではなく、いまの本当の大きさと収まりを言う（細かく調整の mm と同じ物差し）
+  const m = sharedMetrics(ctx);
+  // はみ出しているあいだは、見こみ（自動調整で入る大きさ）のまま。はみ出しは下の目もりが言う
+  const nowOutlook =
+    current && !t && m && m.fontsReady && Number.isFinite(m.overflowY) && m.overflowY <= 0
+      ? outlookForCard(orientationOutlook({ typeScale: d.type.scale, fits: true }, OUTLOOK_START), d.type.scale)
+      : null;
 
   const onTry = () => {
     if (trying || current) {
@@ -279,8 +285,8 @@ function OrientationCard({
         }
         sub={
           <span class={s.outlook} data-testid="outlook">
-            {measured.outlook ? (
-              <OutlookBadge outlook={outlookForCard(measured.outlook, measured.typeScale)} class={s.badge} />
+            {nowOutlook || measured.outlook ? (
+              <OutlookBadge outlook={nowOutlook ?? outlookForCard(measured.outlook, measured.typeScale)} class={s.badge} />
             ) : measured.checking ? (
               <span class={s.checking} data-testid="outlook-checking">
                 <Spinner size={12} />
@@ -352,7 +358,9 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
   const ctx = c as AppContextX;
   const { store } = ctx;
   const d = store.design.value;
-  const m = ctx.metrics.value;
+  // プレビュー中はプレビューの測りもの。そうでなければ「いまやること」の行と同じ 1 つの測りもの（sharedMetrics）を読む
+  const shared = sharedMetrics(ctx);
+  const m = ctx.trying.value ? ctx.metrics.value : shared && shared.fontsReady ? shared : null;
   const canEdit = store.canEdit.value;
   const isHost = store.isHost.value;
   const reason = readOnlyReason(ctx);
@@ -368,9 +376,9 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
 
   // 舞台は レイアウト の道具に（このパネルが出ているあいだ）
   useEffect(() => {
-    ctx.tool.value = 'layout';
+    ctx.tool.value = 'free';
     return () => {
-      if (ctx.tool.peek() === 'layout') ctx.tool.value = 'view';
+      /* 舞台の道具は、タブが変わったときに context が決める */
     };
   }, [ctx]);
 
@@ -531,7 +539,8 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
       );
 
   // 「いまやること」が「用紙に収まっているか確認する」（はみ出している）のときは、そのまとまりを上に出す（スクロールせずに直せる）
-  const fitFirst = nowGuide === 'autofit';
+  const fitFirst = false;
+  void nowGuide;
   const fitSection = <PanelSection title="用紙に収まるか">{fit}</PanelSection>;
 
   // ───── 細かく ─────
@@ -545,9 +554,17 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
   return (
     <PanelShell
       mission="narabe"
-      title="レイアウトを決める"
-      who={stepInfo('narabe').who ?? undefined}
-      guide={<GuideCard ctx={ctx} />}
+      title="レイアウト"
+      guide={
+        <TabAbilities
+          memory="narabe"
+          lead="用紙の向きと、ブロックの並べ方・大きさを決めます"
+          items={[
+            { id: 'orient', icon: 'vote', text: '用紙の向き（横・縦）を投票で決めます', target: 'orientation' },
+            { id: 'blocks', icon: 'fit', text: 'ブロックは、動かす・幅・大きさを自由に変えられます', target: 'blocks-howto' },
+          ]}
+        />
+      }
       primary={foot}
       data-testid="panel-narabe"
     >
@@ -595,6 +612,26 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
             })}
           </div>
         )}
+      </PanelSection>
+
+      <PanelSection title="ブロックを動かす・大きさを変える">
+        <ul class={s.howto} data-guide="blocks-howto" data-testid="blocks-howto">
+          {(
+            [
+              ['move', 'ブロックをつかんで、好きな場所へ動かせます'],
+              ['width', '左右のふちを引くと、幅が変わります'],
+              ['size', '角を引くと、そのブロックの文字が大きく・小さくなります'],
+            ] as const
+          ).map(([k, text]) => (
+            <li class={s.howtoRow} key={k}>
+              <span class={s.howtoText}>{text}</span>
+              <button type="button" class={s.howtoDemo} onClick={() => ctx.demo(k)} data-testid={`demo-${k}`}>
+                見本を見る
+              </button>
+            </li>
+          ))}
+        </ul>
+        <p class={s.howtoNote}>まわりのブロックは自動でよけます。はみ出したら〔自動調整〕で直せます</p>
       </PanelSection>
 
       {!fitFirst && fitSection}

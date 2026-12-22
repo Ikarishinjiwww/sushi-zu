@@ -327,8 +327,8 @@ export function TryBar({ what, onApply, onCancel, busy, applyDisabled, step, onC
         <span class={s.tryText}>
           {/* 折り返すときは 2 つのかたまりの間だけ（3 行に崩れない） */}
           <span class={s.tryMain}>
-            <span class={s.nw}>プレビュー中</span>
-            <span class={s.nw}>（自分だけに表示）</span>
+            <span class={s.nw}>プレビュー中：</span>
+            <span class={s.nw}>自分にだけ見えています</span>
           </span>
           {what && <span class={s.trySub}>{what}</span>}
         </span>

@@ -3,14 +3,14 @@
  *
  * 上から順に:
  *   1. 授業前の準備 … 本番の文章／言葉でリクエストの設定／招待リンク／ホスト用リンク。上から順にやれば終わる形にする
- *   2. 授業中に使うもの … ステップ・タイマー・ロック・メンバー（当日、ホストがひとりで使う所）
+ *   2. 授業中に使うもの … 全員をこのタブに呼ぶ・タイマー（使うときだけ）・ロック・メンバー（当日、ホストがひとりで使う所）
  *   3. 設定 … 接続・セキュリティ・キー・本番の文章・書き出しとバックアップ（ふだんは閉じておく。当日あわてて開いても迷わないように、見出しで分ける）
  *
  * キー（API のかぎ）は、この部品の中の入力欄から helper.saveSettings にだけ渡す。ほかへは出さない。
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SelfTestReport } from '../../contracts/ai.ts';
-import { MISSIONS } from '../../contracts/room.ts';
+import { MISSIONS, type MissionId } from '../../contracts/room.ts';
 import { sealPack } from '../../store/index.ts';
 import { Button, ConnectionDot, copyText, Dialog, HostChecklist, Icon, MemberList, QRCard, Sheet, Spinner, Switch, TextField, type HostCheckView } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
@@ -188,8 +188,8 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
   const others = store.members.value.filter((m) => m.uid !== store.uid).length;
   // 人数は、集合のパネルと同じ数え方（自分もふくめた参加中の人数）
   const joined = store.members.value.length;
-  // 授業が始まったら（ステップ2から）、準備の表は赤い「あとN件」で目立たせず、たたんだ 1 行にする
-  const started = (store.meta.value?.mission ?? 'lobby') !== 'lobby';
+  // 完成のあと（ロック中）は、準備の表を赤い「あとN件」で目立たせず、たたんだ 1 行にする（ステップは無くなった）
+  const started = !!store.meta.value?.locked;
   const [prepOpen, setPrepOpen] = useState(false);
   const hostUrl = hostLinkFor(link);
   const hostCopied = hostLinkCopied(store.roomId);
@@ -220,6 +220,21 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
     source === 'dummy'
       ? { id: 'pack', label: '本番の文章を読み込む', done: false, sub: 'サンプルの文章のままでも、デザインは決められます。PDFを作る前までに読み込んでください', action: { id: 'pack-pick', label: '読み込む' } }
       : { id: 'pack', label: '本番の文章を読み込む', done: true, sub: sealed || source === 'shared' ? 'メンバーの画面にも表示中' : 'このパソコンだけに表示中' };
+
+  // 1b. 本番の文章をメンバーにも表示する（読み込んだあとに出す。授業ではオンにする。押すのはホスト自身）
+  const shareOk = !!link.key;
+  const shareRow: HostCheckView | null =
+    source === 'file' || sealed
+      ? sealed
+        ? { id: 'share', label: '本番の文章をメンバーにも表示する', done: true, sub: 'メンバーの画面にも表示しています。止めるときは「設定」の「本番の文章」から' }
+        : {
+            id: 'share',
+            label: '本番の文章をメンバーにも表示する',
+            done: false,
+            sub: shareOk ? '授業では、メンバーにも本番の文章を見せます' : 'このルームのリンクでは使えません。新しくルームを作成すると使えます',
+            ...(shareOk ? { action: { id: 'share-pack', label: '表示する' } } : {}),
+          }
+      : null;
 
   // 2. 言葉でリクエストの設定
   const ready = helperReady(ctx);
@@ -259,6 +274,18 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
   const run = async (actionId: string) => {
     if (busy) return;
     if (actionId === 'pack-pick') picker.open();
+    else if (actionId === 'share-pack') {
+      if (!link.key) return;
+      setBusy(actionId);
+      try {
+        store.setSealed(await sealPack(packs.pack.peek(), link.key));
+        ctx.toast({ text: 'メンバーの画面にも、本番の文章を表示しました', tone: 'good' });
+      } catch {
+        ctx.toast({ text: '表示できませんでした。もう一度お試しください', tone: 'warn' });
+      } finally {
+        setBusy(null);
+      }
+    }
     else if (actionId === 'ask') {
       if (keysInPrep) {
         const el = document.querySelector<HTMLElement>('[data-host-anchor="keys"]');
@@ -276,7 +303,7 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
     }
   };
 
-  const items = [pack, ask, invite, ...(hostRow ? [hostRow] : [])];
+  const items = [pack, ...(shareRow ? [shareRow] : []), ask, invite, ...(hostRow ? [hostRow] : [])];
   const left = items.filter((x) => !x.done).length;
   if (started && left > 0) {
     // 授業中: たたんだ 1 行「授業前の準備（未完了 3件）」。開くと、いつもの表（見出しの赤い数は出さない）
@@ -288,7 +315,6 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
         </button>
         <div class={h.prepCalm} hidden={!prepOpen}>
           <HostChecklist items={items} onAction={(id) => void run(id)} busyAction={busy} />
-          <ShareSwitch ctx={ctx} />
         </div>
         {picker.el}
       </div>
@@ -297,13 +323,12 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
   return (
     <div class={h.prep} data-testid="host-prep">
       <HostChecklist items={items} onAction={(id) => void run(id)} busyAction={busy} />
-      <ShareSwitch ctx={ctx} />
       {picker.el}
     </div>
   );
 }
 
-// ───── ステップ・タイマー・ロック ─────
+// ───── 全員を呼ぶ・タイマー・ロック ─────
 
 function useClock(ms = 1000): number {
   const [t, setT] = useState(() => Date.now());
@@ -314,13 +339,22 @@ function useClock(ms = 1000): number {
   return t;
 }
 
+/** タブ（集合は無くなった。古い 'lobby' は「タイトル」と読む） */
+const TABS = MISSIONS.filter((m) => m.id !== 'lobby');
+const TIMER_CHOICES = [5, 10, 15] as const;
+
+/**
+ * 授業中に使うもの:
+ *   全員をこのタブに呼ぶ … 押すと meta.mission にそのタブを書く（確認の窓なし。メンバーの画面は勝手に切りかえず、お知らせで誘うだけ）
+ *   タイマー … 既定は止まっている。ホストが「◯分」を押したときだけ、全員のバーに残り時間
+ *   編集をロック
+ */
 function Progress({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
   useClock();
   const meta = store.meta.value;
   if (!meta) return null;
-  const ci = MISSIONS.findIndex((m) => m.id === meta.mission);
-  const cur = MISSIONS[ci] ?? MISSIONS[0]!;
+  const called = meta.mission === 'lobby' ? 'daimoku' : meta.mission;
   let now = Date.now();
   try {
     now = store.now();
@@ -329,54 +363,66 @@ function Progress({ ctx }: { ctx: AppContextX }) {
   }
   const timer = timerText(meta.missionEndsAt, now);
   const running = meta.missionEndsAt > 0;
+  const call = (id: MissionId, name: string) => {
+    void store.setMission(id, running ? Math.max(0, (meta.missionEndsAt - now) / 60_000) : 0);
+    ctx.toast({ text: `全員に「${name}」を開くよう知らせました`, tone: 'good', ttl: 4000 });
+  };
   return (
-    <Section title="ステップ" testid="host-progress">
-      <ol class={h.steps}>
-        {MISSIONS.map((m, i) => {
-          const now = m.id === meta.mission;
-          return (
-            <li class={h.step} data-now={now ? 'true' : undefined} data-done={i < ci ? 'true' : undefined} key={m.id}>
-              <span class={h.stepNo} aria-hidden="true">
-                {i < ci ? <Icon name="check" size={14} stroke={3.2} /> : i + 1}
-              </span>
-              <span class={h.stepName}>{m.name}</span>
-              {now ? (
-                <span class={h.nowTag}>いまここ</span>
-              ) : (
-                <Button size="sm" variant="quiet" onClick={() => void store.setMission(m.id)}>
-                  全員をこのステップへ
+    <>
+      <Section title="全員をこのタブに呼ぶ" testid="host-progress">
+        <p class={h.note}>押すと、メンバーの画面に「ホストが「◯◯」を開いています〔開く〕」と出ます。画面は勝手に切りかわりません</p>
+        <ol class={h.steps}>
+          {TABS.map((m) => {
+            const isCalled = m.id === called;
+            return (
+              <li class={h.step} data-now={isCalled ? 'true' : undefined} key={m.id}>
+                <span class={h.stepName}>{m.name}</span>
+                {isCalled && <span class={h.nowTag}>呼んでいます</span>}
+                <Button size="sm" variant="quiet" onClick={() => call(m.id, m.name)} data-testid={`host-call-${m.id}`}>
+                  呼ぶ
                 </Button>
-              )}
-            </li>
-          );
-        })}
-      </ol>
-      <div class={h.timer} data-over={timer?.over ? 'true' : undefined} data-stopped={timer ? undefined : 'true'}>
-        <span class={h.timerIcon} aria-hidden="true">
-          <Icon name="clock" size={18} />
-        </span>
-        <span class={h.timerText} data-testid="host-timer">
-          {timer ? timer.text : 'タイマー停止中'}
-        </span>
-        <span class={h.grow} />
-        <Button size="sm" variant="plain" onClick={() => store.addMinutes(-1)} disabled={!running} aria-label="1分短縮">
-          −1分
-        </Button>
-        <Button size="sm" variant="plain" onClick={() => (running ? store.addMinutes(1) : void store.setMission(meta.mission, 1))} aria-label="1分延長">
-          +1分
-        </Button>
-      </div>
-      <div class={h.timerFoot}>
+              </li>
+            );
+          })}
+        </ol>
+      </Section>
+      <Section title="タイマー" testid="host-timer-section">
         {running ? (
-          <Button size="sm" variant="quiet" onClick={() => void store.setMission(meta.mission, 0)}>
-            タイマーを止める
-          </Button>
+          <>
+            <div class={h.timer} data-over={timer?.over ? 'true' : undefined}>
+              <span class={h.timerIcon} aria-hidden="true">
+                <Icon name="clock" size={18} />
+              </span>
+              <span class={h.timerText} data-testid="host-timer">
+                {timer ? timer.text : ''}
+              </span>
+              <span class={h.grow} />
+              <Button size="sm" variant="plain" onClick={() => store.addMinutes(-1)} aria-label="1分短縮">
+                −1分
+              </Button>
+              <Button size="sm" variant="plain" onClick={() => store.addMinutes(1)} aria-label="1分延長">
+                +1分
+              </Button>
+            </div>
+            <div class={h.timerFoot}>
+              <Button size="sm" variant="quiet" onClick={() => void store.setMission(meta.mission, 0)} data-testid="host-timer-stop">
+                タイマーを止める
+              </Button>
+            </div>
+          </>
         ) : (
-          <Button size="sm" variant="quiet" icon="clock" onClick={() => void store.setMission(meta.mission)}>
-            {cur.minutes}分のタイマーを開始
-          </Button>
+          <>
+            <p class={h.note}>使うときだけ。始めると、全員の画面の上に残り時間が出ます</p>
+            <div class={h.timerChoices}>
+              {TIMER_CHOICES.map((n) => (
+                <Button key={n} size="sm" variant="plain" icon="clock" onClick={() => void store.setMission(meta.mission, n)} data-testid={`host-timer-${n}`}>
+                  {n}分
+                </Button>
+              ))}
+            </div>
+          </>
         )}
-      </div>
+      </Section>
       <div class={h.lock}>
         <Switch
           label="編集をロック"
@@ -386,11 +432,9 @@ function Progress({ ctx }: { ctx: AppContextX }) {
           data-testid="lock-switch"
         />
       </div>
-    </Section>
+    </>
   );
 }
-
-// ───── メンバー ─────
 
 function RoomSection({ ctx }: { ctx: AppContextX }) {
   const members = useMemberViews(ctx.store);
@@ -411,7 +455,7 @@ function RoomSection({ ctx }: { ctx: AppContextX }) {
         <ConnectionDot state={conn} />
         <span>{connectionText(ctx)}</span>
       </p>
-      <Dialog open={qr} onClose={() => setQr(false)} title="スマホで参加">
+      <Dialog open={qr} onClose={() => setQr(false)} title="招待用のQRコード">
         <div class={h.qrBox} data-testid="host-qr">
           <QRCard url={ctx.inviteUrl} size={240} />
         </div>
@@ -540,6 +584,7 @@ function ContentSection({ ctx }: { ctx: AppContextX }) {
   return (
     <Section title="本番の文章" testid="host-content">
       <PackControls ctx={ctx} showDrop={false} />
+      <ShareSwitch ctx={ctx} />
     </Section>
   );
 }
@@ -577,7 +622,7 @@ function ShareSwitch({ ctx }: { ctx: AppContextX }) {
   return (
     <div class={h.share} data-testid="host-share">
       <Switch
-        label="本番の文章をメンバーにも表示する（任意）"
+        label="本番の文章をメンバーにも表示する"
         hint={reason || (sealed ? '暗号化して、メンバーの画面にも表示しています' : 'メンバーの画面はサンプルの文章のままです')}
         checked={!!sealed}
         disabled={busy || (!sealed && !!reason)}
@@ -731,7 +776,7 @@ function ExportSection({ ctx }: { ctx: AppContextX }) {
     <Section title="書き出しとバックアップ" testid="host-export">
       <ProjectControls ctx={ctx} testid="host-project" />
       <BackupBox ctx={ctx} />
-      <p class={`${h.note} ${h.after}`}>PDFは、最後のステップ「仕上げ」で作成します</p>
+      <p class={`${h.note} ${h.after}`}>PDFは「仕上げ」のタブで作成します</p>
     </Section>
   );
 }
@@ -798,7 +843,7 @@ function BackupBox({ ctx }: { ctx: AppContextX }) {
         </Button>
       </div>
       <p class={pc.line} data-ok={line ? 'false' : undefined}>
-        {line ?? 'ステップが変わったときと4分ごとに、このパソコンに自動でバックアップします'}
+        {line ?? '4分ごとに、このパソコンに自動でバックアップします'}
       </p>
       <Dialog
         open={ask}

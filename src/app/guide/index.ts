@@ -13,7 +13,6 @@ import { computed, effect, signal } from '@preact/signals';
 import type { ReadonlySignal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { AppContext } from '../../contracts/app.ts';
-import { appliedToAll } from '../room/events.ts';
 import { readFacts } from './facts.ts';
 import type { GuideFacts } from './facts.ts';
 import { hintDef, nextHint } from './hints.ts';
@@ -173,8 +172,8 @@ export function watchGuide(ctx: AppContext, local: GuideLocal, event: (e: HintEv
         if (known.has(k)) return;
         known.add(k);
         if (top.by !== ctx.store.uid) return;
-        const appliedAt = (ctx as { appliedAt?: { current?: number } }).appliedAt?.current ?? 0;
-        if (appliedToAll(top, appliedAt, Date.now())) event('applied');
+        // 作り直し 2: ポスターは 1 枚だけ。自分が何かを変えたら（どの変更でも）、「元に戻せる」を 1 回だけ
+        event('applied');
       }),
     ),
   );
@@ -184,7 +183,7 @@ export function watchGuide(ctx: AppContext, local: GuideLocal, event: (e: HintEv
       guard(() => {
         const panel = ctx.panel.value;
         if (panel === 'funiki') event('like-visible');
-        if (panel === 'sushi' && ctx.store.assets.value.length > 0) event('lane-filled');
+        if (panel === 'sushi') event('lane-filled');
       }),
     ),
   );

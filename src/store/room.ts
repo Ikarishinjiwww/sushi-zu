@@ -18,10 +18,11 @@ import type { AiOptions, AiRequest, AiTarget } from '../contracts/ai.ts';
 import { REQUEST_TEXT_MAX } from '../contracts/ai.ts';
 import type { AssetData, AssetKind, AssetMeta, CutoutResult } from '../contracts/assets.ts';
 import { ASSET_LIMITS } from '../contracts/assets.ts';
-import type { TitleVariantId } from '../contracts/content.ts';
-import { SLOT_IDS, STICKER_LIMITS, makeDesign, normalizeDesign, normalizeLayout, remapPageStickers, sanitizeTheme } from '../contracts/design.ts';
+import { BLOCK_IDS } from '../contracts/content.ts';
+import type { BlockId, TitleVariantId } from '../contracts/content.ts';
+import { SLOT_IDS, STICKER_LIMITS, makeDesign, normalizeBlockScale, normalizeDesign, normalizeLayout, remapPageStickers, sanitizeTheme } from '../contracts/design.ts';
 import type { DesignState, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from '../contracts/design.ts';
-import { HISTORY_KEEP, LOCK_TTL_MS, MISSIONS, P } from '../contracts/room.ts';
+import { HISTORY_KEEP, LOCK_TTL_MS, P } from '../contracts/room.ts';
 import type {
   ArtStyle,
   Cursor,
@@ -97,7 +98,7 @@ const CLAIM_WRITE_MS = 15_000;
 const CLAIM_SETTLE_MS = 1500;
 
 type DesignKey = Exclude<keyof DesignState, 'v'>;
-const ALL_KEYS: DesignKey[] = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers'];
+const ALL_KEYS: DesignKey[] = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers', 'blockScale'];
 /** 履歴の種類ごとの、もどす欄（scope が書かれていない古い履歴のため） */
 const SCOPE_OF: Record<HistoryEntry['kind'], DesignKey[]> = {
   theme: ['theme'],
@@ -109,6 +110,22 @@ const SCOPE_OF: Record<HistoryEntry['kind'], DesignKey[]> = {
 };
 /** 同じ人が同じ種類の操作をこの時間の中で続けたら、履歴を 1 つにまとめる */
 export const HISTORY_MERGE_MS = 10_000;
+/** これより長く履歴が増えていなければ、入ったときに「作業の前」を自動保存する */
+export const WORK_GAP_MS = 30 * 60_000;
+/** 履歴に出すブロックの名前（内容包の見出しを渡されなかったとき） */
+const BLOCK_NAME: Record<BlockId, string> = {
+  title: 'タイトル',
+  toi: '問い',
+  houhou: '方法',
+  kekka: '結果',
+  dokomade: 'どこまで',
+  chuumoku: '注目',
+  kousatsu: '考察',
+  genkai: '限界',
+  anata: 'シール欄',
+  refs: '引用文献',
+  shaji: '謝辞',
+};
 /** 〔紙におさめる〕の履歴の説明（ほかの人には「〇〇が 紙におさめた」と出る） */
 export const FIT_LABEL = 'はみ出しを自動調整';
 /** 履歴に、もどす欄（scope）を足したもの。データベースにもこの形で入る（契約の HistoryEntry に欄を 1 つ足しただけ） */
@@ -298,6 +315,14 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   // つないだスマホ（owner のある人）は、メンバーに数えない（人数・投票・♡・並べる所が、ぜんぶそのまま正しくなる）
   const members = computed(() => allMembers.value.filter((m) => !m.owner));
   const companions = computed(() => allMembers.value.filter((m) => !!m.owner));
+  /** だれがどのタブにいるか（自分も入る。つないだスマホは入れない） */
+  const presence = computed(() => {
+    const out: Record<string, { tab?: MissionId }> = {};
+    for (const m of members.value) out[m.uid] = m.tab ? { tab: m.tab } : {};
+    const mine = joined.value;
+    if (mine && !mine.owner) out[uid] = mine.tab ? { tab: mine.tab } : {};
+    return out;
+  });
   /** このタブが、だれかのつないだスマホか */
   const isCompanion = (): boolean => !!joined.peek()?.owner;
   const assets = computed(() => Object.values(assetsMap.value).sort(byNewest));
@@ -436,6 +461,10 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     for (const p of new Set([...pendingPaths, ...holdPaths])) {
       if (p === 'layout') d.layout = cur.layout;
       else if (p === 'theme') d.theme = cur.theme;
+      else if (p === 'blockScale' || p.startsWith('blockScale/')) {
+        if (cur.blockScale) d.blockScale = cur.blockScale;
+        else delete d.blockScale;
+      }
       else if (p.startsWith('stickers/')) {
         const id = p.slice('stickers/'.length);
         d.stickers = { ...d.stickers };
@@ -582,8 +611,9 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           if (jsonEqual(a[id] ?? null, b[id] ?? null)) continue;
           patch[k === 'stickers' ? P.sticker(id) : `${P.slots}/${id}`] = b[id] ?? null;
         }
-      } else if (!jsonEqual(cur[k], next[k])) {
-        patch[`${P.design}/${k}`] = st[k];
+      } else if (!jsonEqual(cur[k] ?? null, next[k] ?? null)) {
+        // 任意の欄（blockScale）が無くなったときは null で消す
+        patch[`${P.design}/${k}`] = st[k] ?? null;
       }
     }
     return patch;
@@ -626,10 +656,10 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         }
         next[k] = out;
       } else {
-        if (after && !jsonEqual(cur[k], after[k])) continue;
-        if (jsonEqual(cur[k], ov.before[k])) continue;
+        if (after && !jsonEqual(cur[k] ?? null, after[k] ?? null)) continue;
+        if (jsonEqual(cur[k] ?? null, ov.before[k] ?? null)) continue;
         next[k] = ov.before[k];
-        patch[`${P.design}/${k}`] = bs[k];
+        patch[`${P.design}/${k}`] = bs[k] ?? null;
       }
     }
     return { next: normalizeDesign(next, BASE), patch };
@@ -1293,6 +1323,22 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     commitWhole(next, { kind: 'restore', label: 'ファイルから復元' }, '読み込む前のデザイン');
   }
 
+  /** しばらくぶり（いちばん新しい履歴が 30 分より前）なら「18:05 作業の前」を自動保存。同じ名前があれば作らない（同時に入った 2 人） */
+  function saveBeforeWork(): void {
+    if (destroyed || !editable() || phase.peek() !== 'ready') return;
+    const hist = Object.values(historyMap.peek());
+    if (hist.length === 0) return;
+    const newest = Math.max(...hist.map((h) => h.at));
+    const t = now();
+    if (t - newest < WORK_GAP_MS) return;
+    const snaps = Object.values(snapshotsMap.peek());
+    if (snaps.some((x) => x.auto && x.at >= newest)) return;
+    const dt = new Date(t);
+    const name = `${dt.getHours()}:${String(dt.getMinutes()).padStart(2, '0')} 作業の前`;
+    if (snaps.some((x) => x.name === name && Math.abs(x.at - t) < 60 * 60_000)) return;
+    store.saveSnapshot(name, true);
+  }
+
   const canUndo = computed(() => status.value === 'online' && canEdit.value && !undoBusy.value && history.value.length > 0);
   const pending = computed(() => pendingCount.value);
 
@@ -1308,6 +1354,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     me,
     members,
     companions,
+    presence,
     cursors,
     locks,
     design,
@@ -1384,9 +1431,14 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       };
       // つないだスマホとして入る（持ち主のカメラ）。自分を指す・形のおかしい owner は無視して、ふつうのメンバー
       if (isUid(p.owner) && p.owner !== uid) m.owner = p.owner;
+      // 入り直し（名前を変えて join し直す）でも、いま開いているタブは残す
+      const tab0 = joined.peek()?.tab;
+      if (tab0 && !m.owner) m.tab = tab0;
       joined.value = m;
       ax.removeOnDisconnect(P.member(uid));
       await wSet(P.member(uid), m);
+      // 授業のあと家から入ったときなど、しばらくぶりの作業の前に、いまの形を自動で保存しておく（あとで戻れるように）
+      if (!m.owner) later(1500 + Math.floor(Math.random() * 2500), () => safe(() => saveBeforeWork()));
     },
 
     updateProfile(patch: Partial<Profile>) {
@@ -1449,12 +1501,9 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       const m = meta.peek();
       if (!m) return;
       const prev = m.mission;
-      if (prev !== 'lobby' && prev !== id) {
-        const name = MISSIONS.find((x) => x.id === prev)?.name ?? '';
-        store.saveSnapshot(`「${name}」の終わり`, true);
-      }
-      const std = MISSIONS.find((x) => x.id === id)?.minutes ?? 0;
-      const mins = typeof minutes === 'number' && Number.isFinite(minutes) ? Math.max(0, Math.min(180, minutes)) : std;
+      // 作り直し 2: ステップで区切らない（タブはだれでもいつでも）。ステップの終わりの自動保存はしない。
+      // 時間は、minutes を渡されたとき（ホストが自分で始めたタイマー）だけ計る
+      const mins = typeof minutes === 'number' && Number.isFinite(minutes) ? Math.max(0, Math.min(180, minutes)) : 0;
       const endsAt = mins > 0 ? Math.round(now() + mins * 60_000) : 0;
       // ステップが変わったときだけ、始まりの時刻を書く（同じステップでタイマーをかけ直しても、始まりは動かさない）
       await wUpdate(P.meta, prev !== id ? { mission: id, missionEndsAt: endsAt, missionAt: Math.round(now()) } : { mission: id, missionEndsAt: endsAt });
@@ -1630,6 +1679,60 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           label: '図のサイズを変更',
           scope: ['type', 'figure'],
         });
+      });
+    },
+
+    setBlockScale(id: BlockId, scale: number, opts?: { transient?: boolean; label?: string }) {
+      safe(() => {
+        if (!editable() || typeof id !== 'string' || id === 'kekka' || !(BLOCK_IDS as string[]).includes(id)) return;
+        if (typeof scale !== 'number' || !Number.isFinite(scale)) return;
+        const d = design.peek();
+        const want = normalizeBlockScale({ [id]: scale })?.[id as BlockId] ?? 1;
+        const cur = d.blockScale?.[id as BlockId] ?? 1;
+        const nextBs = normalizeBlockScale({ ...(d.blockScale ?? {}), [id]: want });
+        const next: DesignState = { ...d };
+        if (nextBs) next.blockScale = nextBs;
+        else delete next.blockScale;
+        const path = `${P.design}/blockScale/${id}`;
+        if (opts?.transient) {
+          // 引いているあいだ: 手元はすぐ、ほかの人へは間引いて送る。届いた古い値で手元を戻さない（holdPaths）
+          if (Math.abs(cur - want) < 1e-9) return;
+          if (!dragBefore.has('blockScale')) dragBefore.set('blockScale', d);
+          holdPaths.add('blockScale');
+          setIf(design, next);
+          throttled(`blockScale/${id}`, true, () => void wSet(path, design.peek().blockScale?.[id as BlockId] ?? null));
+          return;
+        }
+        const before = dragBefore.get('blockScale') ?? d;
+        dragBefore.delete('blockScale');
+        holdPaths.delete('blockScale');
+        dropThrottle(`blockScale/${id}`);
+        const was = before.blockScale?.[id as BlockId] ?? 1;
+        setIf(design, next);
+        const patch: Record<string, unknown> = { [path]: want === 1 ? null : want };
+        if (Math.abs(was - want) > 1e-9) {
+          const label = `「${cleanText(opts?.label, 10) || BLOCK_NAME[id as BlockId] || id}」の大きさを変更`;
+          // 同じ人が同じブロックを 10 秒以内に続けて変えたら 1 件（ちがうブロック・文字サイズ全体とはまとめない）
+          const newest = history.peek()[0];
+          const alone = !(newest && newest.by === uid && newest.kind === 'size' && newest.label === label && Math.abs(now() - newest.at) < HISTORY_MERGE_MS);
+          Object.assign(patch, historyPatch('size', label, before, next, ['blockScale'], alone));
+        }
+        void wUpdate('', patch);
+      });
+    },
+
+    setPresence(p: { tab?: MissionId }) {
+      safe(() => {
+        const cur = joined.peek();
+        if (destroyed || !cur || cur.owner) return;
+        const tab = p && isMissionId(p.tab) ? p.tab : undefined;
+        if (cur.tab === tab) return;
+        const nextMe: Member = { ...cur };
+        if (tab) nextMe.tab = tab;
+        else delete nextMe.tab;
+        joined.value = nextMe;
+        // 300ms より細かくは書かない（タブを続けて押しても、最後の 1 つだけ）
+        throttled('presence', true, () => void wSet(`${P.member(uid)}/tab`, joined.peek()?.tab ?? null));
       });
     },
 

@@ -120,7 +120,8 @@ describe('guideFor / useGuide の中身', () => {
     const release = g.retain();
     ctx.distance.value = '3m';
     expect(g.local.distanceUsed.value).toBe(true);
-    expect(g.hint.value?.text).toBe('3m離れて見たときの大きさです');
+    // 「離れて見る」のヒントは出さない（下の帯が同じことを言う。P2 のたのみ）
+    expect(g.hint.value).toBeNull();
     g.event('action');
     expect(g.hint.value).toBeNull();
     ctx.distance.value = 'fit';

@@ -127,6 +127,78 @@ export function MissionBar({ current, viewing, done, onStep, isHost, sushi = 'ta
   );
 }
 
+// ───────── TabBar（5 つのタブ。作り直し 2） ─────────
+
+/** 上のバーのタブ（集合は無い）。だれでも・いつでも・どれからでも開ける */
+export const TAB_IDS: MissionId[] = ['daimoku', 'narabe', 'funiki', 'sushi', 'shiage'];
+
+export interface TabPerson {
+  uid: string;
+  name: string;
+  avatar: SushiAvatar;
+}
+
+export interface TabBarProps {
+  /** 自分が開いているタブ */
+  viewing: MissionId;
+  onTab?: (id: MissionId) => void;
+  /** タブの下に出す、そのタブを開いているほかの人 */
+  people?: Partial<Record<MissionId, TabPerson[]>>;
+  /** 小さい「決定」の印を付けるタブ（タイトルが決まっているとき） */
+  decided?: MissionId[];
+  /** 開いているタブのすし（ふつうは自分のアイコン） */
+  sushi?: SushiAvatar;
+  class?: string;
+}
+
+/**
+ * 5 つのタブ。押すと、自分の画面だけ右のパネルがそのタブになる。
+ * ✓・「いまここ」・番号は出さない。開いているタブは、すしの絵 + 太字。タブの下に、そこにいるほかの人の小さいアイコン。
+ */
+export function TabBar({ viewing, onTab, people, decided, sushi = 'tamago', class: cls }: TabBarProps) {
+  return (
+    <nav class={cx(s.tabs, cls)} aria-label="タブ">
+      <ul class={s.tabList} role="tablist">
+        {TAB_IDS.map((id) => {
+          const m = MISSIONS.find((x) => x.id === id)!;
+          const on = id === viewing;
+          const ps = people?.[id] ?? [];
+          const shown = ps.slice(0, 3);
+          const more = ps.length - shown.length;
+          return (
+            <li class={s.tabItem} key={id}>
+              <button
+                type="button"
+                role="tab"
+                class={s.tab}
+                data-on={on ? 'true' : 'false'}
+                aria-selected={on}
+                data-testid={`tab-${id}`}
+                data-tab={id}
+                onClick={() => onTab?.(id)}
+              >
+                {on && <Sushi kind={sushi} size={30} class={s.tabSushi} />}
+                <span class={s.tabName}>{m.name}</span>
+                {decided?.includes(id) && <span class={s.tabDecided}>決定</span>}
+              </button>
+              {shown.length > 0 && (
+                <span class={s.tabPeople} aria-label={`${m.name}を開いている人: ${ps.map((p) => p.name).join('、')}`} data-testid={`tab-people-${id}`}>
+                  {shown.map((p) => (
+                    <span class={s.tabPerson} key={p.uid} title={p.name}>
+                      <Sushi kind={p.avatar} size={16} />
+                    </span>
+                  ))}
+                  {more > 0 && <span class={s.tabMore}>+{more}</span>}
+                </span>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
 // ───────── ConnectionDot ─────────
 
 export type ConnectionState = 'online' | 'syncing' | 'offline' | 'solo';
@@ -162,6 +234,8 @@ export interface MemberView {
   doing?: string;
   /** 入ってきたばかり（ぽんと出る） */
   fresh?: boolean;
+  /** その人のスマホが、カメラとしてつながっている（アイコンの右下に小さいスマホの印） */
+  camera?: boolean;
 }
 
 export interface MemberListProps {
@@ -202,6 +276,14 @@ export function MemberList({ members, waitingSlots = 0, class: cls }: MemberList
 
 export interface RoomBarProps {
   mission: MissionId;
+  /** タブ（作り直し 2）。あれば、ステップの並びのかわりにタブを出す */
+  tabs?: TabBarProps;
+  /** 〔できること〕を押した。無ければ出さない */
+  onAbilities?: () => void;
+  /** 〔できること〕の札が出ている */
+  abilitiesOn?: boolean;
+  /** 〔できること〕を軽く光らせる（入って最初の 3 分、まだ押していないとき） */
+  abilitiesGlow?: boolean;
   viewing?: MissionId;
   isHost?: boolean;
   onStep?: (id: MissionId) => void;
@@ -237,6 +319,10 @@ export interface RoomBarProps {
 
 export function RoomBar({
   mission,
+  tabs,
+  onAbilities,
+  abilitiesOn,
+  abilitiesGlow,
   viewing,
   isHost,
   onStep,
@@ -273,8 +359,12 @@ export function RoomBar({
           すしーず<span class={s.brandSub}>ポスター工房</span>
         </span>
       </div>
-      <MissionBar current={mission} viewing={viewing} onStep={onStep} isHost={isHost} sushi={me?.avatar} />
-      {isHost && onNext && !last && (
+      {tabs ? (
+        <TabBar {...tabs} sushi={tabs.sushi ?? me?.avatar} />
+      ) : (
+        <MissionBar current={mission} viewing={viewing} onStep={onStep} isHost={isHost} sushi={me?.avatar} />
+      )}
+      {!tabs && isHost && onNext && !last && (
         <Button variant={nextReady ? 'primary' : 'plain'} size="sm" iconEnd="chevronRight" onClick={onNext} class={s.next} data-guide="next-step">
           次のステップへ
         </Button>
@@ -294,6 +384,11 @@ export function RoomBar({
             <li class={cx(s.coin, p.me && s.coinMe, p.away && s.coinAway)} key={p.uid} title={p.name}>
               <Sushi kind={p.avatar} size={p.me ? 32 : 34} />
               {p.me && <span class={s.meTag}>あなた</span>}
+              {p.camera && (
+                <span class={s.cameraMark} title="スマホとつながっています">
+                  <Icon name="phone" size={10} stroke={2.6} />
+                </span>
+              )}
             </li>
           ))}
           {rest > 0 && <li class={cx(s.coin, s.coinMore)}>+{rest}</li>}
@@ -318,6 +413,20 @@ export function RoomBar({
           <span class={s.undoLabel}>元に戻す</span>
         </button>
       </Tooltip>
+      {onAbilities && (
+        <Tooltip text="ポスターでさわれる所を見せます">
+          <button
+            type="button"
+            class={cx(s.abilities, abilitiesOn && s.abilitiesOn, abilitiesGlow && !abilitiesOn && s.abilitiesGlow)}
+            aria-pressed={abilitiesOn ? 'true' : 'false'}
+            onClick={onAbilities}
+            data-testid="abilities"
+          >
+            <Icon name="fit" size={17} stroke={2.4} />
+            <span class={s.abilitiesLabel}>できること</span>
+          </button>
+        </Tooltip>
+      )}
       {onHelp && (
         <Tooltip text="使い方">
           <IconButton icon="help" label="使い方" tone="solid" onClick={onHelp} nativeTitle={false} class={s.help} data-testid="help" />

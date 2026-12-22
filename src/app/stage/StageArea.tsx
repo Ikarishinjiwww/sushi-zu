@@ -14,7 +14,11 @@ import { useComputed, useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { POSTER_SIZE } from '../../contracts/design.ts';
 import type { ViewDistance } from '../../contracts/poster.ts';
-import { Button, Dialog, Icon, Stage, StageControls, ToastStack, TryBar, type Distance, type ToastItem } from '../../ui/index.ts';
+import { Button, Dialog, Icon, Stage, StageControls, ToastStack, TryBar, cx, type Distance, type ToastItem } from '../../ui/index.ts';
+import { sharedMetrics } from '../guide/facts.ts';
+import { overflowCm } from '../panels/narabe/fix.ts';
+import { runFitFromNudge } from '../room/overflow.ts';
+import { SinceLast } from '../room/SinceLast.tsx';
 import type { AppContextX, ToastX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { loadEditor, type EditorComponent } from '../seams.ts';
@@ -261,6 +265,14 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     onSelect: (id: string | null) => (ctx.selectedSticker.value = id),
     onPickPart: (p: Parameters<NonNullable<import('../../contracts/poster.ts').PosterEditorProps['onPickPart']>>[0]) => (ctx.pickedPart.value = p),
     pickedPart: ctx.pickedPart.value?.part ?? null,
+    // 作り直し 2: 「できること」の札・絵を置ける場所・ブロックの〔スタイル〕
+    affordances: ctx.abilities.value,
+    slotHints: ctx.slotHints.value,
+    onSlotPick: (slot: import('../../contracts/design.ts').SlotId) => (ctx.slotPicked.value = slot),
+    onBlockStyle: (block: import('../../contracts/content.ts').BlockId) => {
+      ctx.styleBlock.value = block;
+      ctx.panel.value = 'funiki';
+    },
   };
 
   const toasts: ToastItem[] = ctx.toastsX.value.filter((t) => !t.phoneOnly).map((t) => toKitToast(t));
@@ -324,7 +336,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
         if (!dd) ctx.editor.peek()?.fit();
       }}
     />,
-    trying ? (
+    trying && !trying.peek ? (
       <TryBar
         key="try"
         what={trying.label}
@@ -334,9 +346,6 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
         applyLabel={vote ? (isHostNow ? 'この案に決定' : myVote === vote.value ? '投票済み' : 'この案に投票') : undefined}
         applyDone={!!vote && !isHostNow && myVote === vote.value}
         applyHint={vote && !isHostNow && myVote === vote.value ? '押すと取り消します' : undefined}
-        step={trying.step}
-        onCompare={(down) => (ctx.comparing.value = down)}
-        comparing={comparing}
       />
     ) : null,
   ];
@@ -352,7 +361,11 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   });
   const NOTE: Record<NonNullable<typeof kind>, { icon: 'retry' | 'lock' | 'people'; text: string; testid: string }> = {
     offline: { icon: 'retry', text: '接続が切れています。再接続すると、自動で続きから再開します', testid: 'offline-note' },
-    locked: { icon: 'lock', text: 'ホストがロック中です。編集はできません', testid: 'locked-note' },
+    // 仕上げで「完成」にしたあとのロックは、完成したと言う（ふつうのロックのときの文は、いままで）
+    locked:
+      store.meta.value?.mission === 'shiage'
+        ? { icon: 'lock', text: '完成しました。編集はロックされています', testid: 'locked-note' }
+        : { icon: 'lock', text: 'ホストがロック中です。編集はできません', testid: 'locked-note' },
     'host-away': { icon: 'people', text: 'ホストが一時的に離れています。作業は続けられます', testid: 'host-away-note' },
     'view-only': { icon: 'lock', text: 'ルームに参加していないため、閲覧のみです', testid: 'view-only-note' },
   };
@@ -372,17 +385,42 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   // ポスターのそば（下のふちの外・左）に、いまどちらの文章が出ているかの小さい札（サンプルの文字が「文字化け？」に見えないように）。
   // 「文章は決まっている」とは言わない。いま何が出ているかだけを言う。プレビュー中は帯が同じ場所に出るので出さない
   const source = ctx.packs.source.value;
+  // その右に、どのタブでも「用紙に収まっているか」（レイアウトのパネルと同じ測りもの）
+  const fitM = sharedMetrics(ctx);
+  const fitOver = fitM && fitM.fontsReady && Number.isFinite(fitM.overflowY) ? fitM.overflowY : null;
   const textNote = (
-    <p class={s.textSource} data-testid="text-source" data-source={source === 'dummy' ? 'sample' : 'real'}>
-      <Icon name="sheet" size={14} />
-      {source === 'dummy' ? 'サンプルの文章を表示中' : store.isHost.value && !store.sealed.value ? '本番の文章を表示中（このパソコンだけ）' : '本番の文章を表示中'}
-    </p>
+    <div class={s.stageChips}>
+      <p class={s.textSource} data-testid="text-source" data-source={source === 'dummy' ? 'sample' : 'real'}>
+        <Icon name="sheet" size={14} />
+        {source === 'dummy' ? 'サンプルの文章を表示中' : store.isHost.value && !store.sealed.value ? '本番の文章を表示中（このパソコンだけ）' : '本番の文章を表示中'}
+      </p>
+      {fitOver !== null && (
+        <p class={cx(s.textSource, s.fitChip, fitOver > 0 && s.fitChipOver)} data-testid="fit-chip" data-over={fitOver > 0 ? 'true' : 'false'}>
+          <Icon name={fitOver > 0 ? 'alert' : 'check'} size={14} stroke={2.6} />
+          {fitOver > 0 ? `${overflowCm(fitOver).toFixed(1)}cm はみ出しています` : '用紙に収まっています'}
+          {fitOver > 0 && store.canEdit.value && (
+            <button type="button" class={s.fitChipBtn} onClick={() => void runFitFromNudge(ctx)} data-testid="fit-chip-fix">
+              自動調整
+            </button>
+          )}
+        </p>
+      )}
+    </div>
   );
+  // のぞき見（カードにのせているあいだ）: 帯は出さず、左上に小さい札だけ
+  const peekNote = trying?.peek ? (
+    <p class={s.peekNote} data-testid="peek-note" role="status">
+      <Icon name="far" size={14} />
+      のぞき見中（自分だけ）：{trying.label}
+    </p>
+  ) : null;
   // お知らせ: 左下の 2 つの席。ためし中の帯の上に出るときは 1 つだけ（紙の上にかかるのは 1 行まで）
   const notices = toasts.length > 0 ? <ToastStack toasts={toasts} onDismiss={(id) => ctx.dismissToast(id)} placement="dock" max={trying ? 1 : 2} /> : undefined;
 
   return (
-    <Stage top={top} dock={dock} notices={notices} chrome={trying ? undefined : textNote} data-testid="stage">
+    <Stage top={top} dock={dock} notices={notices} chrome={trying && !trying.peek ? undefined : textNote} data-testid="stage">
+      {peekNote}
+      <SinceLast ctx={ctx} />
       <CvdFilters />
       <div
         ref={host}

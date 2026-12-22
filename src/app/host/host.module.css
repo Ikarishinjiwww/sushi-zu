@@ -418,3 +418,14 @@
 .prepCalm > section > div:first-child {
   display: none;
 }
+
+/* タイマー（使うときだけ）: 5分・10分・15分 */
+.timerChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* 「全員をこのタブに呼ぶ」の行: 名前・印・〔呼ぶ〕 */
+.step .stepName {
+  flex: 1 1 auto;
+}

@@ -225,7 +225,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 2px 10px;
   padding: 7px 12px 7px 14px;
   border: 0;
   border-radius: var(--ui-r-md);
@@ -261,8 +262,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  flex-shrink: 0;
-  max-width: 55%;
+  /* 長い結果（「このあと「はみ出しを自動調整」で収まります」）は、ボタンの枠の中で次の行へ */
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  margin-left: auto;
   font-size: var(--ui-fs-12);
   line-height: 1.35;
   text-align: right;
@@ -315,4 +319,56 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 6px;
+}
+
+/* 作り直し 2: ブロックを動かす・大きさを変える（3 行 + 見本） */
+.howto {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.howtoRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px 8px 12px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+}
+.howtoText {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: var(--ui-fs-13);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.howtoDemo {
+  flex: none;
+  position: relative;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-mint-pale);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-primary-ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.howtoDemo::after {
+  content: '';
+  position: absolute;
+  inset: -8px -2px;
+}
+.howtoNote {
+  margin: 8px 2px 0;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
+  line-height: 1.5;
 }

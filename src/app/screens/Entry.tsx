@@ -32,13 +32,24 @@ export function Waiting({ text = 'ルームを開いています', slowText }: {
   );
 }
 
-export function Missing() {
+/** 練習用のルーム（ひとりで試す）だと、いつも出しておく 1 行 */
+export const PRACTICE_NOTE = 'ひとりで試すモードです。ほかのパソコンからは入れません（このブラウザの別のタブでは開けます）';
+
+/**
+ * ルームが見つからない。練習用のルーム（つなぐ先の入っていないリンク）は、作ったブラウザの中にしか無いので、
+ * 別のブラウザで開いたときは「切れている」ではなく、そう言う
+ */
+export function Missing({ practice = false }: { practice?: boolean }) {
   return (
-    <div class={s.centerScreen} data-testid="missing">
+    <div class={s.centerScreen} data-testid="missing" data-practice={practice ? 'true' : undefined}>
       <div class={s.missingCard}>
         <EmptyState
-          title="ルームが見つかりません"
-          text="リンクが途中で切れている可能性があります。受け取ったリンクをもう一度開いてください"
+          title={practice ? '練習用のルームのリンクです' : 'ルームが見つかりません'}
+          text={
+            practice
+              ? '作ったパソコンの同じブラウザでしか開けません'
+              : 'リンクが途中で切れている可能性があります。受け取ったリンクをもう一度開いてください'
+          }
           action={
             <Button variant="primary" icon="arrowBack" onClick={goLanding} data-testid="to-landing">
               トップへ
@@ -50,7 +61,7 @@ export function Missing() {
   );
 }
 
-export function Join({ store, onJoined }: { store: RoomStore; onJoined: (p: Profile) => void }) {
+export function Join({ store, onJoined, practice = false }: { store: RoomStore; onJoined: (p: Profile) => void; practice?: boolean }) {
   const pre = useRef(prefillProfile(store.roomId, store.uid));
   const [name, setName] = useState(pre.current.name);
   const [avatar, setAvatar] = useState<SushiAvatar | null>(pre.current.avatar);
@@ -95,6 +106,7 @@ export function Join({ store, onJoined }: { store: RoomStore; onJoined: (p: Prof
         onJoin={() => void join()}
         busy={busy}
         roomNote={count > 0 ? `いま${count}人が参加中です` : undefined}
+        practiceNote={practice ? PRACTICE_NOTE : undefined}
       />
     </div>
   );

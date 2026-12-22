@@ -21,10 +21,11 @@ export interface HintDef {
 }
 
 export const HINTS: Record<HintId, HintDef> = {
-  preview: { id: 'preview', target: 'apply-all', text: 'いまは自分の画面だけのプレビューです。「全員に反映」で、みんなのポスターが変わります' },
-  undo: { id: 'undo', target: 'undo', text: '反映した内容は、ここからいつでも元に戻せます' },
-  like: { id: 'like', target: 'like', text: '♡は何個つけてもOK。♡が多いスタイルは上に表示されます' },
-  lane: { id: 'lane', target: 'lane', text: 'イラストはここに並びます。ドラッグしてポスターに置けます' },
+  // 作り直し 2: 最初のヒントは 1 人 3 つまで（like = のぞき見・undo = 元に戻せる・lane = 引いて動かせる）。ほかは出さない
+  preview: { id: 'preview', target: 'apply-all', text: 'いまは自分の画面だけのプレビューです' },
+  undo: { id: 'undo', target: 'undo', text: '変えたものは、ここからいつでも元に戻せます' },
+  like: { id: 'like', target: 'theme-cards', text: 'カードにポインタをのせると、のぞき見できます（自分の画面だけ）。クリックすると、みんなのポスターが変わります' },
+  lane: { id: 'lane', target: 'stamps', text: 'スタンプやイラストは、ポスターの上で引いて動かせます' },
   parts: { id: 'parts', target: 'poster', text: 'ポスターの変えたい部分を選ぶと、その部分だけ調整できます' },
   distance: { id: 'distance', target: 'zoom', text: '3m離れて見たときの大きさです' },
 };
@@ -43,12 +44,11 @@ export const HINTS: Record<HintId, HintDef> = {
 export type HintEvent = 'preview-shown' | 'applied' | 'like-visible' | 'lane-filled' | 'parts-opened' | 'distance-opened' | 'action' | 'close';
 
 const TRIGGER: Partial<Record<HintEvent, HintId>> = {
-  'preview-shown': 'preview',
   applied: 'undo',
   'like-visible': 'like',
   'lane-filled': 'lane',
-  'parts-opened': 'parts',
-  'distance-opened': 'distance',
+  // 「離れて見る」のヒントは出さない（舞台の下の帯が同じことを言っていて、完成のあとのメンバーの画面で知らせが重なる）。
+  // 文（HINTS.distance）と、できごとの名前は残す（見たかどうかの記録の形を変えない）
 };
 
 /** 操作ではないきっかけ（出ているヒントを消さない） */

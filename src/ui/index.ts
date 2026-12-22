@@ -28,8 +28,8 @@ export { Spinner, ProgressDots, EmptyState, EmptyPlate, type EmptyStateProps } f
 export { QRCard, qrPath, copyText, type QRCardProps } from './primitives/qr.tsx';
 
 // この道具のための組み合わせ
-export { MissionBar, RoomBar, Timer, ConnectionDot, MemberList } from './composites/bar.tsx';
-export type { MissionBarProps, RoomBarProps, TimerProps, ConnectionState, MemberView, MemberListProps } from './composites/bar.tsx';
+export { MissionBar, RoomBar, TabBar, TAB_IDS, Timer, ConnectionDot, MemberList } from './composites/bar.tsx';
+export type { MissionBarProps, TabBarProps, TabPerson, RoomBarProps, TimerProps, ConnectionState, MemberView, MemberListProps } from './composites/bar.tsx';
 export { Plate, MISSION_PLATE, type PlateState } from './composites/plates.tsx';
 export { PanelShell, PanelSection, RoomFrame, type PanelShellProps, type RoomFrameProps } from './composites/panel.tsx';
 export { Stage, StageSheet, StageControls, TryBar, FitMeter, STAGE_RESERVE_VAR, STAGE_RESERVE_EVENT } from './composites/stage.tsx';

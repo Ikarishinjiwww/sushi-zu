@@ -10,10 +10,12 @@
 import { batch, computed, effect, signal } from '@preact/signals';
 import type { ReadonlySignal } from '@preact/signals';
 import type { BlockId, Rect } from '../contracts/content.ts';
-import { POSTER_SIZE } from '../contracts/design.ts';
-import type { DesignState, LayoutNode, Sticker } from '../contracts/design.ts';
-import { POSTER_PARTS } from '../contracts/poster.ts';
-import type { PickedPart, PosterEditorHandle, PosterEditorProps, PosterMetrics, PosterPart } from '../contracts/poster.ts';
+import { BLOCK_SCALE, FIGURE_SCALE, POSTER_SIZE, TYPE_SCALE } from '../contracts/design.ts';
+import { BLOCK_NAMES } from '../contracts/content.ts';
+import { plainRich } from '../poster/rich.ts';
+import type { DesignState, LayoutNode, SlotId, Sticker } from '../contracts/design.ts';
+import { POSTER_PARTS, TYPE } from '../contracts/poster.ts';
+import type { EditorTool, PickedPart, PosterEditorHandle, PosterEditorProps, PosterMetrics, PosterPart } from '../contracts/poster.ts';
 import { motionReduced } from '../ui/index.ts';
 import { packFor } from '../content/orientation.ts';
 import { distToSeg, edgeSeg, inRect, pickZone } from './hit.ts';
@@ -32,7 +34,7 @@ import {
   stickerToBox,
 } from './sticker.ts';
 import type { Box, Corner } from './sticker.ts';
-import { moveDivider, previewRects, validDrops } from './tree.ts';
+import { moveDivider, previewRects, shapeKey, validDrops } from './tree.ts';
 import type { Drop, TreeEnv } from './tree.ts';
 import {
   centeredView,
@@ -104,7 +106,37 @@ export type Hover =
   | { kind: 'divider'; split: string; gap: number }
   | { kind: 'sticker'; sid: string }
   | { kind: 'handle'; sid: string; handle: Corner | 'rotate' }
+  /** ブロックの右下の角（大きさ） */
+  | { kind: 'corner'; block: BlockId }
+  /** ブロックの左上の札（つかむ所） */
+  | { kind: 'tag'; block: BlockId }
   | null;
+
+/** ブロックの大きさを変えている途中（自分） */
+export interface SizingView {
+  block: BlockId;
+  /** 札に出す文（「文字 11.6mm」「図の大きさ 110%」） */
+  text: string;
+  /** 下限・上限に当たっている */
+  atLimit: 'min' | 'max' | null;
+}
+
+/** ほかの人がしていること（どのブロックを、何で） */
+export interface OtherAct {
+  uid: string;
+  block: BlockId;
+  kind: 'move' | 'width' | 'size';
+}
+
+/** 見本の動き（自分の画面だけ。データは変えない） */
+export interface DemoView {
+  kind: 'move' | 'width' | 'size';
+  block: BlockId;
+  /** 始めた時刻（performance.now） */
+  t0: number;
+  /** 動かさずに矢印だけ */
+  still: boolean;
+}
 
 export interface PartHL {
   part: PosterPart;
@@ -115,8 +147,9 @@ export interface PartHL {
 type Pt = { x: number; y: number };
 
 type Press =
-  | { kind: 'block'; block: BlockId }
+  | { kind: 'block'; block: BlockId; pick?: boolean }
   | { kind: 'grip'; block: BlockId }
+  | { kind: 'corner'; block: BlockId }
   | { kind: 'divider'; split: string; gap: number }
   | { kind: 'sticker'; sid: string; handle: Corner | 'rotate' | 'body' }
   | { kind: 'empty' }
@@ -146,7 +179,19 @@ type Gesture =
       zv: View;
     }
   | { k: 'divider'; pid: number; split: string; gap: number; startTree: LayoutNode; x0: number; last: LayoutNode | null; layoutKey: string }
-  | { k: 'sticker'; pid: number; sid: string; mode: 'move' | 'resize' | 'rotate'; corner: Corner | null; start: Box; startSticker: Sticker; grab: Pt; aspect: number };
+  | { k: 'sticker'; pid: number; sid: string; mode: 'move' | 'resize' | 'rotate'; corner: Corner | null; start: Box; startSticker: Sticker; grab: Pt; aspect: number }
+  | {
+      k: 'size';
+      pid: number;
+      block: BlockId;
+      rect: Rect;
+      grab: Pt;
+      /** 文字のブロック: 始めたときの倍率・いまの倍率。図: 始めたときの figure.maxScale・いまの値 */
+      s0: number;
+      last: number;
+      /** 図（kekka）で、となりとの境目を動かして幅を変えるとき */
+      fig: { split: string; gap: number; sign: 1 | -1; startTree: LayoutNode; last: LayoutNode | null; grew: number } | null;
+    };
 
 const PX_CM = 0.02646;
 const LONG_PRESS_MS = 320;
@@ -202,7 +247,19 @@ export function createController(getProps: () => PosterEditorProps) {
   const divider = signal<DividerView | null>(null);
   const lifted = signal<Lifted | null>(null);
   const selected = signal<string | null>(null);
+  /** 選んでいるブロック（クリック・タップで選ぶ。道具の帯が出る） */
   const touchBlock = signal<BlockId | null>(null);
+  /** ポインタがのっているブロック（うすい枠・札・つまみを出す） */
+  const hoverBlock = signal<BlockId | null>(null);
+  const sizing = signal<SizingView | null>(null);
+  const others = signal<OtherAct | null>(null);
+  const demoSig = signal<DemoView | null>(null);
+  /** 「できること」の札を出すか・絵を置ける場所の枠を出すか（props から） */
+  const affordSig = signal(!!props().affordances);
+  const slotHintSig = signal(!!props().slotHints);
+  /** 空いている「絵を置ける場所」（ポスター座標）と、札を付ける見出しの四角 */
+  const slotTargets = signal<{ slot: SlotId; rect: Rect }[]>([]);
+  const headingTarget = signal<Rect | null>(null);
   const notice = signal<Notice | null>(null);
   const partHover = signal<PartHL | null>(null);
   const partTypeRects = signal<{ part: PosterPart; rects: Rect[] } | null>(null);
@@ -263,6 +320,12 @@ export function createController(getProps: () => PosterEditorProps) {
   /** ならべかえ・絵の操作ができるか（ためし中・鍵がかかっているときはできない） */
   const editable = computed(() => canEdit.value && !previewOn.value);
   const tool = computed(() => (canEdit.value ? toolSig.value : 'view'));
+  /** ブロックの操作（動かす・幅・大きさ）を受ける道具か。'free' と 'style' は、ブロックもイラストも同時に受ける */
+  const blocksOn = (t: EditorTool) => t === 'layout' || t === 'free' || t === 'style';
+  /** イラストの操作（選ぶ・動かす・大きさ・回す）を受ける道具か */
+  const stickersOn = (t: EditorTool) => t === 'stickers' || t === 'free' || t === 'style';
+  /** ブロックとイラストを同時に受ける道具（当たりの順は DESIGN 3 章） */
+  const isFree = (t: EditorTool) => t === 'free' || t === 'style';
 
   const memberOf = (uid: string) => store().members.value.find((m) => m.uid === uid) ?? null;
   const layoutOwner = computed(() => {
@@ -466,12 +529,12 @@ export function createController(getProps: () => PosterEditorProps) {
   const boxOf = (s: Sticker): Box => stickerToBox(s, metrics.peek()?.blocks ?? {}, aspectOf(s.assetId));
 
   /** 絵の当たり（手前から）。ハンドルは選んでいる絵だけ */
-  const stickerHit = (lx: number, ly: number, coarse: boolean): { sid: string; handle: Corner | 'rotate' | 'body' } | null => {
+  const stickerHit = (lx: number, ly: number, coarse: boolean, only?: 'front' | 'back'): { sid: string; handle: Corner | 'rotate' | 'body' } | null => {
     const d = store().design.peek();
     const v = view.peek();
     const sel = selected.peek();
     const r = coarse ? 22 : 13;
-    if (sel && d.stickers[sel]) {
+    if (sel && d.stickers[sel] && only !== 'back') {
       const b = boxOf(d.stickers[sel]);
       const rot = rotateHandle(b, v);
       if (Math.hypot(lx - rot.x, ly - rot.y) <= r) return { sid: sel, handle: 'rotate' };
@@ -481,12 +544,133 @@ export function createController(getProps: () => PosterEditorProps) {
       }
     }
     const p = toPosterPt(v, lx, ly);
-    const list = Object.values(d.stickers).sort((a, b) => (a.layer === b.layer ? b.z - a.z || (a.id < b.id ? 1 : -1) : a.layer === 'front' ? -1 : 1));
+    // only = 'front' のときは、文字の前の絵と、選んでいる絵（後ろにあっても、すぐつかめるように）
+    const list = Object.values(d.stickers).filter((x) => !only || (only === 'front' ? x.layer === 'front' || x.id === sel : x.layer === 'back' && x.id !== sel)).sort((a, b) => (a.layer === b.layer ? b.z - a.z || (a.id < b.id ? 1 : -1) : a.layer === 'front' ? -1 : 1));
     for (const s of list) {
       if (hitBox(boxOf(s), p.x, p.y, 6 / v.s)) return { sid: s.id, handle: 'body' };
     }
     return null;
   };
+
+  // ───── ブロックの札・角・ふち ─────
+  /** ブロックの呼び名（内容包のラベル。読めなければ道具の呼び名） */
+  function blockName(b: BlockId): string {
+    if (b === 'title') return BLOCK_NAMES.title;
+    try {
+      const pk = props().pack?.peek();
+      const blk = pk ? (packFor(pk, renderDesign.peek().orientation).blocks as Record<string, { label?: unknown } | undefined>)[b] : undefined;
+      const t = blk ? plainRich(blk.label, pk!, 'letter').replace(/\s+/g, '').trim() : '';
+      if (t) return t.length > 8 ? `${t.slice(0, 7)}…` : t;
+    } catch {
+      /* 道具の呼び名にする */
+    }
+    return BLOCK_NAMES[b] ?? b;
+  }
+  /** 左上の札の四角（画面 px）。上のふちにまたがって置く。描く側も同じ値を使う */
+  function tagRect(b: BlockId): SRect | null {
+    const r = metrics.peek()?.blocks[b];
+    if (!r) return null;
+    const sr = sToScreen(r);
+    const name = blockName(b);
+    const w = 34 + name.length * 14;
+    return { x: sr.x + 8, y: sr.y - 13, w, h: 26 };
+  }
+  /** 右下の角のつまみの中心（画面 px） */
+  function cornerPt(b: BlockId): Pt | null {
+    const r = metrics.peek()?.blocks[b];
+    if (!r) return null;
+    const sr = sToScreen(r);
+    return { x: sr.x + sr.w, y: sr.y + sr.h };
+  }
+  function tagAt(lx: number, ly: number, b: BlockId | null, coarse: boolean): boolean {
+    if (!b) return false;
+    const t = tagRect(b);
+    const pad = coarse ? 8 : 2;
+    return !!t && lx >= t.x - pad && lx <= t.x + t.w + pad && ly >= t.y - pad && ly <= t.y + t.h + pad;
+  }
+  /** 角のつまみに当たっているブロック。指は選んだブロックだけ（うっかり大きさを変えない） */
+  function cornerAt(lx: number, ly: number, coarse: boolean): BlockId | null {
+    const m = metrics.peek();
+    if (!m) return null;
+    const rad = coarse ? 24 : 13;
+    const cands = coarse ? (touchBlock.peek() ? [touchBlock.peek()!] : []) : (Object.keys(m.blocks) as BlockId[]);
+    let best: BlockId | null = null;
+    let bd = Infinity;
+    for (const b of cands) {
+      const c = cornerPt(b);
+      if (!c) continue;
+      const d = Math.hypot(lx - c.x, ly - c.y);
+      if (d <= rad && d < bd) {
+        best = b;
+        bd = d;
+      }
+    }
+    return best;
+  }
+  /**
+   * ブロックの左右のふち（同じ段に、となりがある側だけ）。その側の境目（row の枝のすき間）を返す。
+   * いちばん内側の枝のものを選ぶ（入れ子の中のブロックは、入れ子の中のとなりとの境目）
+   */
+  function edgesOf(b: BlockId): { left: { split: string; gap: number } | null; right: { split: string; gap: number } | null } {
+    const m = metrics.peek();
+    const r = m?.blocks[b];
+    const out: { left: { split: string; gap: number; a: number } | null; right: { split: string; gap: number; a: number } | null } = { left: null, right: null };
+    if (!m || !r) return { left: null, right: null };
+    const tol = 3;
+    for (const [id, sp] of Object.entries(m.splits)) {
+      if (sp.dir !== 'row' || sp.children.length < 2) continue;
+      for (let i = 0; i < sp.children.length - 1; i += 1) {
+        const a = sp.children[i];
+        const c = sp.children[i + 1];
+        const inY = (x: Rect) => r.y >= x.y - tol && r.y + r.h <= x.y + x.h + tol;
+        if (Math.abs(r.x + r.w - (a.x + a.w)) < tol && inY(a)) {
+          const area = a.w * a.h;
+          if (!out.right || area < out.right.a) out.right = { split: id, gap: i, a: area };
+        }
+        if (Math.abs(r.x - c.x) < tol && inY(c)) {
+          const area = c.w * c.h;
+          if (!out.left || area < out.left.a) out.left = { split: id, gap: i, a: area };
+        }
+      }
+    }
+    return {
+      left: out.left ? { split: out.left.split, gap: out.left.gap } : null,
+      right: out.right ? { split: out.right.split, gap: out.right.gap } : null,
+    };
+  }
+  /** そのブロックの文字の倍率（type.scale × blockScale を、読める下限と上限で切る）。図は 0 */
+  function effScale(b: BlockId, bs?: number): number {
+    if (b === 'kekka') return 0;
+    const d = renderDesign.peek();
+    const k = bs ?? d.blockScale?.[b] ?? 1;
+    return Math.min(BLOCK_SCALE.max, Math.max(TYPE_SCALE.min, d.type.scale * k));
+  }
+  /** ブロックの倍率の下限（読める大きさを割らないところ。5% きざみに切り上げ） */
+  function minBlockScale(): number {
+    const ts = renderDesign.peek().type.scale || 1;
+    const need = TYPE_SCALE.min / ts;
+    return Math.max(BLOCK_SCALE.min, Math.ceil(need / BLOCK_SCALE.step - 1e-6) * BLOCK_SCALE.step);
+  }
+  const snapBs = (x: number) => Math.round(Math.round(x / BLOCK_SCALE.step) * BLOCK_SCALE.step * 100) / 100;
+  /** 札に出す文字の大きさ（mm）。題は大きい題字、引用文献・謝辞はその小さい文字、ほかは本文 */
+  function blockMm(b: BlockId, bs?: number): number {
+    const k = effScale(b, bs);
+    let px = TYPE.block.body[0] * k;
+    if (b === 'refs') px = TYPE.block.refs[0] * k;
+    else if (b === 'shaji') px = TYPE.block.shaji[0] * k;
+    else if (b === 'title') {
+      // 題字は内容包の倍率とせまさで変わるので、描かれた大きさから比で出す
+      const h1 = posterEl()?.querySelector<HTMLElement>('[data-block="title"] .p-h1');
+      const cur = h1 ? parseFloat(getComputedStyle(h1).fontSize) : NaN;
+      const now = effScale(b);
+      px = Number.isFinite(cur) && cur > 0 && now > 0 ? (cur * k) / now : TYPE.title.h1[0] * k;
+    }
+    return Math.round(px * PX_CM * 100) / 10;
+  }
+  function sizeText(b: BlockId, bs?: number): string {
+    if (b === 'kekka') return '図の大きさ';
+    return `文字 ${blockMm(b, bs).toFixed(1)}mm`;
+  }
 
   // ───── 部分を指さす ─────
   function partElementAt(clientX: number, clientY: number): Element | null {
@@ -602,6 +786,9 @@ export function createController(getProps: () => PosterEditorProps) {
       case 'sticker':
         if (p) stickerMove(g, p);
         break;
+      case 'size':
+        if (p) sizeMove(g, p);
+        break;
       default:
         break;
     }
@@ -620,6 +807,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (!h || !pointerInside || h.type === 'touch') {
       if (hover.peek()) hover.value = null;
       if (partHover.peek()) partHover.value = null;
+      if (hoverBlock.peek() && gesture.k === 'none') hoverBlock.value = null;
       setCursor('');
       return;
     }
@@ -629,6 +817,11 @@ export function createController(getProps: () => PosterEditorProps) {
       setCursor('grab');
       return;
     }
+    if (isFree(t) && editable.peek()) {
+      freeHover(h.x, h.y, t);
+      return;
+    }
+    if (hoverBlock.peek()) hoverBlock.value = null;
     if (t === 'layout' && editable.peek()) {
       partHover.value = null;
       if (layoutOwner.peek()) {
@@ -690,6 +883,91 @@ export function createController(getProps: () => PosterEditorProps) {
     setCursor(t === 'view' ? 'grab' : '');
   }
 
+  function setHoverBlock(b: BlockId | null) {
+    if (hoverBlock.peek() !== b) hoverBlock.value = b;
+  }
+
+  /** 'free' / 'style' の当たり（DESIGN 3 章の順）。押したときとポインタをのせたときの両方で使う */
+  function freeHit(lx: number, ly: number, coarse: boolean, t: EditorTool): Press | { kind: 'sticker'; sid: string; handle: Corner | 'rotate' | 'body' } {
+    // 1. 選んでいるイラストのつまみ・文字の前のイラスト
+    const front = stickerHit(lx, ly, coarse, 'front');
+    if (front) return { kind: 'sticker', ...front };
+    // 2. ブロックのつまみ（角・左上の札・左右のふち）
+    const corner = cornerAt(lx, ly, coarse);
+    if (corner) return { kind: 'corner', block: corner };
+    const tagB = coarse ? touchBlock.peek() : (hoverBlock.peek() ?? touchBlock.peek());
+    if (tagB && tagAt(lx, ly, tagB, coarse)) return { kind: 'grip', block: tagB };
+    const dv = dividerAt(lx, ly, coarse);
+    if (dv) return { kind: 'divider', ...dv };
+    // 3. ブロックの本体（スタイルのときは、クリックで部分を選ぶ。引いたら動かす）
+    const b = blockAt(toPoster(lx, ly));
+    if (b) return t === 'style' ? { kind: 'block', block: b, pick: true } : { kind: 'block', block: b };
+    // 4. 文字の後ろのイラスト
+    const back = stickerHit(lx, ly, coarse, 'back');
+    if (back) return { kind: 'sticker', ...back };
+    return t === 'style' ? { kind: 'pick' } : { kind: 'empty' };
+  }
+
+  function freeHover(lx: number, ly: number, t: EditorTool) {
+    const hit = freeHit(lx, ly, false, t);
+    const busyLayout = !!layoutOwner.peek();
+    if (hit.kind !== 'block' || !hit.pick) partHover.value = null;
+    switch (hit.kind) {
+      case 'sticker': {
+        setHoverBlock(null);
+        const owner = store().lockOwner(hit.sid);
+        if (owner) {
+          setHover({ kind: 'sticker', sid: hit.sid });
+          setCursor('not-allowed');
+        } else if (hit.handle === 'body') {
+          setHover({ kind: 'sticker', sid: hit.sid });
+          setCursor('move');
+        } else {
+          setHover({ kind: 'handle', sid: hit.sid, handle: hit.handle });
+          setCursor(hit.handle === 'rotate' ? 'grab' : cornerCursor(hit.handle, boxOf(store().design.peek().stickers[hit.sid]).rot));
+        }
+        return;
+      }
+      case 'corner':
+        setHoverBlock(hit.block);
+        setHover({ kind: 'corner', block: hit.block });
+        setCursor(busyLayout ? 'not-allowed' : 'nwse-resize');
+        return;
+      case 'grip':
+        setHoverBlock(hit.block);
+        setHover({ kind: 'tag', block: hit.block });
+        setCursor(busyLayout ? 'not-allowed' : 'grab');
+        return;
+      case 'divider':
+        // ふちのつまみをつかみに来たとき、枠が消えないように、のっているブロックはそのまま
+        setHover({ kind: 'divider', split: hit.split, gap: hit.gap });
+        setCursor(busyLayout ? 'not-allowed' : 'col-resize');
+        return;
+      case 'block': {
+        setHoverBlock(hit.block);
+        setHover({ kind: 'block', block: hit.block });
+        if (hit.pick) {
+          const e = partElementAt(lx + rect.left, ly + rect.top);
+          const part = e ? partOf(e) : null;
+          if (e && part && part !== 'paper') {
+            const r = clientRectToPoster(e.getBoundingClientRect());
+            const cur = partHover.peek();
+            if (!cur || cur.part !== part || !sameJson(cur.rect, r)) partHover.value = { part, rect: r };
+          } else partHover.value = null;
+          setCursor('pointer');
+          return;
+        }
+        setCursor(busyLayout ? '' : 'grab');
+        return;
+      }
+      default:
+        setHoverBlock(null);
+        setHover(null);
+        partHover.value = null;
+        setCursor('');
+    }
+  }
+
   function setHover(h: Hover) {
     if (!sameJson(h, hover.peek())) hover.value = h;
   }
@@ -706,6 +984,7 @@ export function createController(getProps: () => PosterEditorProps) {
   function pressTarget(lx: number, ly: number, type: string): Press {
     const t = tool.peek();
     const coarse = type === 'touch';
+    if (isFree(t) && editable.peek()) return freeHit(lx, ly, coarse, t);
     if (t === 'layout' && editable.peek()) {
       // 指: 選んだブロックのつまみは、長おしなしで動かせる
       const tb = touchBlock.peek();
@@ -752,6 +1031,10 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     if (w.kind === 'grip') {
       if (dist > 6) startBlock(g, w.block);
+      return;
+    }
+    if (w.kind === 'corner') {
+      if (dist > 2) startSize(g, w.block);
       return;
     }
     if (w.kind === 'divider') {
@@ -1089,6 +1372,150 @@ export function createController(getProps: () => PosterEditorProps) {
     setCursor('');
   }
 
+  // ───── ブロックの大きさ（角を引く） ─────
+  function startSize(g: Extract<Gesture, { k: 'press' }>, block: BlockId) {
+    if (g.timer) clearTimeout(g.timer);
+    const m = metrics.peek();
+    const r = m?.blocks[block];
+    if (!m || !r) {
+      gesture = { k: 'none' };
+      return;
+    }
+    if (!take('layout')) {
+      busySay(store().lockOwner('layout'), '並べ替え中', { x: g.x0, y: g.y0 });
+      gesture = { k: 'none' };
+      return;
+    }
+    const d = store().design.peek();
+    hover.value = null;
+    touchBlock.value = block;
+    select(null);
+    if (block === 'kekka') {
+      // 図は幅で大きさが決まる: となりとの境目を動かす（右があれば右、無ければ左）。となりが無ければ図の上限の倍率
+      const e = edgesOf(block);
+      const side = e.right ? { ...e.right, sign: 1 as const } : e.left ? { ...e.left, sign: -1 as const } : null;
+      const s0 = d.figure.maxScale;
+      gesture = {
+        k: 'size',
+        pid: g.pid,
+        block,
+        rect: r,
+        grab: toPoster(g.x0, g.y0),
+        s0,
+        last: s0,
+        fig: side ? { split: side.split, gap: side.gap, sign: side.sign, startTree: d.layout, last: null, grew: 0 } : null,
+      };
+      if (side) ownDivider = true;
+    } else {
+      const s0 = d.blockScale?.[block] ?? 1;
+      gesture = { k: 'size', pid: g.pid, block, rect: r, grab: toPoster(g.x0, g.y0), s0, last: s0, fig: null };
+    }
+    sizing.value = { block, text: sizeText(block), atLimit: null };
+    setCursor('nwse-resize');
+    const pt = pointers.get(g.pid);
+    if (pt) sizeMove(gesture as Extract<Gesture, { k: 'size' }>, pt);
+  }
+
+  function sizeMove(g: Extract<Gesture, { k: 'size' }>, p: Pt) {
+    const pp = toPoster(p.x, p.y);
+    const dx = pp.x - g.grab.x;
+    const dy = pp.y - g.grab.y;
+    const r = g.rect;
+    if (g.block === 'kekka') {
+      // 図はたて横の比が決まっているので、下へ引いた分も「幅を広げる」に直す（大きいほうの動きを使う）
+      const byY = r.h > 0 ? (dy * r.w) / r.h : 0;
+      const grow = Math.abs(dx) >= Math.abs(byY) ? dx : byY;
+      if (g.fig) {
+        const f = g.fig;
+        const res = moveDivider(f.startTree, f.split, f.gap, f.sign * grow, env());
+        if (!res) return;
+        f.grew = grow;
+        const key = JSON.stringify(res.tree);
+        if (!(f.last && JSON.stringify(f.last) === key)) {
+          f.last = res.tree;
+          store().setLayout(res.tree, { transient: true });
+        }
+        // いまの図の幅（測りものは引いているあいだも届く）÷ 始めの幅
+        const nowW = metrics.peek()?.blocks.kekka?.w ?? r.w;
+        const pct = r.w > 0 ? Math.round((nowW / r.w) * 100) : 100;
+        sizing.value = { block: g.block, text: `図の大きさ ${Math.max(10, pct)}%`, atLimit: res.atLimit ? (grow > 0 ? 'max' : 'min') : null };
+        return;
+      }
+      const ms = Math.min(FIGURE_SCALE.max, Math.max(FIGURE_SCALE.min, Math.round(g.s0 * (1 + grow / Math.max(1, r.w)) * 20) / 20));
+      g.last = ms;
+      sizing.value = { block: g.block, text: `図の大きさ ${Math.round((ms / g.s0) * 100)}%`, atLimit: ms >= FIGURE_SCALE.max ? 'max' : ms <= FIGURE_SCALE.min ? 'min' : null };
+      return;
+    }
+    // 文字のブロック: 文字が大きくなると、ブロックはおよそ同じ比で下へのびる。下へ引いた量（高さの比）を主に使う
+    const f = 1 + (r.h > 0 ? dy / r.h : 0) + 0.5 * (r.w > 0 ? dx / r.w : 0);
+    const lo = minBlockScale();
+    const want = g.s0 * f;
+    const sc = Math.min(BLOCK_SCALE.max, Math.max(lo, snapBs(want)));
+    const atLimit = want < lo - 0.02 ? 'min' : want > BLOCK_SCALE.max + 0.02 ? 'max' : null;
+    if (sc !== g.last) {
+      g.last = sc;
+      store().setBlockScale(g.block, sc, { transient: true });
+    }
+    const cur = sizing.peek();
+    const text = sizeText(g.block, sc);
+    if (!cur || cur.text !== text || cur.atLimit !== atLimit) sizing.value = { block: g.block, text, atLimit };
+  }
+
+  function endSize(g: Extract<Gesture, { k: 'size' }>, commit: boolean) {
+    gesture = { k: 'none' };
+    sizing.value = null;
+    const st = store();
+    if (g.block === 'kekka') {
+      const f = g.fig;
+      if (f) {
+        if (commit && f.last) {
+          st.setLayout(f.last);
+          // 広げても、図の上限の倍率で止まっていたら、上限を上げる（「角を引いたのに大きくならない」を避ける）
+          if (f.grew > 0 && st.design.peek().figure.maxScale < FIGURE_SCALE.max) st.setFigureMaxScale(FIGURE_SCALE.max);
+        } else if (f.last) st.setLayout(f.startTree);
+        setTimeout(() => {
+          ownDivider = false;
+        }, 60);
+      } else if (commit && Math.abs(g.last - g.s0) > 1e-6) {
+        st.setFigureMaxScale(g.last);
+      }
+    } else {
+      // 離したら transient なしで 1 回（取り消したときは、始めの値にもどす。同じ値なら履歴は増えない）
+      st.setBlockScale(g.block, commit ? g.last : g.s0, { label: blockName(g.block) });
+    }
+    give('layout');
+    setCursor('');
+  }
+
+  /** 選んだブロックの大きさを 1 段（5%）変える（道具の帯の −/＋ と、キーボードの + -） */
+  function stepBlockScale(b: BlockId, dir: 1 | -1) {
+    const st = store();
+    if (!editable.peek()) return;
+    const owner = layoutOwner.peek();
+    if (owner) {
+      busySay(owner, '並べ替え中');
+      return;
+    }
+    if (b === 'kekka') {
+      const ms = st.design.peek().figure.maxScale;
+      const next = Math.min(FIGURE_SCALE.max, Math.max(FIGURE_SCALE.min, Math.round((ms + dir * 0.05) * 20) / 20));
+      if (next === ms) {
+        say({ text: dir > 0 ? '図はこれ以上大きくできません。となりのブロックとの境目を引くと広げられます' : '図はこれ以上小さくできません', tone: 'warn' });
+        return;
+      }
+      st.setFigureMaxScale(next);
+      return;
+    }
+    const cur = st.design.peek().blockScale?.[b] ?? 1;
+    const lo = minBlockScale();
+    const next = Math.min(BLOCK_SCALE.max, Math.max(lo, snapBs(cur + dir * BLOCK_SCALE.step)));
+    if (Math.abs(next - cur) < 1e-6) {
+      say({ text: dir > 0 ? 'これ以上大きくできません' : 'これ以上小さくすると読みにくくなります', tone: 'warn' });
+      return;
+    }
+    st.setBlockScale(b, next, { label: blockName(b) });
+  }
+
   // ───── 絵 ─────
   function startSticker(g: Extract<Gesture, { k: 'press' }>, sid: string, handle: Corner | 'rotate' | 'body') {
     if (g.timer) clearTimeout(g.timer);
@@ -1300,6 +1727,9 @@ export function createController(getProps: () => PosterEditorProps) {
       case 'sticker':
         endSticker(g, false);
         break;
+      case 'size':
+        endSize(g, false);
+        break;
       default:
         gesture = { k: 'none' };
     }
@@ -1336,6 +1766,9 @@ export function createController(getProps: () => PosterEditorProps) {
       case 'sticker':
         endSticker(g, true);
         break;
+      case 'size':
+        endSize(g, true);
+        break;
       default:
         break;
     }
@@ -1348,7 +1781,24 @@ export function createController(getProps: () => PosterEditorProps) {
     const w = g.what;
     const t = tool.peek();
     if (w.kind === 'pick') {
+      touchBlock.value = null;
+      select(null);
       pick(lx + rect.left, ly + rect.top);
+      return;
+    }
+    if (isFree(t)) {
+      if (w.kind === 'block' || w.kind === 'grip' || w.kind === 'corner') {
+        // クリック（引かない）= ブロックを選ぶ。スタイルのときは、その部分も選ぶ
+        touchBlock.value = w.block;
+        select(null);
+        if (w.kind === 'block' && w.pick) pick(lx + rect.left, ly + rect.top);
+        return;
+      }
+      if (w.kind === 'empty') {
+        touchBlock.value = null;
+        select(null);
+      }
+      if (w.kind === 'sticker') touchBlock.value = null;
       return;
     }
     if (t === 'layout') {
@@ -1415,8 +1865,9 @@ export function createController(getProps: () => PosterEditorProps) {
         return;
       }
       select(what.sid);
+      touchBlock.value = null;
     }
-    if ((what.kind === 'block' || what.kind === 'grip' || what.kind === 'divider') && layoutOwner.peek()) {
+    if ((what.kind === 'block' || what.kind === 'grip' || what.kind === 'divider' || what.kind === 'corner') && layoutOwner.peek()) {
       const owner = layoutOwner.peek()!;
       say({ text: `${nameOf(owner)}さんが並べ替え中です`, x: l.x, y: l.y, avatarUid: owner, tone: 'warn' });
       gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'empty' }, timer: null, armed: false };
@@ -1602,7 +2053,8 @@ export function createController(getProps: () => PosterEditorProps) {
     const sz = sheet.peek();
     const onSheet = pp.x >= 0 && pp.y >= 0 && pp.x <= sz.w && pp.y <= sz.h;
     let empty = true;
-    if (t === 'layout' && editable.peek()) empty = !blockAt(pp) && !dividerAt(l.x, l.y, false);
+    if (isFree(t) && editable.peek()) empty = !blockAt(pp) && !dividerAt(l.x, l.y, false) && !stickerHit(l.x, l.y, false);
+    else if (t === 'layout' && editable.peek()) empty = !blockAt(pp) && !dividerAt(l.x, l.y, false);
     else if (t === 'stickers' && editable.peek()) empty = !stickerHit(l.x, l.y, false);
     else if (t === 'style') empty = !onSheet;
     if (empty) fit();
@@ -1621,6 +2073,7 @@ export function createController(getProps: () => PosterEditorProps) {
       }
       if (!focused) return;
       if (selected.peek()) select(null);
+      if (touchBlock.peek()) touchBlock.value = null;
       if (keyPart.peek()) {
         keyPart.value = null;
         measurePartType(pickedSig.peek());
@@ -1642,6 +2095,13 @@ export function createController(getProps: () => PosterEditorProps) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // 選んだブロックがあるとき（舞台にフォーカス）: + - は、そのブロックの大きさ
+    const sb = touchBlock.peek();
+    if (focused && sb && isFree(tool.peek()) && (e.key === '+' || e.key === '=' || e.key === '-' || e.key === '_')) {
+      stepBlockScale(sb, e.key === '+' || e.key === '=' ? 1 : -1);
+      e.preventDefault();
+      return;
+    }
     if (e.key === '+' || e.key === '=') {
       zoomBy(1.25);
       e.preventDefault();
@@ -1659,7 +2119,7 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     if (!focused) return;
     const t = tool.peek();
-    if (t === 'stickers' && editable.peek() && selected.peek()) {
+    if (stickersOn(t) && editable.peek() && selected.peek()) {
       const step = Math.max(1, Math.round(1 / view.peek().s)) * (e.shiftKey ? 10 : 1);
       const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
       const d = dirs[e.key];
@@ -1750,7 +2210,10 @@ export function createController(getProps: () => PosterEditorProps) {
     const s = boxToSticker(box, anchor, blocks);
     const id = store().addSticker({ assetId, anchor: s.anchor, x: s.x, y: s.y, w: s.w, rot: 0 });
     if (id) {
-      if (tool.peek() === 'stickers') select(id);
+      if (stickersOn(tool.peek())) {
+        select(id);
+        touchBlock.value = null;
+      }
     } else if (Object.keys(store().design.peek().stickers).length >= 60) {
       say({ text: 'イラストは60個までです', tone: 'warn' });
     }
@@ -1972,13 +2435,61 @@ export function createController(getProps: () => PosterEditorProps) {
       const locks = store().locks.value;
       const ed = editable.value;
       const g = gesture;
-      if (g.k === 'block' || g.k === 'divider') {
+      if (g.k === 'block' || g.k === 'divider' || g.k === 'size') {
         const l = locks.layout;
         if (!ed || (l && l.uid !== store().uid)) cancel();
       } else if (g.k === 'sticker') {
         const l = locks[g.sid];
         if (!ed || (l && l.uid !== store().uid)) cancel();
       }
+    });
+    // ほかの人がならび・幅・大きさを変えている: どのブロックを、何で（ロックは uid しか持たないので、変わった所と、その人のカーソルから読む）
+    let prevDesign = store().design.peek();
+    const stopOthers = effect(() => {
+      const d = store().design.value;
+      const owner = layoutOwner.value;
+      const before = prevDesign;
+      prevDesign = d;
+      if (!owner) {
+        if (others.peek()) others.value = null;
+        return;
+      }
+      const cur = others.peek();
+      const blockNearCursor = (): BlockId | null => {
+        const c = store().cursors.peek()[owner];
+        const m = metrics.peek();
+        if (!c || !m) return null;
+        const inside = blockAt({ x: c.x, y: c.y });
+        if (inside) return inside;
+        // 角やふちをつかんでいると、カーソルはブロックの少し外にある: いちばん近いブロック
+        let best: BlockId | null = null;
+        let bd = Infinity;
+        for (const [id, r] of Object.entries(m.blocks) as [BlockId, Rect][]) {
+          if (!r) continue;
+          const dx = Math.max(r.x - c.x, 0, c.x - (r.x + r.w));
+          const dy = Math.max(r.y - c.y, 0, c.y - (r.y + r.h));
+          const dd = Math.hypot(dx, dy);
+          if (dd < bd) {
+            bd = dd;
+            best = id;
+          }
+        }
+        return bd < 200 ? best : null;
+      };
+      let next: OtherAct | null = cur && cur.uid === owner ? cur : null;
+      const bs0 = before.blockScale ?? {};
+      const bs1 = d.blockScale ?? {};
+      const changedBs = (Object.keys({ ...bs0, ...bs1 }) as BlockId[]).find((k) => (bs0[k] ?? 1) !== (bs1[k] ?? 1));
+      if (changedBs) next = { uid: owner, block: changedBs, kind: 'size' };
+      else if (before.layout !== d.layout && JSON.stringify(before.layout) !== JSON.stringify(d.layout)) {
+        const same = shapeKey(before.layout) === shapeKey(d.layout);
+        const b = (same ? blockNearCursor() : null) ?? next?.block ?? blockNearCursor();
+        if (b) next = { uid: owner, block: b, kind: same ? (next?.block === 'kekka' && next.kind === 'size' ? 'size' : 'width') : 'move' };
+      } else if (!next) {
+        const b = blockNearCursor();
+        if (b) next = { uid: owner, block: b, kind: 'move' };
+      }
+      if (!sameJson(next, cur)) others.value = next;
     });
     // 選んでいる絵が消えたら外す
     const stopSel = effect(() => {
@@ -1993,8 +2504,9 @@ export function createController(getProps: () => PosterEditorProps) {
       if (t === lastTool) return;
       lastTool = t;
       if (gesture.k !== 'none') cancel();
-      if (t !== 'stickers') select(null);
-      touchBlock.value = null;
+      if (!stickersOn(t)) select(null);
+      if (!blocksOn(t)) touchBlock.value = null;
+      hoverBlock.value = null;
       hover.value = null;
       partHover.value = null;
       keyPart.value = null;
@@ -2016,6 +2528,19 @@ export function createController(getProps: () => PosterEditorProps) {
         measurePartType(part);
       };
       measureTimer = setTimeout(run, part ? 30 : 0);
+    });
+    // 「できること」・絵を置ける場所: 出しているあいだ、形が変わったら測りなおす
+    let targetTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopTargets = effect(() => {
+      const on = affordSig.value || slotHintSig.value;
+      void metrics.value;
+      void renderDesign.value;
+      if (targetTimer) clearTimeout(targetTimer);
+      if (!on) return;
+      targetTimer = setTimeout(() => {
+        targetTimer = null;
+        measureTargets();
+      }, 60);
     });
     const stopDrag = effect(() => {
       updateDropGhost(dragRef.value?.value ?? null);
@@ -2067,9 +2592,13 @@ export function createController(getProps: () => PosterEditorProps) {
       stopDist();
       stopLock();
       stopSel();
+      stopOthers();
       stopTool();
       stopPicked();
       stopDrag();
+      stopTargets();
+      if (targetTimer) clearTimeout(targetTimer);
+      if (demoTimer) clearTimeout(demoTimer);
       el = null;
       world = null;
       slot = null;
@@ -2085,14 +2614,107 @@ export function createController(getProps: () => PosterEditorProps) {
       return toPoster(l.x, l.y);
     },
     dropAsset,
+    demo: (kind: 'move' | 'width' | 'size') => demoRun(kind),
     view: () => view.peek(),
     toClient(x: number, y: number) {
       refreshRect();
       const v = view.peek();
       return { x: rect.left + v.tx + x * v.s, y: rect.top + v.ty + y * v.s };
     },
-    busy: () => gesture.k === 'block' || gesture.k === 'divider' || gesture.k === 'sticker',
+    busy: () => gesture.k === 'block' || gesture.k === 'divider' || gesture.k === 'sticker' || gesture.k === 'size',
   };
+
+  /**
+   * 見本・「できること」の札を付ける代表のブロック。大きめの文字のブロックで、幅の見本なら横にとなりがあるもの。
+   * 題・図・引用文献・謝辞は選ばない（つまみが小さく見えたり、図はつまみの意味がちがうため）
+   */
+  function repBlock(kind: 'move' | 'width' | 'size'): BlockId | null {
+    const m = metrics.peek();
+    if (!m) return null;
+    const skip = new Set<BlockId>(['title', 'kekka', 'refs', 'shaji']);
+    const list = (Object.entries(m.blocks) as [BlockId, Rect][]).filter(([id, r]) => r && !skip.has(id)).sort((a, b) => b[1].w * b[1].h - a[1].w * a[1].h);
+    if (kind === 'width') {
+      const withEdge = list.find(([id]) => edgesOf(id).right);
+      if (withEdge) return withEdge[0];
+    }
+    return list[0]?.[0] ?? null;
+  }
+  let demoTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 見本の動き: 手の印がブロックを 1 回動かして見せる（データは変えない。自分の画面だけ） */
+  function demoRun(kind: 'move' | 'width' | 'size') {
+    if (destroyed) return;
+    const b = repBlock(kind);
+    if (!b) return;
+    const still = motionReduced(el);
+    if (demoTimer) clearTimeout(demoTimer);
+    demoSig.value = null;
+    // 同じ見本を続けて押したときも、もう一度はじめから動かす
+    requestAnimationFrame(() => {
+      demoSig.value = { kind, block: b, t0: performance.now(), still };
+      demoTimer = setTimeout(() => {
+        demoTimer = null;
+        demoSig.value = null;
+      }, still ? 3200 : 2600);
+    });
+  }
+
+  /** 空いている「絵を置ける場所」と、見出しの札の場所を測る（ポスター座標。描かれた DOM から） */
+  function measureTargets() {
+    const poster = posterEl();
+    if (!poster || !el) return;
+    refreshRect();
+    const d = renderDesign.peek();
+    const out: { slot: SlotId; rect: Rect }[] = [];
+    const R = (e: Element) => clientRectToPoster(e.getBoundingClientRect());
+    try {
+      if (!d.slots.group) {
+        const lines = poster.querySelector('[data-block="title"] .p-ident-lines');
+        if (lines) {
+          const r = R(lines);
+          const h = Math.max(60, Math.min(r.h, 160));
+          out.push({ slot: 'group', rect: { x: r.x - h * 1.15 - 16, y: r.y + (r.h - h) / 2, w: h * 1.15, h } });
+        }
+      }
+      for (const id of ['self', 'screen', 'beyond'] as const) {
+        const slot = `place:${id}` as SlotId;
+        if (d.slots[slot]) continue;
+        const place = poster.querySelector(`.p-place[data-place="${id}"]`);
+        if (!place) continue;
+        const pr = R(place);
+        let bottom = pr.y;
+        for (const c of Array.from(place.children)) {
+          const cr = R(c);
+          if (cr.h > 0) bottom = Math.max(bottom, cr.y + cr.h);
+        }
+        const room = pr.y + pr.h - bottom - 12;
+        const w = Math.min(pr.w * 0.8, Math.max(80, room));
+        const h = room >= 70 ? Math.min(room, w) : Math.min(pr.h * 0.5, w);
+        const y = room >= 70 ? bottom + 8 : pr.y + pr.h - h;
+        out.push({ slot, rect: { x: pr.x + (pr.w - w) / 2, y, w, h } });
+      }
+      for (const k of ['A', 'B', 'C'] as const) {
+        const slot = `participant:${k}` as SlotId;
+        if (d.slots[slot]) continue;
+        // 図の中の印を先に（大きく見える）。無ければ文章の中の最初の印
+        const mk = poster.querySelector(`[data-block="kekka"] .p-mk[data-p="${k}"]`) ?? poster.querySelector(`.p-mk[data-p="${k}"]`);
+        if (!mk) continue;
+        const r = R(mk);
+        if (r.w < 1) continue;
+        const pad = Math.max(10, r.w * 0.35);
+        out.push({ slot, rect: { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 } });
+      }
+    } catch {
+      /* 測れないときは出さない */
+    }
+    if (!sameJson(out, slotTargets.peek())) slotTargets.value = out;
+    // 見出しの札: 代表のブロックとは別のブロックの見出し
+    const rep = repBlock('move');
+    let hd: Rect | null = null;
+    const heads = Array.from(poster.querySelectorAll('[data-block] [data-part="heading"]'));
+    const pickHead = heads.find((h) => h.closest('[data-block]')?.getAttribute('data-block') !== rep && !h.closest('[data-block="title"]')) ?? heads[0];
+    if (pickHead) hd = R(pickHead);
+    if (!sameJson(hd, headingTarget.peek())) headingTarget.value = hd;
+  }
 
   let lastSelectedProp: string | null | undefined = undefined;
   /** 描くたびに呼ぶ（props を signal に移す） */
@@ -2105,6 +2727,8 @@ export function createController(getProps: () => PosterEditorProps) {
       if (pickedSig.peek() !== pk) pickedSig.value = pk;
       if (previewRef.peek() !== p.preview) previewRef.value = p.preview;
       if (dragRef.peek() !== p.dragAsset) dragRef.value = p.dragAsset;
+      if (affordSig.peek() !== !!p.affordances) affordSig.value = !!p.affordances;
+      if (slotHintSig.peek() !== !!p.slotHints) slotHintSig.value = !!p.slotHints;
       // 外から選んだ絵（レーンの「ポスターに置く」など）。undefined なら舞台が自分で決める
       // 前に受けとった値から変わったときだけ従う（古い props で、舞台が自分で選んだ絵を外さないように）
       if (p.selected !== undefined && p.selected !== lastSelectedProp) {
@@ -2129,6 +2753,15 @@ export function createController(getProps: () => PosterEditorProps) {
     lifted,
     selected,
     touchBlock,
+    hoverBlock,
+    sizing,
+    others,
+    demo: demoSig,
+    affordances: affordSig,
+    slotHints: slotHintSig,
+    slotTargets,
+    headingTarget,
+    repBlock,
     notice,
     partHover,
     partTypeRects,
@@ -2157,6 +2790,13 @@ export function createController(getProps: () => PosterEditorProps) {
     toggleLayer,
     memberOf,
     gripCenter,
+    blockName,
+    tagRect,
+    cornerPt,
+    edgesOf,
+    sizeText,
+    stepBlockScale,
+    isFree,
     overflowCm: (m: PosterMetrics | null) => (m && m.overflowY > 0 ? Math.round(m.overflowY * PX_CM * 10) / 10 : 0),
   };
 }

@@ -107,6 +107,8 @@ export interface Member {
    * こういう人は store.members に入れない（人数・投票・♡ に数えない）。store.companions に入る。
    */
   owner?: string;
+  /** いま開いているタブ（自分の画面だけのもの。だれがどこにいるかを見せる。切断でメンバーの記録ごと消える） */
+  tab?: MissionId;
 }
 
 export interface Cursor {

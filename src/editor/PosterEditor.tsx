@@ -16,7 +16,7 @@ import type { RoomStore } from '../contracts/store.ts';
 import type { Member } from '../contracts/room.ts';
 import { Poster } from '../poster/index.ts';
 import type { PosterInternalProps } from '../poster/index.ts';
-import { Avatar, Icon, SushiCursor, type IconName } from '../ui/index.ts';
+import { Avatar, Icon, SUSHI_COLORS, SushiCursor, type IconName } from '../ui/index.ts';
 import { createController, rotateHandle } from './controller.ts';
 import { placeSpillTag } from './spill.ts';
 import { shapeKey } from './tree.ts';
@@ -25,6 +25,32 @@ import type { View } from './view.ts';
 import s from './editor.module.css';
 
 /** 選んだイラストのそばの帯に、外から足すボタン（清書する・言葉で修正 など）。帯の左に、この順で並ぶ */
+/**
+ * 選んだイラストのそばの帯を、舞台の見えている範囲（右の縦の帯の左まで）からはみ出させない。
+ * 用紙の右はし・左はしに置いたイラストでも「外す」まで見えるように、はみ出す分だけ横に寄せる。
+ */
+function keepToolsInside(el: HTMLDivElement | null): void {
+  if (!el) return;
+  requestAnimationFrame(() => {
+    try {
+      const host = el.offsetParent as HTMLElement | null;
+      if (!host) return;
+      el.style.marginLeft = '0px';
+      const r = el.getBoundingClientRect();
+      const hr = host.getBoundingClientRect();
+      const rail = parseFloat(getComputedStyle(el).getPropertyValue('--ui-stage-rail')) || 0;
+      const left = hr.left + 8;
+      const right = hr.right - rail - 8;
+      let shift = 0;
+      if (r.right > right) shift = right - r.right;
+      if (r.left + shift < left) shift = left - r.left;
+      if (shift !== 0) el.style.marginLeft = `${Math.round(shift)}px`;
+    } catch {
+      /* 測れないときは、そのまま */
+    }
+  });
+}
+
 export interface StickerToolItem {
   id: string;
   label: string;
@@ -64,7 +90,7 @@ export function PosterEditor(props: PosterEditorAllProps) {
         </div>
       </div>
       <div class={s.edge} aria-hidden="true" />
-      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} />
+      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} onBlockStyle={props.onBlockStyle} />
       <Cursors ctrl={ctrl} store={props.store} />
     </div>
   );
@@ -130,7 +156,7 @@ const scr = (v: View, r: Rect) => ({ left: v.tx + r.x * v.s, top: v.ty + r.y * v
 const px = (n: number) => `${Math.round(n * 10) / 10}px`;
 const boxStyle = (b: { left: number; top: number; width: number; height: number }) => ({ left: px(b.left), top: px(b.top), width: px(b.width), height: px(b.height) });
 
-function Overlay({ ctrl, store, extraTools }: { ctrl: Controller; store: RoomStore; extraTools?: PosterEditorAllProps['stickerTools'] }) {
+function Overlay({ ctrl, store, extraTools, onBlockStyle }: { ctrl: Controller; store: RoomStore; extraTools?: PosterEditorAllProps['stickerTools']; onBlockStyle?: (b: BlockId) => void }) {
   const v = ctrl.view.value;
   const m = ctrl.metrics.value;
   const tool = ctrl.tool.value;
@@ -147,8 +173,9 @@ function Overlay({ ctrl, store, extraTools }: { ctrl: Controller; store: RoomSto
         </>
       ) : null}
       {tool === 'layout' && editable ? <LayoutLayer ctrl={ctrl} store={store} v={v} /> : null}
-      <StickerLayer ctrl={ctrl} store={store} v={v} active={tool === 'stickers' && editable} extraTools={extraTools} />
       {tool === 'style' ? <StyleLayer ctrl={ctrl} v={v} /> : null}
+      {ctrl.isFree(tool) && editable ? <BlockLayer ctrl={ctrl} v={v} onBlockStyle={onBlockStyle} /> : null}
+      <StickerLayer ctrl={ctrl} store={store} v={v} active={(tool === 'stickers' || ctrl.isFree(tool)) && editable} extraTools={extraTools} />
       <DropGhostView ctrl={ctrl} />
       <DistanceCaption ctrl={ctrl} />
       <NoticeView ctrl={ctrl} />
@@ -286,8 +313,15 @@ function LayoutLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v
     }
   }
 
-  // 動かしている途中
-  if (drag) {
+  if (drag) out.push(...dragMarks(drag, v));
+  void store;
+  return <>{out}</>;
+}
+
+/** ブロックを動かしている途中の印（落としたらこうなる・置ける場所・ゴーストの輪） */
+function dragMarks(drag: NonNullable<Controller['blockDrag']['value']>, v: View): preact.ComponentChildren[] {
+  const out: preact.ComponentChildren[] = [];
+  {
     if (drag.preview) {
       for (const [b, r] of Object.entries(drag.preview) as [BlockId, Rect][]) {
         out.push(<div key={`p-${b}`} class={`${s.preview} ${b === drag.block ? s.previewMe : ''}`} data-ed-preview={b} style={boxStyle(scr(v, r))} />);
@@ -321,7 +355,157 @@ function LayoutLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v
       );
     }
   }
-  void store;
+  return out;
+}
+
+/**
+ * 'free' / 'style' のブロックの印。のせたブロックに、うすい枠・左上の札「⠿ 方法」・左右のふちのつまみ（となりがある側だけ）・
+ * 右下の角のつまみ。クリックで選んだブロックは枠が濃くなり、上に道具の帯（− 文字 10.6mm ＋・スタイル）。
+ */
+function BlockLayer({ ctrl, v, onBlockStyle }: { ctrl: Controller; v: View; onBlockStyle?: (b: BlockId) => void }) {
+  const m = ctrl.metrics.value;
+  const hover = ctrl.hover.value;
+  const hb = ctrl.hoverBlock.value;
+  const sb = ctrl.touchBlock.value;
+  const drag = ctrl.blockDrag.value;
+  const dv = ctrl.divider.value;
+  const sz = ctrl.sizing.value;
+  const owner = ctrl.layoutOwner.value;
+  void ctrl.renderDesign.value;
+  if (!m) return null;
+  const out: preact.ComponentChildren[] = [];
+  if (drag) return <>{dragMarks(drag, v)}</>;
+
+  // 引いている境目（幅を変えている途中）
+  if (dv) {
+    const sp = m.splits[dv.split];
+    if (sp && sp.children[dv.gap + 1]) {
+      const a = sp.children[dv.gap];
+      const b = sp.children[dv.gap + 1];
+      const cx = v.tx + ((a.x + a.w + b.x) / 2) * v.s;
+      const top = v.ty + sp.rect.y * v.s;
+      const h = sp.rect.h * v.s;
+      out.push(<div key="dl" class={`${s.dividerLine} ${dv.atLimit ? s.dividerLineLimit : ''}`} style={{ left: px(cx), top: px(top), height: px(h) }} />);
+      out.push(<div key="dp" class={`${s.divider} ${s.dividerOn} ${s.edgeGrip} ${dv.atLimit ? s.dividerLimit : ''}`} data-ed-divider={`${dv.split}:${dv.gap}`} style={{ left: px(cx), top: px(top + h / 2), height: px(Math.max(24, Math.min(48, h * 0.3))) }} />);
+    }
+    return <>{out}</>;
+  }
+  if (owner) {
+    // ほかの人が動かしている・幅や大きさを変えている: その人の色の枠 +「みつ が大きさを変えています」
+    const act = ctrl.others.value;
+    const mem = ctrl.memberOf(owner);
+    const verb = act?.kind === 'size' ? '大きさを変えています' : act?.kind === 'width' ? '幅を変えています' : '動かしています';
+    const who = mem?.name || 'ほかのメンバー';
+    if (act && m.blocks[act.block]) {
+      const r = scr(v, m.blocks[act.block]!);
+      const color = SUSHI_COLORS[mem?.avatar ?? 'maguro']?.bg ?? '#ff8fa3';
+      out.push(<div key="of" class={s.otherFrame} data-ed-other={act.block} data-owner={owner} data-kind={act.kind} style={{ ...boxStyle(r), '--who': color }} />);
+      out.push(
+        <div key="ot" class={s.otherTag} data-ed-other-tag="" style={{ left: px(r.left + 6), top: px(Math.max(4, r.top - 14)), '--who': color }}>
+          <Avatar kind={mem?.avatar ?? 'maguro'} name={mem?.name} size={22} />
+          {who} が{verb}
+        </div>,
+      );
+    } else {
+      out.push(
+        <div key="lock" class={s.lockPill} data-ed-lock="layout" data-owner={owner} style={{ left: px(v.tx + (ctrl.sheet.value.w * v.s) / 2), top: px(v.ty >= 52 ? v.ty - 44 : Math.max(8, v.ty + 10)) }}>
+          <Avatar kind={mem?.avatar ?? 'maguro'} name={mem?.name} size={28} />
+          {who} が{verb}
+        </div>,
+      );
+    }
+    return <>{out}</>;
+  }
+
+  const show: BlockId[] = [];
+  if (sb && m.blocks[sb]) show.push(sb);
+  if (hb && hb !== sb && m.blocks[hb]) show.push(hb);
+  for (const b of show) {
+    const r = scr(v, m.blocks[b]!);
+    const selected = b === sb;
+    const sizingMe = sz?.block === b;
+    out.push(<div key={`f-${b}`} class={`${s.blockHover} ${selected ? s.blockTouch : ''}`} data-ed-hover={b} data-ed-selected={selected ? '1' : undefined} style={boxStyle(r)} />);
+    if (sizingMe) continue;
+    // 左上の札（つかむ所）
+    const t = ctrl.tagRect(b);
+    if (t) {
+      const on = hover?.kind === 'tag' && hover.block === b;
+      out.push(
+        <div key={`t-${b}`} class={`${s.blockTag} ${on ? s.blockTagOn : ''} ${selected ? s.blockTagSel : ''}`} data-ed-tag={b} style={{ left: px(t.x), top: px(t.y), width: px(t.w), height: px(t.h) }}>
+          <Icon name="grip" size={14} />
+          {ctrl.blockName(b)}
+        </div>,
+      );
+    }
+    // 左右のふち（となりがある側だけ）
+    const e = ctrl.edgesOf(b);
+    for (const [side, g] of [['l', e.left], ['r', e.right]] as const) {
+      if (!g) continue;
+      const sp = m.splits[g.split];
+      if (!sp || !sp.children[g.gap + 1]) continue;
+      const a = sp.children[g.gap];
+      const c = sp.children[g.gap + 1];
+      const cx = v.tx + ((a.x + a.w + c.x) / 2) * v.s;
+      const on = hover?.kind === 'divider' && hover.split === g.split && hover.gap === g.gap;
+      const hh = Math.max(24, Math.min(48, r.height * 0.3));
+      out.push(<div key={`e-${b}-${side}`} class={`${s.divider} ${s.edgeGrip} ${on ? s.dividerOn : ''}`} data-ed-edge={`${b}:${side}`} style={{ left: px(cx), top: px(r.top + r.height / 2), height: px(hh) }} />);
+    }
+    // 右下の角
+    const cp = ctrl.cornerPt(b);
+    if (cp) {
+      const on = hover?.kind === 'corner' && hover.block === b;
+      out.push(<div key={`c-${b}`} class={`${s.corner} ${on ? s.cornerOn : ''}`} data-ed-corner={b} style={{ left: px(cp.x), top: px(cp.y) }} />);
+    }
+  }
+
+  // 大きさを変えている途中の札
+  if (sz && m.blocks[sz.block]) {
+    const cp = ctrl.cornerPt(sz.block);
+    const r = scr(v, m.blocks[sz.block]!);
+    out.push(<div key="szc" class={`${s.corner} ${s.cornerOn}`} style={{ left: px(r.left + r.width), top: px(r.top + r.height) }} />);
+    if (cp) {
+      out.push(
+        <div
+          key="szt"
+          class={`${s.tag} ${s.sizeTag} ${sz.atLimit ? s.sizeTagLimit : ''}`}
+          data-ed-sizing={sz.block}
+          // 角の左上（ブロックの中）に出す。下や右は画面の外になりやすい
+          style={{ left: px(Math.max(8, Math.min(ctrl.vp.value.w - 8, cp.x - 14))), top: px(Math.max(40, Math.min(ctrl.vp.value.h - 8, cp.y - 14))), transform: 'translate(-100%, -100%)' }}
+        >
+          {sz.text}
+          {sz.atLimit === 'min' ? <span class={s.sizeTagNote}>{sz.block === 'kekka' ? 'これ以上小さくできません' : '読める大きさの下限です'}</span> : null}
+          {sz.atLimit === 'max' ? <span class={s.sizeTagNote}>これ以上大きくできません</span> : null}
+        </div>,
+      );
+    }
+  }
+
+  // 選んだブロックの道具の帯
+  if (sb && m.blocks[sb] && !sz) {
+    const r = scr(v, m.blocks[sb]!);
+    const vp = ctrl.vp.value;
+    const top = r.top - 46 >= 6 ? r.top - 46 : Math.min(vp.h - 48, r.top + 22);
+    out.push(
+      <div key="bt" class={`${s.tools} ${s.blockTools}`} data-ed-ui="" data-ed-blocktools={sb} style={{ left: px(r.left + r.width / 2), top: px(top) }} ref={(el) => keepToolsInside(el)}>
+        <button type="button" class={s.toolBtn} data-ed-size="-" onClick={() => ctrl.stepBlockScale(sb, -1)} title={sb === 'kekka' ? '図を小さく' : '文字を小さく'} aria-label={sb === 'kekka' ? '図を小さく' : '文字を小さく'}>
+          <Icon name="minus" size={16} />
+        </button>
+        <span class={s.toolLabel} data-ed-sizelabel="">{ctrl.sizeText(sb)}</span>
+        <button type="button" class={s.toolBtn} data-ed-size="+" onClick={() => ctrl.stepBlockScale(sb, 1)} title={sb === 'kekka' ? '図を大きく' : '文字を大きく'} aria-label={sb === 'kekka' ? '図を大きく' : '文字を大きく'}>
+          <Icon name="plus" size={16} />
+        </button>
+        {onBlockStyle ? (
+          <>
+            <span class={s.toolSep} aria-hidden="true" />
+            <button type="button" class={s.toolBtn} data-ed-blockstyle={sb} onClick={() => onBlockStyle(sb)}>
+              <Icon name="sparkle" size={16} />
+              スタイル
+            </button>
+          </>
+        ) : null}
+      </div>,
+    );
+  }
   return <>{out}</>;
 }
 
@@ -419,7 +603,7 @@ function StickerLayer({ ctrl, store, v, active, extraTools }: { ctrl: Controller
       const vp = ctrl.vp.value;
       const by = Math.min(vp.h - 48, v.ty + (b.cy + half) * v.s + 14);
       out.push(
-        <div key="tools" class={s.tools} data-ed-ui="" style={{ left: px(cx), top: px(by) }}>
+        <div key="tools" class={s.tools} data-ed-ui="" style={{ left: px(cx), top: px(by) }} ref={(el) => keepToolsInside(el)}>
           {safeTools(extraTools, sel).map((t) => (
             <button type="button" key={t.id} class={s.toolBtn} data-ed-tool={t.id} onClick={() => t.onClick()}>
               {t.icon ? <Icon name={t.icon} size={16} /> : null}

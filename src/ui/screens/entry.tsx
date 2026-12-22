@@ -4,7 +4,6 @@ import { SUSHI_AVATARS, SUSHI_LABEL, type SushiAvatar } from '../../contracts/ro
 import { Sushi } from '../art/sushi.tsx';
 import { Button } from '../primitives/Button.tsx';
 import { TextField, countChars } from '../primitives/inputs.tsx';
-import { PROMISES } from '../guide/HelpSheet.tsx';
 import s from './screens.module.css';
 
 /** 粘土の白いお皿（すしが並ぶ台）。CSS で描く */
@@ -56,22 +55,6 @@ export function PromiseText({ text }: { text: string }) {
         </span>
       )}
     </span>
-  );
-}
-
-/** 3 つの約束（入る画面の左。ヘルプと同じ文。番号は、ミントの輪に数字） */
-function Promises() {
-  return (
-    <ol class={s.promises}>
-      {PROMISES.map((p, i) => (
-        <li key={p}>
-          <span class={s.promiseNo} aria-hidden="true">
-            {i + 1}
-          </span>
-          <PromiseText text={p} />
-        </li>
-      ))}
-    </ol>
   );
 }
 
@@ -131,12 +114,14 @@ export interface JoinScreenProps {
   busy?: boolean;
   /** ルームの名前など、上に小さく */
   roomNote?: string;
+  /** 練習用のルームのときの 1 行（カードの下に、いつも見える形で） */
+  practiceNote?: string;
 }
 
 const PLATE5: SushiAvatar[] = ['maguro', 'ebi', 'tamago', 'ikura', 'kappa'];
 
 /** 入る画面。左に 3 つの約束、右に名前とアイコン。選んだアイコンが、お皿のまんなかに乗る */
-export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy, roomNote }: JoinScreenProps) {
+export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy, roomNote, practiceNote }: JoinScreenProps) {
   const n = countChars(name.trim());
   const ready = n > 0 && n <= NAME_MAX && !!avatar && !taken[avatar];
   const missing = !avatar ? 'アイコンを1つ選んでください' : n === 0 ? '名前を入力してください' : n > NAME_MAX ? `名前は${NAME_MAX}文字までです` : '';
@@ -150,7 +135,8 @@ export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy
             すしーず<span class={s.brandSub}>ポスター工房</span>
           </h1>
           <Plate kinds={PLATE5} big={avatar} />
-          <Promises />
+          {/* 入ったあとの「はじめのカード」（役 P）が、できることを言う。ここは 1 行だけ（同じことを 2 回言わない） */}
+          <p class={s.joinPitch}>みんなで1枚のポスターのデザインを決めます。名前とアイコンを選ぶと、すぐ始められます</p>
         </section>
         <form
           class={s.joinCard}
@@ -207,6 +193,11 @@ export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy
           <Button type="submit" variant="primary" size="lg" block disabled={!ready} busy={busy} class={s.joinGo} data-testid="join-submit">
             {ready ? '参加する' : missing}
           </Button>
+          {practiceNote && (
+            <p class={s.practiceNote} data-testid="practice-note">
+              {practiceNote}
+            </p>
+          )}
         </form>
       </div>
     </div>

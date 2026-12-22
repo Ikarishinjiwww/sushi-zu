@@ -608,3 +608,113 @@
   margin: 0 3px;
   background: var(--ui-hair);
 }
+
+/* ───── 'free' のブロックの印（のせる → うすい枠・札・つまみ。選ぶ → 濃い枠 + 道具の帯） ───── */
+/* 左上の札「⠿ 方法」: つかむ所。上のふちにまたがる（見出しの文字をかくしすぎない） */
+.blockTag {
+  position: absolute;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 10px 0 7px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-surface, #fff);
+  color: var(--ed-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1.5px var(--ed-ink-soft), var(--ui-lift-2);
+  animation: tagIn var(--ui-d-fast, 120ms) var(--ui-ease, ease-out) both;
+}
+.blockTagOn,
+.blockTagSel {
+  background: var(--ed-ink);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--ed-halo), var(--ui-lift-2);
+}
+@keyframes tagIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+/* 左右のふちのつまみ: いつもの境目の印を、ブロックのふちで濃く・太く */
+.edgeGrip {
+  width: 8px;
+  opacity: 0.85;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--ed-halo), var(--ui-lift-2);
+}
+/* 右下の角のつまみ（大きさ） */
+.corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  border-radius: 5px;
+  background: var(--ui-surface, #fff);
+  border: 3px solid var(--ed-ink);
+  box-shadow: 0 0 0 1.5px var(--ed-halo), var(--ui-lift-2);
+  transition: transform var(--ui-d-fast, 120ms) var(--ui-ease);
+}
+.cornerOn {
+  transform: translate(-50%, -50%) scale(1.25);
+  background: var(--ed-ink);
+}
+.sizeTag {
+  height: auto;
+  min-height: 28px;
+  padding: 4px 11px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sizeTagLimit {
+  box-shadow: 0 0 0 2px var(--ui-warn-fill, #ffd95a), var(--ui-lift-2);
+}
+.sizeTagNote {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-ink-2, #59607a);
+}
+.blockTools {
+  align-items: center;
+}
+.toolLabel {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  min-width: 92px;
+  justify-content: center;
+  font-size: var(--ui-fs-12, 12.5px);
+  font-weight: 700;
+  color: var(--ui-ink, #2a2f45);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* ほかの人が動かしている・大きさを変えているブロック（その人の色） */
+.otherFrame {
+  position: absolute;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 4px var(--who, #ff8fa3);
+  pointer-events: none;
+}
+.otherTag {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 3px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-ink, #2a2f45);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 0 0 2px var(--who, #ff8fa3), var(--ui-lift-2);
+}

@@ -17,6 +17,7 @@ import type { AppContextX } from '../context.ts';
 import { overflowCm } from '../panels/narabe/fix.ts';
 import { applyPlanKnobs, planFor, planKey } from '../panels/narabe/plan.ts';
 import { historyLabel } from './legacy.ts';
+import { undoMine } from './undoMark.ts';
 
 /** 操作のあとで、はみ出しを見に行く時間（ms）。これより古い操作のせいにはしない */
 export const NUDGE_WINDOW_MS = 8000;
@@ -77,13 +78,37 @@ export function watchOverflow(ctx: AppContextX): () => void {
     told.add(`${h.id}:${h.label}`);
     if (ctx.panel.peek() === 'narabe') return;
     const canFix = store.canEdit.peek();
-    // 押すまでに答えが出ているように、先に探しはじめる（「ならべる」の札と同じ答えを使う）
-    if (canFix) void planFor(ctx, store.design.peek());
+    const text = nudgeText(h.label, m.overflowY);
+    const key = `overflow:${h.id}`;
+    const entry = h;
     ctx.toast({
-      text: nudgeText(h.label, m.overflowY),
+      text,
       tone: 'warn',
       ttl: 9000,
+      key,
       action: canFix ? { label: 'はみ出しを自動調整', run: () => void runFitFromNudge(ctx) } : undefined,
     });
+    // 押すまでに答えが出ているように、先に探しはじめる（「ならべる」の札と同じ答えを使う）。
+    // 自動調整では収まらないと分かったら、同じお知らせのボタンを〔元に戻す〕に替える（自分の変更なので、戻すのがいちばん近い道）
+    if (canFix) {
+      const d0 = store.design.peek();
+      void planFor(ctx, d0).then((plan) => {
+        if (planKey(store.design.peek()) !== planKey(d0)) return;
+        if (plan && plan.fits && plan.changes.length > 0) return;
+        if (!ctx.toasts.peek().some((t) => (t as { key?: string }).key === key)) return;
+        ctx.toast({
+          text,
+          tone: 'warn',
+          ttl: 9000,
+          key,
+          action: {
+            label: '元に戻す',
+            run: () => {
+              if (store.history.peek()[0]?.id !== entry.id || !undoMine(store)) ctx.panel.value = 'narabe';
+            },
+          },
+        });
+      });
+    }
   });
 }

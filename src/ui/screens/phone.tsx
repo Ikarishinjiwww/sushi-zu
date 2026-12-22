@@ -4,37 +4,33 @@ import { Icon } from '../art/icons.tsx';
 import { Button, IconButton } from '../primitives/Button.tsx';
 import { Segmented, TextField } from '../primitives/inputs.tsx';
 import { Sushi } from '../art/sushi.tsx';
-import { MISSIONS, type MissionId } from '../../contracts/room.ts';
+import type { MissionId } from '../../contracts/room.ts';
 import s from './screens.module.css';
 
 export interface PhoneBarProps {
   me: { kind: SushiAvatar; name: string };
-  mission: MissionId;
+  /** もう使わない（タブはスマホでは出さない）。古い呼び方のために残す */
+  mission?: MissionId;
   right?: ComponentChildren;
   /** 「？」（使い方）を押したとき。無ければ出さない */
   onHelp?: () => void;
-  /** 下の行の代わりに出す 1 行（パソコンにつないだスマホの「みどりさんのスマホ」など） */
+  /** 名前の下の 1 行（パソコンにつないだスマホの「みどりさんのスマホ」など） */
   sub?: string;
 }
 
 /**
- * スマホの上の帯: 左に自分のアイコン（1 つだけ）、まんなかにいまのステップ、右に「？」（使い方）。
- * （前は左右に同じアイコンが 2 つ並んでいた）
+ * スマホの上の帯: 左に自分のアイコン（1 つだけ）、まんなかに自分の名前（と 1 行）、右に「？」（使い方）。
+ * ステップの名前と説明は出さない（タブは順番に進むものではなくなった）
  */
-export function PhoneBar({ me, mission, right, onHelp, sub }: PhoneBarProps) {
-  const i = Math.max(0, MISSIONS.findIndex((x) => x.id === mission));
-  const m = MISSIONS[i] ?? MISSIONS[0]!;
+export function PhoneBar({ me, right, onHelp, sub }: PhoneBarProps) {
   return (
     <header class={s.phoneBar}>
-      <span class={s.phoneBead} role="img" aria-label={`あなた：${me.name}`} title={me.name}>
+      <span class={s.phoneBead} aria-hidden="true">
         <Sushi kind={me.kind} size={38} />
       </span>
       <span class={s.phoneBarTitle}>
-        <span class={s.phoneBarName}>
-          <span class={s.phoneStepNo}>{`ステップ${i + 1}/${MISSIONS.length}`}</span>
-          {m.name}
-        </span>
-        <span class={s.phoneBarSub}>{sub ?? m.goal}</span>
+        <span class={s.phoneBarName}>{me.name}</span>
+        <span class={s.phoneBarSub}>{sub ?? 'すしーず ポスター工房'}</span>
       </span>
       {right}
       {onHelp && <IconButton icon="help" label="使い方" onClick={onHelp} data-testid="phone-help" />}

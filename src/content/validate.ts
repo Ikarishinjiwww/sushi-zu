@@ -438,6 +438,13 @@ export function validatePack(json: unknown): ValidateResult {
       }
       if (Object.keys(out).length) pack.byOrientation = out;
     }
+    if (o.art !== undefined) {
+      const ao = obj(o.art, 'art');
+      if (ao.examples !== undefined) {
+        const ex = arr(ao.examples, 'art.examples', 0, 8).map((x, i) => str(x, `art.examples[${i}]`, { min: 1, max: 12 }));
+        pack.art = { examples: ex };
+      } else pack.art = {};
+    }
     return { ok: true, pack };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, reason: e.message };

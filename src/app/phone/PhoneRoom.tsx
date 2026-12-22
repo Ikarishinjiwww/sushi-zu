@@ -14,6 +14,7 @@ const MISSION_IDS: readonly MissionId[] = MISSIONS.map((m) => m.id);
 import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { TitleSample, useDecided, useTitleVotes } from '../panels/daimoku/index.tsx';
+import { isTitleDecided } from '../guide/facts.ts';
 import { loadCutoutSheet, type CutoutSheetProps } from '../seams.ts';
 import { posterAssets, withPreview } from '../stage/Fallback.tsx';
 import { toKitToast } from '../stage/StageArea.tsx';
@@ -64,14 +65,11 @@ export function PhoneRoom({ ctx }: { ctx: AppContextX }) {
 }
 
 /**
- * スマホのはじめの画面。1 画面に 1 つのことを大きく（ステップで変える）:
- *   集合・イラスト … いちばん上に大きな「イラストを撮影」（スマホを使う、いちばんの理由）
- *   タイトル     … ポスター → 投票（自分の票を入れる）。撮影は下に小さく
- *   そのほか     … ポスターを見る。撮影は下に小さく
+ * スマホのはじめの画面（タブもステップも無い。1 枚にまとめる）:
+ *   つないだスマホ（その人のカメラ）… 大きな「イラストを撮影」と、ポスター
+ *   スマホだけのメンバー … ポスター →〔イラストを撮影〕→（まだ決まっていなければ）タイトルと用紙の向きの投票
  */
-const SHOOT_FIRST: readonly MissionId[] = ['lobby', 'sushi'];
-
-function PhoneMain({ ctx, me, mission, locked, companion, onShoot, onHelp }: { ctx: AppContextX; me: { kind: SushiAvatar; name: string }; mission: MissionId; locked: boolean; companion: boolean; onShoot: () => void; onHelp: () => void }) {
+function PhoneMain({ ctx, me, locked, companion, onShoot, onHelp }: { ctx: AppContextX; me: { kind: SushiAvatar; name: string }; mission: MissionId; locked: boolean; companion: boolean; onShoot: () => void; onHelp: () => void }) {
   const blocked = locked ? 'ホストがロック中です。編集はできません' : undefined;
   const sheet = (
     <ErrorBoundary where="phone:sheet">
@@ -81,33 +79,106 @@ function PhoneMain({ ctx, me, mission, locked, companion, onShoot, onHelp }: { c
       </PhoneSection>
     </ErrorBoundary>
   );
-  // つないだスマホは、どのステップでも撮影がいちばん上（投票はパソコンでする）
-  if (SHOOT_FIRST.includes(mission) || companion) {
+  if (companion) {
     return (
-      <PhoneHome me={me} mission={mission} onShoot={onShoot} shootBlocked={blocked} onHelp={onHelp} sub={companion ? `${me.name}さんのスマホ` : undefined}>
+      <PhoneHome me={me} mission="sushi" onShoot={onShoot} shootBlocked={blocked} onHelp={onHelp} sub={`${me.name}さんのスマホ`}>
         {sheet}
       </PhoneHome>
     );
   }
+  const title = decidedLine(ctx, 'daimoku');
+  const orient = decidedLine(ctx, 'narabe');
   return (
     <div class={ph.page} data-testid="phone-home">
-      <PhoneBar me={me} mission={mission} onHelp={onHelp} />
+      <PhoneBar me={me} onHelp={onHelp} />
       <div class={ph.body}>
         {sheet}
-        {mission === 'daimoku' && (
+        <div class={ph.shoot}>
+          <Button variant="primary" size="lg" block icon={locked ? 'lock' : 'camera'} disabled={locked} onClick={onShoot} data-testid="shoot">
+            イラストを撮影
+          </Button>
+          {blocked ? <p class={ph.blocked}>{blocked}</p> : <p class={ph.shootNote}>紙に描いた絵を撮ると、まわりを切り抜いてイラスト一覧に追加します</p>}
+        </div>
+        {title ? (
+          <p class={ph.decided} role="status" data-testid="phone-decided">
+            <Icon name="check" size={16} stroke={3} />
+            {title}
+          </p>
+        ) : (
           <ErrorBoundary where="phone:vote">
             <PhoneVote ctx={ctx} />
           </ErrorBoundary>
         )}
-        <div class={ph.shoot}>
-          <Button variant="plain" size="lg" block icon={locked ? 'lock' : 'camera'} disabled={locked} onClick={onShoot} data-testid="shoot">
-            イラストを撮影
-          </Button>
-          {blocked && <p class={ph.blocked}>{blocked}</p>}
-        </div>
+        {orient ? (
+          <p class={ph.decided} role="status" data-testid="phone-decided-orientation">
+            <Icon name="check" size={16} stroke={3} />
+            {orient}
+          </p>
+        ) : (
+          <ErrorBoundary where="phone:orient">
+            <PhoneOrientVote ctx={ctx} />
+          </ErrorBoundary>
+        )}
       </div>
     </div>
   );
+}
+
+/** 用紙の向きの投票（スマホ）。押すと自分の票、もう一度押すと取り消す */
+function PhoneOrientVote({ ctx }: { ctx: AppContextX }) {
+  const { store } = ctx;
+  const { counts, mine } = useComputed(() => {
+    const votes = store.votes.value.orientation ?? {};
+    const ids = new Set(store.members.value.map((m) => m.uid));
+    const c: Record<'landscape' | 'portrait', number> = { landscape: 0, portrait: 0 };
+    for (const [uid, v] of Object.entries(votes)) if (ids.has(uid) && (v === 'landscape' || v === 'portrait')) c[v] += 1;
+    const my = votes[store.uid];
+    return { counts: c, mine: my === 'landscape' || my === 'portrait' ? my : null };
+  }).value;
+  const now = store.design.value.orientation;
+  return (
+    <PhoneSection title="用紙の向きに投票">
+      <div class={ph.orient} role="group" aria-label="用紙の向き">
+        {(['landscape', 'portrait'] as const).map((o) => (
+          <button
+            type="button"
+            class={ph.orientCard}
+            aria-pressed={mine === o ? 'true' : 'false'}
+            onClick={() => store.vote('orientation', mine === o ? null : o)}
+            data-testid={`phone-orient-${o}`}
+            key={o}
+          >
+            <span class={ph.orientPaper} data-o={o} aria-hidden="true" />
+            <span class={ph.orientName}>{o === 'landscape' ? '横向き' : '縦向き'}</span>
+            <span class={ph.orientMeta}>
+              {counts[o]}票{now === o ? '・いまの向き' : ''}
+            </span>
+            <span class={ph.orientAct}>{mine === o ? '投票済み' : '投票する'}</span>
+          </button>
+        ))}
+      </div>
+    </PhoneSection>
+  );
+}
+
+/**
+ * いまのステップで決まったことの 1 行（決まっていなければ null）。
+ * タイトル: パソコンと同じ isTitleDecided（決定の記録が、いまの案と同じ）。向き: 決定の記録がある（orientationDecidedNow と同じ決まり）
+ */
+export function decidedLine(ctx: AppContextX, mission: MissionId): string | null {
+  try {
+    if (mission === 'daimoku' && isTitleDecided(ctx)) {
+      const id = ctx.store.design.value.titleVariant;
+      const v = ctx.packs.pack.value.blocks.title.variants.find((x) => x.id === id);
+      return v ? `タイトルは「${v.label}」に決まりました` : 'タイトルが決まりました';
+    }
+    if (mission === 'narabe' && ctx.store.meta.value?.decided?.orientation) {
+      return `用紙の向きは「${ctx.store.design.value.orientation === 'portrait' ? '縦向き' : '横向き'}」に決まりました`;
+    }
+  } catch {
+    /* 分からなければ、いつもの形 */
+  }
+  return null;
 }
 
 /** 絵を送ったあとの届きぐあい: 「おくっています…」→「とどいた」、8 秒こえたら「つながりが弱い」 */

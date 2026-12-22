@@ -25,6 +25,8 @@ function orderOf(uid: string, joinedAt: number): number {
 export function useMemberViews(store: RoomStore): MemberView[] {
   return useComputed(() => {
     const host = store.meta.value?.hostUid ?? '';
+    // 自分のパソコンに出た QR でつないだスマホ（store.members には入らない。owner がつないだ人）
+    const cams = new Set((store.companions?.value ?? []).map((c) => c.owner).filter((x): x is string => !!x));
     const list = [...store.members.value].sort((a, b) => orderOf(a.uid, a.joinedAt) - orderOf(b.uid, b.joinedAt) || (a.uid < b.uid ? -1 : 1));
     return list.map((m) => ({
       uid: m.uid,
@@ -33,6 +35,7 @@ export function useMemberViews(store: RoomStore): MemberView[] {
       device: m.device,
       host: m.uid === host,
       me: m.uid === store.uid,
+      camera: cams.has(m.uid),
     }));
   }).value;
 }
