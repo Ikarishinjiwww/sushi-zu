@@ -31,6 +31,9 @@ var e=`{
           ".write": "$room.length >= 16 && newData.exists()",
           ".validate": "newData.hasChildren()",
           "layout": { ".validate": "newData.isString() && newData.val().length <= 20000" },
+          "jobs": {
+            "$job": { ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 64" }
+          },
           "blockScale": {
             "$block": { ".validate": "newData.isNumber() && newData.val() >= 0.5 && newData.val() <= 2" }
           },
