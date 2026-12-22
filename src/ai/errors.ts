@@ -77,6 +77,9 @@ export const SAY = {
   'no-arrange': 'この用紙では、うまく並べられませんでした。言葉を変えて、もう一度お試しください',
 } as const satisfies Record<FailureCode, string>;
 
+/** キーを入れ直す前に始めたリクエストが、つながりの問題で失敗したとき（いまのキーの問題ではないので、キーのことは言わない） */
+export const STALE_SAY = 'うまくいきませんでした。もう一度リクエストしてください';
+
 /** 何が来ても、画面に出せる一文にする */
 export function friendly(e: unknown): string {
   if (e instanceof AiFailure) return SAY[e.code];

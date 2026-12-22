@@ -6,7 +6,8 @@
  * どちらも、読む → 書くの順を 1 回だけ。行ごとの読み書きの往復はしない。ResizeObserver も使わない。
  *
  * DOM の約束（poster.css と描く部品が守る）:
- *   [data-fg]          行のまとまり。--fit（文字の倍率）をここに書く。[data-fit-min] があれば、その下限
+ *   [data-fg]          行のまとまり。--fit（文字の倍率）をここに書く。[data-fit-min] があれば、その下限。
+ *                      [data-fit-wrap] があれば、下限でも入らず折り返すときの倍率
  *   [data-fit]         1行に収める行（display:block, white-space:nowrap）。中に .p-fi（inline）が 1 つ
  *   [data-card]        図のカード。--cf（中身ぜんたいの倍率）をここに書く。中身は .p-card-in
  *   [data-stack]       横にならべた列（cols）。下限まで縮めても収まらない行があれば、data-stacked を付けて縦に積む
@@ -124,6 +125,14 @@ export function fitPass(root: HTMLElement): FitStats {
     const floor = floorOf(r, c);
     groupMin.set(r.group, floor);
     groupFit.set(r.group, Math.min(groupFit.get(r.group) ?? 1, Math.max(floor, round3(want))));
+  }
+  // 下限まで縮めても入らず折り返すまとまり: 縮めたまま折ると、小さい字が何行にもなる。
+  // [data-fit-wrap] があれば、折ると決めたときはその倍率に戻す（題: 遠くから読める大きさ）
+  for (const r of reads) {
+    const wrap = parseFloat(r.group.getAttribute('data-fit-wrap') ?? '');
+    if (!Number.isFinite(wrap) || (need.get(r.el) ?? 1) >= (groupMin.get(r.group) ?? FIT_MIN) - 1e-6) continue;
+    groupFit.set(r.group, Math.min(1, wrap));
+    groupMin.set(r.group, Math.min(1, wrap));
   }
   // ── 書く
   let shrunk = 0;

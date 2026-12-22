@@ -14,6 +14,7 @@
  *     layout                   文字列（LayoutNode を JSON.stringify したもの。丸ごと置きかえる）
  *     theme                    ThemeTokens（丸ごと置きかえる）
  *     stickers/{id}            Sticker（1 枚ずつ）
+ *     edits/{鍵}               SealedEdit        文の直し（招待リンクの鍵で封をしたもの。src/contracts/edits.ts）
  *   votes/{topic}/{uid}        VoteValue         題目・たてよこの投票
  *   likes/{targetId}/{uid}     true              テーマ・絵への「いいね」
  *   assets/{assetId}           AssetMeta         絵の一覧（小さい見本つき）
@@ -41,6 +42,7 @@
  */
 import type { DesignState } from './design.ts';
 import type { TitleVariantId } from './content.ts';
+import type { SealedEdit } from './edits.ts';
 
 /** すしの種類（アバターとカーソル）。部屋の中で重ならないように選ぶ */
 export const SUSHI_AVATARS = ['maguro', 'ebi', 'tamago', 'ikura', 'kappa', 'salmon', 'ika', 'anago'] as const;
@@ -112,6 +114,8 @@ export interface Member {
   owner?: string;
   /** いま開いているタブ（自分の画面だけのもの。だれがどこにいるかを見せる。切断でメンバーの記録ごと消える） */
   tab?: MissionId;
+  /** いま文を直している所（'toi' などのブロック id か 'title/ketsuron'。中身の文字は入れない） */
+  text?: string;
 }
 
 export interface Cursor {
@@ -146,7 +150,8 @@ export interface Snapshot {
 
 export interface HistoryEntry {
   id: string;
-  kind: 'theme' | 'layout' | 'restore' | 'title' | 'size' | 'flag';
+  /** art = 絵を置く・外す・場所に入れる/外す（1 回 1 件。続けてもまとめない） */
+  kind: 'theme' | 'layout' | 'restore' | 'title' | 'size' | 'flag' | 'art' | 'text';
   /** 表示用の短い説明（「ふんいきを のれん に変えた」など） */
   label: string;
   by: string;
@@ -167,8 +172,13 @@ export interface HistoryEntry {
    * 無い記録（古い形）は、ふつうの欄だけをもどし、絵と場所にはさわらない。
    */
   after?: string;
+  /**
+   * 文の直し（kind 'text'）: 直しの鍵ごとの、変える前（封をしたまま。null = 無かった）と、変えたあとの封の iv（null = 消した）。
+   * 中身の文字は、ここにも label にも入らない
+   */
+  texts?: Record<string, { b: SealedEdit | null; a: string | null }>;
 }
-export const HISTORY_KEEP = 20;
+export const HISTORY_KEEP = 40;
 
 /** 絵のふんいき。最初に選ばれた絵のふんいきを部屋のふんいきにして、あとの絵をそろえる */
 export interface ArtStyle {
@@ -183,6 +193,8 @@ export interface ArtStyle {
    * anchorAssetId が無い（または消された）あいだは、この見本（public/art-styles/ref/<id>.webp）にそろえて描く。
    */
   sampleId?: string;
+  /** 変えた人の uid */
+  by?: string;
   at: number;
 }
 
@@ -212,6 +224,9 @@ export const P = {
   slots: 'design/slots',
   stickers: 'design/stickers',
   sticker: (id: string) => `design/stickers/${id}`,
+  /** 文の直し（封をしたもの。鍵は path の / を | にしたもの）。design の下に置く理由は contracts/edits.ts */
+  edits: 'design/edits',
+  edit: (key: string) => `design/edits/${key}`,
   votes: 'votes',
   vote: (topic: VoteTopic, uid: string) => `votes/${topic}/${uid}`,
   likes: 'likes',

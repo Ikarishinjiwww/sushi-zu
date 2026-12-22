@@ -35,4 +35,5 @@ export { AskResults, type AskResultsProps } from './AskResults.tsx';
 export { optionLikeId } from './logic.ts';
 
 export { AskDock, askDraft, EXAMPLES as ASK_EXAMPLES } from './AskDock.tsx';
+export { StylePick } from './StylePick.tsx';
 export { AskBoard } from './AskBoard.tsx';

@@ -52,6 +52,58 @@ async function settle(root: HTMLElement): Promise<void> {
   );
 }
 
+/**
+ * 線の絵・スタンプ（色の箱を mask で切り抜いて描く: Art.tsx）を、色を塗った画像に置きかえる。
+ * PDF では箱と mask の端がぴったり重なり、端の 1 画素が切り残されて、まわりに細い線が出る（12/22 の T-09）。
+ * 画像なら箱そのものが無いので、出ようがない。うまくいかなければ、箱を少し内側に切って、もとの描き方のまま刷る。
+ */
+async function bakeMasks(root: HTMLElement): Promise<void> {
+  const done = new Map<string, Promise<string | null>>();
+  const bake = (src: string, color: string): Promise<string | null> => {
+    const key = `${color}|${src}`;
+    const hit = done.get(key);
+    if (hit) return hit;
+    const p = (async () => {
+      try {
+        const img = new Image();
+        img.src = src;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        const g = c.getContext('2d');
+        if (!g || !(c.width > 0 && c.height > 0)) return null;
+        g.drawImage(img, 0, 0);
+        g.globalCompositeOperation = 'source-in';
+        g.fillStyle = color;
+        g.fillRect(0, 0, c.width, c.height);
+        return c.toDataURL('image/png');
+      } catch {
+        return null;
+      }
+    })();
+    done.set(key, p);
+    return p;
+  };
+  await Promise.all(
+    Array.from(root.querySelectorAll<HTMLElement>('.p-lineart')).map(async (el) => {
+      const m = /^url\((["']?)([\s\S]*)\1\)$/.exec((el.style.maskImage || el.style.webkitMaskImage || '').trim());
+      const cs = getComputedStyle(el);
+      const out = m ? await bake(m[2], cs.backgroundColor) : null;
+      if (!out) {
+        el.style.clipPath = 'inset(2px)';
+        return;
+      }
+      const img = document.createElement('img');
+      img.className = 'p-art';
+      img.alt = '';
+      img.src = out;
+      img.style.cssText = `display:block;width:100%;height:100%;object-fit:${el.classList.contains('p-lineart-fill') ? 'fill' : 'contain'};object-position:${el.parentElement?.classList.contains('p-place-art') ? 'left top' : 'center'};`;
+      el.replaceWith(img);
+    }),
+  );
+}
+
 /** 印刷の準備（複製を置き、@page を足す）。片づける関数を返す */
 export async function preparePrint(el: HTMLElement, orientation: Orientation): Promise<() => void> {
   document.querySelectorAll(`.${HOST}, style[data-p-print]`).forEach((n) => n.remove());
@@ -75,6 +127,7 @@ export async function preparePrint(el: HTMLElement, orientation: Orientation): P
   host.appendChild(clone);
   document.head.appendChild(style);
   document.body.appendChild(host);
+  await bakeMasks(host);
   await settle(host);
   let done = false;
   return () => {

@@ -9,7 +9,7 @@ import s from './guide.module.css';
 
 /** 大事なこと（はじめての札と同じこと） */
 export const PROMISES: readonly string[] = [
-  '文章の内容は変わりません。変えられるのは、並べ方・大きさ・色・フォント・イラストです',
+  '文の気になるところは、だれでも直せます。もとの文にはいつでも戻せます',
   '誰かが変更すると、全員のポスターに反映されます。「元に戻す」でいつでも戻せます',
   'タブは、どれからでも開けます',
 ];
@@ -20,6 +20,7 @@ export const HELP_HOW: readonly { name: string; line: string }[] = [
   { name: 'プレビュー', line: 'スタイルや案のカードにカーソルを合わせると、自分の画面だけで試せます。クリックすると、全員のポスターに反映されます' },
   { name: 'ブロックを動かす', line: 'ドラッグして動かします。ほかのブロックの上で離すと、入れ替わります' },
   { name: '幅と大きさを変える', line: '左右の端をドラッグすると幅が、角をドラッグすると文字の大きさが変わります' },
+  { name: '文を直す', line: 'ブロックを選んで「文を直す」をクリックします。タイトルは、タイトルのタブで直したり、自分たちの案を書いたりできます。協力者の言葉は変更できません' },
   { name: 'はみ出したとき', line: 'ポスターの左下に出るボタンで、用紙に収められます' },
 ];
 
@@ -90,7 +91,8 @@ export function HelpSheet({ open, onClose, steps = HELP_STEPS, isHost, promises 
             <li key={st.no}>
               <span class={s.helpStepBody}>
                 <span class={s.helpStepName}>{st.name}</span>
-                <span class={s.helpStepLine}>{st.line}</span>
+                {/* PDF を作れるのはホストだけ（仕上げのタブの 1 行と同じ文） */}
+                <span class={s.helpStepLine}>{st.no === 5 && !isHost ? '印刷の前に確認します。PDFはホストが作成します' : st.line}</span>
               </span>
             </li>
           ))}

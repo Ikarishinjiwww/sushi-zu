@@ -22,6 +22,7 @@ import { measure } from './measure.ts';
 import { Paper } from './Paper.tsx';
 import { roughPolyline } from './rough.ts';
 import { Stickers } from './Stickers.tsx';
+import { packWithSushi } from './rich.ts';
 import { TextBlock } from './TextBlock.tsx';
 import { blockTypeScale, themeAttrs, themeVars } from './theme.ts';
 import { Title } from './Title.tsx';
@@ -181,7 +182,10 @@ function nextFrame(cb: () => void): () => void {
 export function Poster(props: PosterProps) {
   const { pack: packIn, design, assets, mode, onMetrics, uncounted, onSettled, settleToken = 0, transientLayout = false } = props as PosterInternalProps;
   // 向きごとの差しかえ（内容包の byOrientation）を当てた、その向きで描く内容。差しかえが無ければ同じ参照のまま
-  const pack = packFor(packIn, design.orientation);
+  // 協力者のすしの呼び名は、この部屋で選んだもの（無ければ内容包の初めの値）
+  const sushi = design.sushiNames;
+  const oriented = packFor(packIn, design.orientation);
+  const pack = useMemo(() => packWithSushi(oriented, { sushiNames: sushi }), [oriented, sushi?.A, sushi?.B, sushi?.C]);
   const minW = useMemo(() => ({ kekka: blockMinWidth('kekka', pack) }), [pack]);
   const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
   const rootRef = useRef<HTMLDivElement>(null);
@@ -338,7 +342,7 @@ export function Poster(props: PosterProps) {
       const metrics: PosterMetrics = {
         ...m.metrics,
         figureScale: figScale,
-        fit: { shrunk: stats.shrunk + stats.cardsShrunk, broken: stats.broken + stats.cardsOver.length },
+        fit: { shrunk: stats.shrunk + stats.cardsShrunk, broken: stats.broken + stats.cardsOver.length, titleBroken: !!root.querySelector('.p-h1 [data-fit="broken"]') },
         fontsReady,
       };
       lastFit.current = metrics.fit;

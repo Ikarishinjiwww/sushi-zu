@@ -356,7 +356,7 @@ export function RoomBar({
   const coins = members.filter((p) => p.device !== 'phone' || p.me);
   const shown = coins.slice(0, 6);
   const rest = members.length - shown.length;
-  const undoText = canUndo ? undoHint ?? '1つ前の状態に戻す' : undoBlocked ?? '元に戻せる操作がありません';
+  const undoText = canUndo ? undoHint ?? '1つ前の状態に戻す' : undoBlocked ?? '元に戻せる自分の変更はありません';
   const undoSoft = !canUndo && !!onUndoBlocked;
   return (
     <header class={cx(s.bar, isHost && s.barHost, cls)} data-testid="room-bar">

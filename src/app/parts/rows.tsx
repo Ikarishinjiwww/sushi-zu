@@ -54,7 +54,7 @@ export interface FontGroupView {
 }
 
 export type Row =
-  | { kind: 'tiles'; id: string; label: string; tiles: Tile[] }
+  | { kind: 'tiles'; id: string; label: string; /** 上の切りかえに出す短い名前（無ければ label） */ short?: string; tiles: Tile[] }
   | { kind: 'fonts'; id: string; label: string; groups: FontGroupView[]; current: FontId }
   | { kind: 'colors'; id: string; label: string; roles: PaletteRole[] }
   | { kind: 'size'; id: string; label: string };
@@ -92,15 +92,26 @@ export function fontGroupOf(f: FontId): FontGroupId {
 export const FONT_NAMES = Object.fromEntries(Object.entries(FONTS).map(([id, f]) => [id, f.family])) as Record<FontId, string>;
 
 export const ROLE_NAMES: Record<PaletteRole, string> = {
-  paper: '背景',
+  paper: '紙',
   ink: '文字',
-  accent: 'アクセント',
+  accent: '強調',
   mark: 'マーカー',
   soft: '薄い色',
   line: '線',
-  ground: '台紙',
+  ground: 'ブロックの外側',
   ground2: 'グラデーションの色',
 };
+
+/** 小さな丸で見くらべて、見分けがつかないほど近い色か（目の感じ方に近い重みをつけた RGB の差） */
+function looksSame(a: string, b: string): boolean {
+  const rgb = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [r1, g1, b1] = rgb(a) as [number, number, number];
+  const [r2, g2, b2] = rgb(b) as [number, number, number];
+  const rm = (r1 + r2) / 2;
+  const d = Math.sqrt((2 + rm / 256) * (r1 - r2) ** 2 + 4 * (g1 - g2) ** 2 + (2 + (255 - rm) / 256) * (b1 - b2) ** 2);
+  // 明るい色どうしは小さな差でも見える。暗い色どうしは、大きくちがわないと同じに見える
+  return d < (Math.max(r1, g1, b1, r2, g2, b2) < 40 ? 60 : Math.min(r1, g1, b1, r2, g2, b2) > 200 ? 9 : 50);
+}
 
 /** その色の役に出す色の一覧（いまの色が一覧に無ければ先頭に足す） */
 export function swatchesFor(role: PaletteRole, current: string): string[] {
@@ -114,8 +125,10 @@ export function swatchesFor(role: PaletteRole, current: string): string[] {
           : role === 'ground'
             ? [...SWATCHES.accent, '#12172b', '#0f380f', '#ffd43b']
             : SWATCHES.mark;
-  const cur = current.toLowerCase();
-  return list.some((c) => c.toLowerCase() === cur) ? [...list] : [current, ...list];
+  // ほとんど同じに見える色（黒に近い 3 つ・赤 2 つなど）は 1 つだけ出す。今の色は必ず残す
+  const out: string[] = list.some((c) => sameHex(c, current)) ? [] : [current];
+  for (const c of list) if (sameHex(c, current) || !out.some((o) => looksSame(o, c))) out.push(c);
+  return out.filter((c) => sameHex(c, current) || !looksSame(c, current));
 }
 
 /** 色のやさしい名前（読み上げとヒント用） */
@@ -267,11 +280,16 @@ const colorsRow = (part: PosterPart, skip: PaletteRole[] = []): Row | null => {
   return roles.length > 0 ? { kind: 'colors', id: 'colors', label: '色', roles } : null;
 };
 
+const otherColors = (): Row | null => {
+  const r = colorsRow('paper', ['paper']);
+  return r ? { ...r, label: 'ほかの色' } : null;
+};
+
 function pages(...list: (Row | null)[][]): Page[] {
   return list
     .map((rows) => rows.filter((r): r is Row => !!r))
     .filter((rows) => rows.length > 0)
-    .map((rows) => ({ label: rows.map((r) => r.label).join('・'), rows }));
+    .map((rows) => ({ label: rows.map((r) => ('short' in r && r.short) || r.label).join('・'), rows }));
 }
 
 /** patch を当てて sanitizeTheme を通したテーマ（選んだら必ず読める、を確かめるため） */
@@ -287,8 +305,8 @@ export function groundChoices(t: ThemeTokens): { id: string; caption: string; gr
   const p = t.palette;
   const deep = mixHex(p.accent, '#0b0d14', 0.42);
   const cands = [
-    { id: 'none', caption: 'なし', ground: p.paper },
-    { id: 'accent', caption: 'アクセント', ground: p.accent },
+    { id: 'none', caption: '紙と同じ', ground: p.paper },
+    { id: 'accent', caption: '強調の色', ground: p.accent },
     { id: 'deep', caption: '濃い色', ground: deep },
     { id: 'mark', caption: 'マーカー', ground: p.mark },
     { id: 'soft', caption: '薄い色', ground: p.soft },
@@ -393,11 +411,11 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
     case 'voice':
       return pages(
         [
-          fontRow('voice-font', 'フォント', FONT_IDS, t.fonts.voice, '語り', p, 400, (f) => ({ fonts: { voice: f } })),
+          fontRow('voice-font', 'フォント', FONT_IDS, t.fonts.voice, '言葉', p, 400, (f) => ({ fonts: { voice: f } })),
           {
             kind: 'tiles',
             id: 'voice',
-            label: '装飾',
+            label: '飾り',
             tiles: (['plain', 'bubble', 'marker', 'tape'] as const).map((k) => ({
               id: `voice:${k}`,
               caption: { plain: 'なし', bubble: '吹き出し', marker: 'マーカー', tape: 'テープ' }[k],
@@ -452,7 +470,7 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
             label: '塗り',
             tiles: (['paper', 'soft', 'none'] as const).map((k) => ({
               id: `card-fill:${k}`,
-              caption: { paper: '背景色', soft: '薄い色', none: 'なし' }[k],
+              caption: { paper: '紙の色', soft: '薄い色', none: 'なし' }[k],
               art: <CardFillArt fill={k} p={p} radius={r} />,
               selected: t.card.fill === k,
               patch: { card: { fill: k } },
@@ -504,11 +522,12 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
       const kinds = (['plain', 'grid', 'dots', 'stripe', 'washi', 'gradient'] as const).filter((k) => k !== 'gradient' || g2 !== null);
       return pages(
         [
-          { kind: 'colors', id: 'paper-color', label: '背景色', roles: ['paper'] },
+          { kind: 'colors', id: 'paper-color', label: '紙の色', roles: ['paper'] },
           {
             kind: 'tiles',
             id: 'ground',
-            label: '台紙',
+            label: 'ブロックの外側の色',
+            short: '外側',
             tiles: grounds.map((g) => ({
               id: `ground:${g.id}`,
               caption: g.caption,
@@ -546,7 +565,8 @@ export function pagesFor(part: PosterPart, env: RowEnv): Page[] {
                 (v) => ({ background: { strength: v } }),
               ),
         ],
-        [colorsRow('paper', ['paper'])],
+        // 1 枚目の「背景色」とまぎれないように、呼び名を変える
+        [otherColors()],
       );
     }
   }

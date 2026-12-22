@@ -58,6 +58,7 @@ function openSession(raw: RoomLink, create: boolean, newHostKey?: string): Sessi
     adapter,
     roomId: link.roomId,
     uid,
+    textKey: link.key,
     create: creator ? { design: defaultDesign(), ...(hostKey ? { hostKey } : {}) } : undefined,
   });
   const ctx = createAppContext({ store, packs, link, cutout });

@@ -839,7 +839,7 @@ function Gallery({ motion, setMotion }: { motion: 'reduce' | null; setMotion: (m
                   <OutlookBadge outlook={{ text: '文字サイズ：標準', ok: true, steps: 0 }} />
                   <OutlookBadge outlook={{ text: '文字が1段階小さくなります', ok: true, steps: 1 }} />
                   <OutlookBadge outlook={{ text: '文字がかなり小さくなります（読みにくくなります）', ok: true, steps: 3 }} />
-                  <OutlookBadge outlook={{ text: '文章が入りきりません', ok: false, steps: null }} />
+                  <OutlookBadge outlook={{ text: '文章が収まりません', ok: false, steps: null }} />
                 </div>
               </Board>
             </div>

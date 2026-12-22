@@ -15,7 +15,7 @@ import { FIGURE_SCALE, TYPE_SCALE, normalizeLayout } from '../../../contracts/de
 import type { DesignState, LayoutPreset, Orientation } from '../../../contracts/design.ts';
 import { READABLE_MM } from '../../../contracts/poster.ts';
 import type { SushiAvatar } from '../../../contracts/room.ts';
-import { presetFor } from '../../../presets/layouts.ts';
+import { presetFor, presetsFor } from '../../../presets/layouts.ts';
 import { AvatarStack, Badge, Button, Card, Dialog, Icon, LayoutSketch, MiniSheet, OutlookBadge, PanelSection, PanelShell, Spinner, Stepper, Switch } from '../../../ui/index.ts';
 import type { AppContextX } from '../../context.ts';
 import { fitFor, fittingKey, stepAt, tryPreset } from '../../ask/look.ts';
@@ -25,7 +25,7 @@ import { guideFor, isOrientationDecided, orientationOutlook, reportOrientationFi
 import type { Outlook } from '../../guide/index.ts';
 import { DENSITY, FIGURE_STEP, bodyMm, densityText, figureStepper, figureText, round2, snapTo } from './fix.ts';
 import { FitPlanView, useFitPlan } from './FitPlan.tsx';
-import { LayoutTypes } from './LayoutTypes.tsx';
+import { LayoutTypes, previewOrientation } from './LayoutTypes.tsx';
 import { openFine } from '../../room/overflow.ts';
 import { applyPresetWith, planFor } from './plan.ts';
 import { decideHooks } from '../../guide/voteTrial.ts';
@@ -238,7 +238,7 @@ function OrientationCard({
   const thumb = useThumb(ctx, design, visible);
   const current = d.orientation === preset.orientation;
   const t = ctx.trying.value;
-  const trying = !!t && t.patch.orientation === preset.orientation && !!t.patch.layout;
+  const trying = previewOrientation(t) === preset.orientation;
   const busy = fittingKey(ctx).value === `preset:${preset.id}`;
   const boxes = useMemo(() => estimateBoxes(preset.layout, preset.orientation).map((b) => ({ ...b, strong: b.block === 'title', figure: b.block === 'kekka' })), [preset]);
   const name = ORIENT_NAME[preset.orientation];
@@ -402,7 +402,7 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
   }, [askedFine]);
 
   // ───── 決定（ホスト） ─────
-  const tryingOrient: Orientation | null = trying?.patch.orientation && trying.patch.layout ? trying.patch.orientation : null;
+  const tryingOrient = previewOrientation(trying);
   const target = orientationTarget(by, tryingOrient, d.orientation, over);
   // 収まる向きが 1 つだけで、いまその向きなら、決めることは無い（いまやることも ✓ の 1 行になる）
   const onlyOne = over !== null && d.orientation !== over;
@@ -412,15 +412,37 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
     const figure = { ...(p.figure ?? d.figure), ...(k ? { maxScale: k.figureMaxScale } : {}) };
     applyPresetWith(store, { ...p, type: { scale: k?.typeScale ?? m.typeScale ?? OUTLOOK_START }, figure }, k && Math.abs(k.density - d.theme.density) > 1e-6 ? k.density : undefined);
   };
-  // プレビューの帯の「この案に決定」（ホスト）も、同じ決め方で（見こみの答えごと当てる）
-  const decideTo = (o: Orientation) => {
-    if (!store.isHost.peek()) return;
-    if (d.orientation !== o && outlooks[o].checking) {
+  /**
+   * その向きにする（ホスト）。いまその向きをプレビュー中なら、見えているとおり（選んでいる型・文字・余白・図）で当てる。
+   * まだ測っていて決められないときは false（お知らせを出す）。
+   */
+  const applyOrientation = (o: Orientation): boolean => {
+    const t = previewOrientation(ctx.trying.peek()) === o ? ctx.trying.peek() : null;
+    const seen = t ? presetsFor(ctx.packs.pack.peek()).find((p) => p.orientation === o && sameLayout(normalizeLayout(p.layout, d.layout), t.patch.layout)) : undefined;
+    if (t && seen ? fittingKey(ctx).peek() !== null : d.orientation !== o && outlooks[o].checking) {
       ctx.toast({ text: '文字の大きさを確認しています。少し待ってから、もう一度お試しください', tone: 'info', ttl: 4000 });
-      return;
+      return false;
     }
     ctx.stopTrying();
-    if (d.orientation !== o) applyOutlook(presetForOrientation(ctx, o), outlooks[o]);
+    if (t && seen) {
+      const density = t.patch.theme?.density;
+      applyPresetWith(
+        store,
+        { ...seen, type: t.patch.type ?? seen.type, figure: t.patch.figure ?? seen.figure },
+        density !== undefined && Math.abs(density - d.theme.density) > 1e-6 ? density : undefined,
+      );
+    } else if (d.orientation !== o) applyOutlook(presetForOrientation(ctx, o), outlooks[o]);
+    // 同じ向きなら何も当てない（ドラッグで並べかえた形を消さない）
+    return true;
+  };
+  // プレビューの帯の「この案に決定」（ホスト）も、同じ決め方で。決まったあとに向きを替えるときは、確認の窓を通す
+  const decideTo = (o: Orientation) => {
+    if (!store.isHost.peek()) return;
+    if (decided) {
+      setConfirm(true);
+      return;
+    }
+    if (!applyOrientation(o)) return;
     store.decide('orientation', o);
     setChanging(false);
   };
@@ -430,34 +452,21 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
       if (decideHooks.orientation === decideTo) decideHooks.orientation = undefined;
     };
   });
-  const decide = () => {
-    if (!isHost) return;
-    if (d.orientation !== target && outlooks[target].checking) return;
-    const p = presetForOrientation(ctx, target);
-    ctx.stopTrying();
-    if (d.orientation !== target) {
-      // ちがう向きにするときだけ、その向きのレイアウトを当てる（同じ向きなら、ドラッグで並べかえた形を消さない）。
-      // 見こみと同じ答え（文字・余白・図）を、1 回の書きこみで当てる
-      applyOutlook(p, outlooks[target]);
-    }
-    store.decide('orientation', target);
-  };
+  const decide = () => decideTo(target);
 
   // ───── 決めたあとの「向きを変更」（ホスト。先生に「たてにそろえて」と言われても、あわてないように） ─────
   const changeTo: Orientation = tryingOrient ?? (d.orientation === 'landscape' ? 'portrait' : 'landscape');
   const applyChange = () => {
-    if (!isHost || outlooks[changeTo].checking) return;
-    const p = presetForOrientation(ctx, changeTo);
-    ctx.stopTrying();
-    applyOutlook(p, outlooks[changeTo]);
+    if (!isHost || !applyOrientation(changeTo)) return;
     store.decide('orientation', changeTo);
     setConfirm(false);
     setChanging(false);
-    ctx.toast({ text: `用紙の向きを${ORIENT_SHORT[changeTo]}に変更しました`, tone: 'good', ttl: 4000 });
+    ctx.toast({ text: `用紙の向きを「${ORIENT_SHORT[changeTo]}」に変更しました`, tone: 'good', ttl: 4000 });
   };
   const showCards = !decided || changing;
 
-  const foot = !isHost
+  // プレビュー中は、帯の〔この案に決定〕だけ（同じ働きのボタンを 2 つ並べない）。やめると、ここに戻る
+  const foot = !isHost || tryingOrient
     ? undefined
     : changing ? (
         <div class={s.changeFoot}>
@@ -546,6 +555,8 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
 
       <LayoutTypes ctx={ctx} />
 
+      {/* 向きのプレビュー中は出さない（ここの値は、決めたあとのポスターのもの。決定してから調整する） */}
+      {!tryingOrient && (
       <section class={s.fine} ref={fineRef}>
         <button type="button" class={s.fineHead} aria-expanded={fineOpen ? 'true' : 'false'} onClick={() => setFineOpen(!fineOpen)} data-testid="fine-toggle">
           <span class={s.fineTitle}>細かく調整</span>
@@ -613,10 +624,11 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
           </div>
         )}
       </section>
+      )}
       <Dialog
         open={confirm}
         onClose={() => setConfirm(false)}
-        title={`用紙の向きを${ORIENT_SHORT[changeTo]}に変更`}
+        title={`用紙の向きを「${ORIENT_SHORT[changeTo]}」に変更`}
         text={changeNote(outlooks[changeTo])}
         actions={
           <>

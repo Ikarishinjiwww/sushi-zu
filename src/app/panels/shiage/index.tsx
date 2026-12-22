@@ -5,7 +5,7 @@
  *   下に固定: ホストの「完成にする」（保存 + ロック）→ 完成したら「PDFを作成」
  */
 import { useComputed } from '@preact/signals';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { PanelComponent } from '../../../contracts/app.ts';
 import { normalizeDesign } from '../../../contracts/design.ts';
 import type { DesignState } from '../../../contracts/design.ts';
@@ -21,6 +21,7 @@ import { ProjectControls } from '../../shared/ProjectControls.tsx';
 import { PdfButton } from '../../print/index.tsx';
 import { planFor, planKey, plannedFor } from '../narabe/plan.ts';
 import { checksFor, checksLeft, defaultSnapshotName, evaluateChecks, quoteName, timeLabel, type CheckRow } from './checks.ts';
+import { isFinished } from './finished.ts';
 import { drawMemento, mementoFileName, saveBlob } from './memento.ts';
 import s from './shiage.module.css';
 
@@ -56,6 +57,8 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
   const { store } = ctx;
   const isHost = store.isHost.value;
   const locked = !!store.meta.value?.locked;
+  // 完成（〔完成にする〕を押した）と、ロック（今は編集できない）は別のこと
+  const finished = isFinished(ctx);
 
   // 舞台の道具: 全体表示のときは、ほかのタブと同じく全部さわれる（'free'）。離れて見ているあいだは見るだけ（'view'）
   const distance = ctx.distance.value;
@@ -77,7 +80,7 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
   const problems = rows.filter((r) => r.state === 'warn' && r.id !== 'realText').map((r) => `${r.miss}：${r.sub}`);
 
   const finish = async () => {
-    if (!store.isHost.peek() || store.meta.peek()?.locked) return;
+    if (!store.isHost.peek()) return;
     store.saveSnapshot(FINISH_NAME);
     store.setLocked(true);
   };
@@ -90,7 +93,7 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
   };
 
   const primary = isHost ? (
-    locked ? (
+    finished ? (
       // 完成のあと: いちばん下に〔PDFを作成〕（ホストの最後の 1 手）。ロックの解除は、その下に小さく
       <div class={s.hostFoot}>
         <PdfButton ctx={ctx} problems={problems} variant="primary" />
@@ -112,9 +115,9 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
       title="仕上げ"
       // 説明は、この 1 行だけ（くわしい説明は右上の〔使い方〕）
       goal={isHost ? '印刷の前に確認して、PDFを作ります' : '印刷の前に確認します。PDFはホストが作成します'}
-      guide={locked ? <FinishedCard ctx={ctx} /> : undefined}
+      guide={finished ? <FinishedCard ctx={ctx} /> : undefined}
       primary={primary}
-      primaryNote={isHost && !locked ? '保存して、編集をロックします' : undefined}
+      primaryNote={isHost && !finished ? (locked ? '今のデザインを保存して、完成にします' : 'メンバーは編集できなくなります。あとで解除できます') : undefined}
       data-testid="panel-shiage"
     >
       {/* 気をつける点は、あるときだけ。見え方（離れて見る）は舞台の道具、アドバイスはカウンターにある */}
@@ -128,7 +131,7 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
         open={askFinish}
         onClose={() => setAskFinish(false)}
         title="確認したい点が残っています。このまま完成にしますか？"
-        text="完成にすると、保存して編集をロックします。ロックはあとで解除できます"
+        text="今のデザインを「完成」として保存し、メンバーが編集できないようにロックします。ロックはあとで解除できます"
         actions={
           <>
             <Button
@@ -225,6 +228,8 @@ function ChecksSection({ ctx, rows: all, isHost }: { ctx: AppContextX; rows: Che
   );
 }
 
+const topicNames = (topics: readonly ('title' | 'orientation')[]) => topics.map((t) => (t === 'title' ? 'タイトル' : '用紙の向き')).join('と');
+
 function SaveSection({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
   const [name, setName] = useState(() => defaultSnapshotName(new Date()));
@@ -241,6 +246,22 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
   const canEdit = store.canEdit.value;
   const n = countChars(name.trim());
   const ok = n > 0 && n <= 12;
+  // 保存ごとの、ホストの決定との食いちがい（決定・いまのデザインが変わったら見直す）
+  const decided = store.meta.value?.decided;
+  const design = store.design.value;
+  const conflicts = useMemo(() => new Map(snaps.map((x) => [x.id, store.restoreConflicts(x.id)])), [snaps, decided?.title, decided?.orientation, design.titleVariant, design.orientation]);
+  const conflictOf = (id: string) => conflicts.get(id) ?? [];
+  /** メンバーが復元できない保存があるときの理由。行ごとに繰り返さず、一覧の下に 1 行 */
+  const blockedLine = (list: readonly Snapshot[]) => {
+    if (isHost || !canEdit) return null;
+    const topics = [...new Set(list.flatMap((x) => conflictOf(x.id)))];
+    return topics.length > 0 ? (
+      <p class={s.line} data-testid="snaps-blocked">
+        {topicNames(topics)}が今の決定とちがうデザインは、ホストだけが復元できます
+      </p>
+    ) : null;
+  };
+  const asked = restore ? conflictOf(restore.id) : [];
 
   // 名前の欄は、時刻で勝手に書きかえない（見えていた名前と、保存された名前がちがう、が起きたため）。
   // はじめの値は、この欄を開いたときと、保存したあとの時刻
@@ -263,7 +284,8 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
           onInput={(v) => {
             setName(v);
           }}
-          max={12}
+          // 数（8/12）は、長くなってきたときだけ見せる（ふだん出すと、進み具合の数に見える）
+          max={n > 9 ? 12 : undefined}
           onEnter={save}
           enterKeyHint="done"
           class={s.saveField}
@@ -280,10 +302,11 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
           {named.length > 0 && (
             <ul class={s.snaps} data-testid="snaps">
               {named.map((sn) => (
-                <SnapRow key={sn.id} sn={sn} who={members.find((x) => x.uid === sn.by) ?? null} mine={sn.by === store.uid} canRemove={sn.by === store.uid || isHost} canEdit={canEdit} now={now} onRestore={setRestore} onRemove={setRemove} />
+                <SnapRow key={sn.id} sn={sn} who={members.find((x) => x.uid === sn.by) ?? null} mine={sn.by === store.uid} canRemove={sn.by === store.uid || isHost} canEdit={canEdit} blocked={!isHost && conflictOf(sn.id).length > 0} now={now} onRestore={setRestore} onRemove={setRemove} />
               ))}
             </ul>
           )}
+          {blockedLine(named)}
           {autos.length > 0 && (
             <div class={s.autoBox}>
               <button type="button" class={s.autoToggle} aria-expanded={openAuto ? 'true' : 'false'} onClick={() => setOpenAuto((o) => !o)} data-testid="snaps-auto">
@@ -294,10 +317,11 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
               {openAuto && (
                 <ul class={s.snaps} data-testid="snaps" data-auto-list="true">
                   {autos.map((sn) => (
-                    <SnapRow key={sn.id} sn={sn} who={null} mine={false} canRemove={isHost} canEdit={canEdit} now={now} onRestore={setRestore} onRemove={setRemove} />
+                    <SnapRow key={sn.id} sn={sn} who={null} mine={false} canRemove={isHost} canEdit={canEdit} blocked={!isHost && conflictOf(sn.id).length > 0} now={now} onRestore={setRestore} onRemove={setRemove} />
                   ))}
                 </ul>
               )}
+              {openAuto && blockedLine(autos)}
             </div>
           )}
           {!canEdit && <p class={s.line}>編集がロックされているため、保存・復元はできません</p>}
@@ -307,7 +331,13 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
         open={!!restore}
         onClose={() => setRestore(null)}
         title={restore ? `${quoteName(snapshotName(restore.name))}を復元しますか？` : ''}
-        text="全員のポスターが、保存したときの状態になります。「元に戻す」で今の状態に戻せます"
+        text={
+          asked.length === 0
+            ? '全員のポスターが、保存したときの状態になります。「元に戻す」で今の状態に戻せます'
+            : isHost
+              ? `全員のポスターが、保存したときの状態になります。${topicNames(asked)}の決定が外れ、投票に戻ります`
+              : `${topicNames(asked)}が今の決定とちがうため、ホストだけが復元できます`
+        }
         actions={
           <>
             <Button variant="quiet" onClick={() => setRestore(null)}>
@@ -316,8 +346,10 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
             <Button
               variant="primary"
               icon="undo"
+              // 窓を開いているあいだに、ホストが決定することがある
+              disabled={!canEdit || (!isHost && asked.length > 0)}
               onClick={() => {
-                if (restore) store.restoreSnapshot(restore.id);
+                if (restore && !store.restoreSnapshot(restore.id)) ctx.toast({ text: '復元できませんでした。もう一度お試しください', tone: 'warn' });
                 setRestore(null);
               }}
               data-testid="snap-restore-go"
@@ -364,6 +396,7 @@ function SnapRow({
   mine,
   canRemove,
   canEdit,
+  blocked,
   now,
   onRestore,
   onRemove,
@@ -373,6 +406,8 @@ function SnapRow({
   mine: boolean;
   canRemove: boolean;
   canEdit: boolean;
+  /** ホストの決定と食いちがうので、メンバーは復元できない */
+  blocked: boolean;
   now: number;
   onRestore: (sn: Snapshot) => void;
   onRemove: (sn: Snapshot) => void;
@@ -388,7 +423,7 @@ function SnapRow({
           {sn.auto ? '・自動保存' : who ? `・${mine ? 'あなた' : `${who.name}さん`}` : ''}
         </span>
       </span>
-      <Button size="sm" variant="quiet" onClick={() => onRestore(sn)} disabled={!canEdit} data-testid="snap-restore">
+      <Button size="sm" variant="quiet" onClick={() => onRestore(sn)} disabled={!canEdit || blocked} data-testid="snap-restore">
         復元
       </Button>
       {canRemove && <IconButton icon="close" label={`${quoteName(label)}を削除`} onClick={() => onRemove(sn)} disabled={!canEdit} data-testid="snap-remove" />}

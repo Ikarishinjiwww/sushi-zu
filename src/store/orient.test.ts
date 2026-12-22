@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { POSTER_SIZE, remapPageStickers } from '../contracts/design.ts';
 import type { Sticker } from '../contracts/design.ts';
 import { LAYOUT_PRESETS } from '../presets/layouts.ts';
-import { party, tinyImages } from './testkit.ts';
+import { forgetHistory, party, tinyImages } from './testkit.ts';
 import type { Party } from './testkit.ts';
 
 let parties: Party[] = [];
@@ -97,8 +97,7 @@ describe('applyPreset で向きを変える', () => {
       expect(now.x + now.w).toBeLessThanOrEqual(P.w);
       expect(now.w).toBe(400);
     }
-    const hist = h.history.value;
-    expect(hist[hist.length - 1].kind).toBe('layout');
+    expect(h.history.value[0].kind).toBe('layout');
 
     h.undo();
     await p.settle();
@@ -123,8 +122,7 @@ describe('applyPreset で向きを変える', () => {
     const b0 = { ...h.design.value.stickers[b] };
     h.applyPreset(PORT);
     await p.settle();
-    g.updateSticker(a, { x: 111, y: 222 });
-    await p.settle();
+    await forgetHistory(p, () => g.updateSticker(a, { x: 111, y: 222 }));
     h.undo();
     await p.settle();
     for (const s of [h, g]) {

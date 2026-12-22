@@ -18,8 +18,9 @@ import { Button, Dialog, Icon, Stage, StageControls, ToastStack, TryBar, cx, typ
 import { sharedMetrics } from '../guide/facts.ts';
 import { overflowCm } from '../panels/narabe/fix.ts';
 import { runFitFromNudge } from '../room/overflow.ts';
-import { undoMine } from '../room/undoMark.ts';
-import { planFor, planKey } from '../panels/narabe/plan.ts';
+import { undoFailText, undoMine } from '../room/undoMark.ts';
+import { fitStateKey, planFor } from '../panels/narabe/plan.ts';
+import { isFinished } from '../room/finished.ts';
 import { SinceLast } from '../room/SinceLast.tsx';
 import * as askModule from '../ask/index.ts';
 import type { AppContextX, ToastX } from '../context.ts';
@@ -242,6 +243,38 @@ export function useEditorComponent(): EditorComponent | null {
   return Editor;
 }
 
+/** お知らせが、カウンターのふきだしと重なるあいだ、ふきだしの上へ逃がす */
+function useNoticeLift(on: boolean): void {
+  useEffect(() => {
+    if (!on) return;
+    let el: HTMLElement | null = null;
+    let lift = 0;
+    const place = () => {
+      el = document.querySelector<HTMLElement>('[data-ui-notices]');
+      const bubble = document.querySelector<HTMLElement>('[data-testid=dock-bubble]');
+      if (!el) return;
+      let want = 0;
+      if (bubble) {
+        const n = el.getBoundingClientRect();
+        const b = bubble.getBoundingClientRect();
+        // いまの逃がし分を引いた、もとの場所で比べる
+        const bottom = n.bottom + lift;
+        const top = n.top + lift;
+        if (n.left < b.right + 8 && n.right > b.left - 8 && top < b.bottom && bottom > b.top - 8) want = Math.ceil(bottom - b.top + 8);
+      }
+      if (want === lift) return;
+      lift = want;
+      el.style.setProperty('--ui-notice-lift', `${want}px`);
+    };
+    place();
+    const iv = setInterval(place, 200);
+    return () => {
+      clearInterval(iv);
+      el?.style.removeProperty('--ui-notice-lift');
+    };
+  }, [on]);
+}
+
 export function StageArea({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
   const Editor = useEditorComponent();
@@ -274,6 +307,8 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     onSlotPick: (slot: import('../../contracts/design.ts').SlotId) => (ctx.slotPicked.value = slot),
     // 道具の帯の〔言葉で変える〕: 札を付けて、カウンターの欄にカーソルを入れる
     onAsk: (about: { block?: import('../../contracts/content.ts').BlockId; assetId?: string; label: string }) => ctx.askWith(about),
+    // 道具の帯の〔文を直す〕: 右のパネルに編集を出す（タイトルは、いまポスターに出ている案）
+    onEditText: (block: import('../../contracts/content.ts').BlockId) => ctx.openText(block),
     onBlockStyle: (block: import('../../contracts/content.ts').BlockId) => {
       ctx.styleBlock.value = block;
       ctx.panel.value = 'funiki';
@@ -368,7 +403,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     offline: { icon: 'retry', text: '接続が切れています。再接続すると、自動で続きから再開します', testid: 'offline-note' },
     // 仕上げで「完成」にしたあとのロックは、完成したと言う（ふつうのロックのときの文は、いままで）
     locked:
-      store.meta.value?.mission === 'shiage'
+      isFinished(store)
         ? { icon: 'lock', text: '完成しました。編集はロックされています', testid: 'locked-note' }
         : { icon: 'lock', text: 'ホストが編集をロックしています', testid: 'locked-note' },
     'host-away': { icon: 'people', text: 'ホストが一時的に離れています。作業は続けられます', testid: 'host-away-note' },
@@ -386,7 +421,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
       {NOTE[kind].text}
     </p>
   ) : null;
-  const top = note ? [note] : undefined;
+  const top = [note, <SinceLast key="since" ctx={ctx} />];
   // ポスターのそば（下のふちの外・左）に、いまどちらの文章が出ているかの小さい札（サンプルの文字が「文字化け？」に見えないように）。
   // 「文章は決まっている」とは言わない。いま何が出ているかだけを言う。プレビュー中は帯が同じ場所に出るので出さない
   const source = ctx.packs.source.value;
@@ -396,22 +431,39 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   // はみ出しているとき、自動調整で収まるかを先に調べる。収まらないと分かっていて、いちばん新しい変更が自分のものなら、札のボタンは〔元に戻す〕
   const [noFit, setNoFit] = useState<string | null>(null);
   const designNow = store.design.value;
-  const fitKey = fitOver !== null && fitOver > 0 ? planKey(designNow) : '';
+  const fitKey = fitOver !== null && fitOver > 0 ? fitStateKey(ctx, designNow, ctx.packs.pack.value) : '';
   useEffect(() => {
     if (!fitKey || !store.canEdit.peek()) return;
     let alive = true;
-    const t = setTimeout(() => {
+    let tries = 0;
+    let t: ReturnType<typeof setTimeout>;
+    const look = () => {
       void planFor(ctx, store.design.peek()).then((plan) => {
         if (!alive) return;
+        // 測れなかった（レイアウトのタブの見こみなど、ほかの測りものと重なった）: 「収まらない」と決めつけず、少し待って測り直す
+        if (!plan && (tries += 1) < 5) {
+          t = setTimeout(look, 1200);
+          return;
+        }
         setNoFit(plan && plan.fits && plan.changes.length > 0 ? null : fitKey);
       });
-    }, 600);
+    };
+    t = setTimeout(look, 600);
     return () => {
       alive = false;
       clearTimeout(t);
     };
   }, [fitKey]);
-  const topMine = store.history.value[0]?.by === store.uid;
+  useNoticeLift(toasts.length > 0 && !ctx.abilities.value);
+  // 〔使い方〕を開いたら、ポスターを画面に収めてから説明を見せる（説明の線が、画面の外を指さないように）
+  const showUsage = ctx.abilities.value;
+  useEffect(() => {
+    if (!showUsage) return;
+    ctx.distance.value = 'fit';
+    ctx.editor.peek()?.fit();
+  }, [showUsage]);
+  const newest = store.history.value[0];
+  const topMine = !!newest && store.canUndo.value && store.undoTarget.value?.id === newest.id;
   const fitUndo = !!fitKey && noFit === fitKey && topMine;
   const textNote = (
     // お知らせが出ているあいだは見えなくするだけ（取りのぞくと、下の空きが変わってポスターが動く）
@@ -430,7 +482,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
                 type="button"
                 class={s.fitChipBtn}
                 onClick={() => {
-                  if (!undoMine(store)) ctx.toast({ text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
+                  if (!undoMine(store)) ctx.toast({ text: undoFailText(store), tone: 'info', ttl: 3000 });
                 }}
                 data-testid="fit-chip-undo"
               >
@@ -454,7 +506,8 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     </p>
   ) : null;
   // お知らせ: 左下の 2 つの席。ためし中の帯の上に出るときは 1 つだけ（紙の上にかかるのは 1 行まで）
-  const notices = toasts.length > 0 ? <ToastStack toasts={toasts} onDismiss={(id) => ctx.dismissToast(id)} placement="dock" max={trying ? 1 : 2} /> : undefined;
+  // 〔使い方〕の説明が出ているあいだは、お知らせを隠す（重ならないように。閉じれば、残っているものは出る）
+  const notices = toasts.length > 0 && !ctx.abilities.value ? <ToastStack toasts={toasts} onDismiss={(id) => ctx.dismissToast(id)} placement="dock" max={trying ? 1 : 2} /> : undefined;
 
   return (
     // 舞台の列: 上がポスター（のこりの高さぜんぶ）、下が「言葉でたのむ」のカウンター（AskDock。役 S）。
@@ -462,7 +515,6 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     <div class={s.stageCol} data-testid="stage-col">
     <Stage class={s.stageGrow} top={top} dock={dock} notices={notices} chrome={trying && !trying.peek ? undefined : textNote} data-testid="stage">
       {peekNote}
-      <SinceLast ctx={ctx} />
       <CvdFilters />
       <div
         ref={host}

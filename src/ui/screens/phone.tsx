@@ -14,7 +14,7 @@ export interface PhoneBarProps {
   right?: ComponentChildren;
   /** 「？」（使い方）を押したとき。無ければ出さない */
   onHelp?: () => void;
-  /** 名前の下の 1 行（パソコンにつないだスマホの「みどりさんのスマホ」など） */
+  /** 名前のかわりの見出し（パソコンに接続したスマホの「みどりさんのスマホ」） */
   sub?: string;
 }
 
@@ -29,8 +29,8 @@ export function PhoneBar({ me, right, onHelp, sub }: PhoneBarProps) {
         <Sushi kind={me.kind} size={38} />
       </span>
       <span class={s.phoneBarTitle}>
-        <span class={s.phoneBarName}>{me.name}</span>
-        <span class={s.phoneBarSub}>{sub ?? 'すしーず ポスター工房'}</span>
+        <span class={s.phoneBarName}>{sub ?? me.name}</span>
+        <span class={s.phoneBarSub}>{sub ? 'パソコンに接続中' : 'すしーず ポスター工房'}</span>
       </span>
       {right}
       {onHelp && <IconButton icon="help" label="使い方" onClick={onHelp} data-testid="phone-help" />}

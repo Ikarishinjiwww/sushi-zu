@@ -84,21 +84,21 @@ interface Client {
 }
 const opened: Client[] = [];
 const rooms: string[] = [];
-function open(roomId: string, n: number, create = false, hostKey?: string): Client {
+function open(roomId: string, n: number, create = false, hostKey?: string, textKey?: string): Client {
   const a = new FirebaseAdapter(CFG);
   const uid = `u${n}`.padEnd(16, 'x');
-  const s = openRoom({ adapter: a, roomId, uid, create: create ? { design: defaultDesign(), ...(hostKey ? { hostKey } : {}) } : undefined });
+  const s = openRoom({ adapter: a, roomId, uid, create: create ? { design: defaultDesign(), ...(hostKey ? { hostKey } : {}) } : undefined, textKey });
   const c = { s, a };
   opened.push(c);
   return c;
 }
-async function party(guests: number, opts: { hostKey?: string } = {}) {
+async function party(guests: number, opts: { hostKey?: string; textKey?: string } = {}) {
   const roomId = newRoom();
   rooms.push(roomId);
-  const host = open(roomId, 0, true, opts.hostKey);
+  const host = open(roomId, 0, true, opts.hostKey, opts.textKey);
   await waitFor(() => host.s.phase.value === 'ready', 'host ready');
   const gs: Client[] = [];
-  for (let i = 1; i <= guests; i += 1) gs.push(open(roomId, i));
+  for (let i = 1; i <= guests; i += 1) gs.push(open(roomId, i, false, undefined, opts.textKey));
   for (const g of gs) await waitFor(() => g.s.phase.value === 'ready', 'guest ready');
   const all = [host, ...gs];
   const avatars = ['maguro', 'ebi', 'tamago'] as const;
@@ -424,7 +424,8 @@ describe(`application traffic under the ${SET} rules`, () => {
     b.restoreSnapshot(s1);
     await settle(p.stores);
     expect(a.design.value.theme.id).toBe(NOREN.id);
-    expect(a.undo()).toBe(true); // undo the restore
+    expect(a.undo()).toBe(false); // a の色は、b が 2 回変えている
+    expect(b.undo()).toBe(true); // undo the restore
     await settle(p.stores);
     expect(b.design.value.theme.id).toBe(KAITEN.id);
     // restore も restore の undo も、その前のデザインを自動で保存する（新しい順: 「元に戻す前のデザイン」「復元前のデザイン」）
@@ -470,7 +471,7 @@ describe(`application traffic under the ${SET} rules`, () => {
   it('missions, timer, room lock, sealed pack (host only), guests blocked locally while locked', async () => {
     const p = await party(2);
     const [h, g1, g2] = p.stores;
-    await h.setMission('daimoku');
+    await h.setMission('daimoku', 8);
     await waitFor(() => g1.meta.value?.mission === 'daimoku' && (g1.meta.value?.missionEndsAt ?? 0) > 0, 'mission');
     await h.setMission('narabe', 0); // auto snapshot of the previous mission, no timer
     await waitFor(() => g1.meta.value?.mission === 'narabe', 'mission 2');
@@ -493,6 +494,44 @@ describe(`application traffic under the ${SET} rules`, () => {
     await waitFor(() => g2.sealed.value !== null, 'sealed');
     h.setSealed(null);
     await waitFor(() => g2.sealed.value === null, 'sealed removed');
+    noErrors(p.stores);
+  }, 30000);
+
+  it('12/23 text edits: sealed under design/edits, own title (vote, decide, delete), undo, presence text', async () => {
+    const p = await party(1, { textKey: newKey() });
+    const [h, g] = p.stores;
+    const pack = {
+      v: 1, kind: 'dummy', name: 't',
+      participants: { A: { letter: 'A', sushi: 'a' }, B: { letter: 'B', sushi: 'b' }, C: { letter: 'C', sushi: 'c' } },
+      blocks: { title: { kind: 'title', id: 'title', variants: [{ id: 'toi', label: 'x', h1: ['orig'], h1Scale: 1, sub: '', lead: [] }], identity: [] } },
+    } as any;
+    expect(await g.setTexts([{ path: 'title/toi/h1', value: ['PLAINMARK', 'あ'.repeat(400)] }], pack)).toEqual({ ok: true, changed: 1 });
+    await waitFor(() => !!h.textEdits.value['title/toi/h1'], 'edit visible');
+    expect(await h.setTexts([{ path: 'title/toi/h1', value: ['PLAINMARK2'] }], pack)).toEqual({ ok: true, changed: 1 });
+    await waitFor(() => g.textEdits.value['title/toi/h1']?.by === h.uid, 'second edit visible');
+    expect(await g.setTexts([{ path: 'title/jibun', value: { h1: ['PLAINMARK3'], sub: '', lead: [] } }], pack)).toEqual({ ok: true, changed: 1 });
+    await waitFor(() => h.hasOwnTitle.value, 'own title');
+    g.vote('title', 'jibun');
+    h.setTitleVariant('jibun');
+    h.decide('title', 'jibun');
+    g.setPresence({ tab: 'daimoku', text: 'title/toi' });
+    await waitFor(() => g.meta.value?.decided?.title === 'jibun' && h.votes.value.title[g.uid] === 'jibun' && h.presence.value[g.uid]?.text === 'title/toi', 'own title used');
+    expect(JSON.stringify(await adminGet(`rooms/${p.roomId}`))).not.toContain('PLAINMARK');
+    expect(await h.setTexts([{ path: 'title/jibun', value: null }], pack)).toEqual({ ok: true, changed: 1 });
+    await waitFor(() => !g.hasOwnTitle.value && g.design.value.titleVariant === 'toi' && !g.votes.value.title[g.uid], 'own title gone');
+    expect(h.undo()).toBe(true);
+    await waitFor(() => g.hasOwnTitle.value && g.design.value.titleVariant === 'jibun', 'delete undone');
+    expect(await adminGet(`rooms/${p.roomId}/design/edits`)).not.toBeNull();
+    // 上限いっぱい: 200 件 × 400 字を 1 回で、2 度（履歴に、前の 200 件の封も入る）
+    const rows = Array.from({ length: 199 }, (_, i) => ({ key: '', text: `t${i}` }));
+    const big = { ...pack, blocks: { ...pack.blocks, toi: { kind: 'text', id: 'toi', label: '', heading: [], headingLevel: 2, items: [{ t: 'rows', rows }] } } };
+    h.setTitleVariant('toi');
+    await g.setTexts([{ path: 'title/toi/h1', value: null }], pack);
+    for (const c of ['あ', 'い']) expect(await g.setTexts(rows.map((_, i) => ({ path: `toi/items/0/rows/${i}/text`, value: c.repeat(400) })), big)).toEqual({ ok: true, changed: 199 });
+    await waitFor(() => h.textEditsCount.value === 200 && Object.keys(h.textEdits.value).length === 200, 'full');
+    orig.log('[size] design/edits', JSON.stringify(await adminGet(`rooms/${p.roomId}/design/edits`)).length);
+    expect(g.undo()).toBe(true);
+    await waitFor(() => String(h.textEdits.value['toi/items/0/rows/5/text']?.value).startsWith('あ'), 'full undone');
     noErrors(p.stores);
   }, 30000);
 

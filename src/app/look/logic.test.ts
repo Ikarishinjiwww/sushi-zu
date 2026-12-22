@@ -95,7 +95,7 @@ describe('色・フォントのカード', () => {
     const x = { ...T('note'), id: 'x-abc', name: 'しずか' };
     expect(lookItems(x, x, 'color').some((i) => i.key === 'color:base')).toBe(false);
     expect(lookItems(x, x, 'font').some((i) => i.key === 'font:base')).toBe(false);
-    expect(lookLead(x, 'color')).toBe('スタイル「しずか」のまま、色だけを替えます。');
+    expect(lookLead(x, 'color')).toBe('スタイル「しずか」のまま、色だけを変えます。');
   });
 
   it('出さない組は、カードにならばない（けいこうペン × 墨）', () => {

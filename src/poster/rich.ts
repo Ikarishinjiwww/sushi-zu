@@ -3,6 +3,9 @@
  *   **太字**  _斜体_  {A} {B} {C}  {Aさん}
  * HTML としては一切解釈しない。描く側は、ここで得た断片をテキストノードとして置く。
  */
+import { SUSHI_LABEL } from '../contracts/room.ts';
+import { participantSushi } from '../contracts/design.ts';
+import type { DesignState } from '../contracts/design.ts';
 import type { ContentPack, ParticipantKey } from '../contracts/content.ts';
 
 export type NameMode = 'letter' | 'sushi';
@@ -66,6 +69,25 @@ export function parseRich(input: unknown): RichSpan[] {
   }
   flush();
   return out;
+}
+
+/**
+ * 協力者の呼び名を、この部屋で選んだすしに替えた内容包（デザインの sushiNames。無い人は、内容包の初めの値のまま）。
+ * 描く・測る・場所の名前を出すところは、どこもこれを通した内容包を見る。
+ */
+export function packWithSushi(pack: ContentPack, design: Pick<DesignState, 'sushiNames'> | null | undefined): ContentPack {
+  // 選び直していなければ、内容包のまま（決まった 8 種類でない名前の内容包も、そのまま描ける）
+  if (!design?.sushiNames || !pack.participants) return pack;
+  const kinds = participantSushi(design, pack);
+  const participants = { ...pack.participants };
+  let changed = false;
+  for (const k of ['A', 'B', 'C'] as const) {
+    const label = SUSHI_LABEL[kinds[k]];
+    if (!participants[k] || participants[k].sushi === label) continue;
+    participants[k] = { ...participants[k], sushi: label };
+    changed = true;
+  }
+  return changed ? { ...pack, participants } : pack;
 }
 
 /** 協力者の呼び名（{A} → "A" / "まぐろ"、{Aさん} → "A" / "まぐろさん"） */

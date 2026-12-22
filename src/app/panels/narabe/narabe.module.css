@@ -425,7 +425,9 @@
 .typeName {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  white-space: nowrap;
   font-size: var(--ui-fs-13);
   font-weight: 700;
 }
@@ -433,4 +435,8 @@
   font-size: var(--ui-fs-12);
   line-height: 1.45;
   color: var(--ui-ink-3);
+}
+/* 向きのプレビュー中に、いま見えている型 */
+.types[data-preview] .typeCard[data-current='true'] {
+  box-shadow: inset 0 0 0 2px var(--ui-mint);
 }

@@ -13,3 +13,4 @@ export type { SyncAdapterX } from './adapters/types.ts';
 export { pushId } from './pushid.ts';
 export { lookHistoryLabel, lookHistoryKind } from './lookLabel.ts';
 export type { LookWhat } from './lookLabel.ts';
+export { isQuietArt } from './artLabel.ts';

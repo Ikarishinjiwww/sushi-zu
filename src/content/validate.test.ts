@@ -104,7 +104,7 @@ describe('validatePack', () => {
     if (!r.ok) {
       expect(r.reason).toMatch(/[ぁ-んァ-ン一-龥]/);
       expect(r.reason.length).toBeLessThan(200);
-      expect(r.reason.endsWith('。')).toBe(true);
+      expect(r.reason).not.toMatch(/。$/); // 文言の決まり: 1 文のお知らせに句点を付けない
     }
   });
 

@@ -11,10 +11,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SelfTestReport } from '../../contracts/ai.ts';
 import { MISSIONS, type MissionId } from '../../contracts/room.ts';
+import { mergeTexts } from '../../content/index.ts';
 import { sealPack } from '../../store/index.ts';
 import { Button, ConnectionDot, copyText, Dialog, HostChecklist, Icon, Sheet, Spinner, Switch, TextField, type HostCheckView } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
+import { isFinished } from '../panels/shiage/finished.ts';
+import { saveBlob } from '../panels/shiage/memento.ts';
+import { editedPackFile, editedPackText } from './textFile.ts';
 import { MembersSheet } from '../members/index.ts';
 import { timerText } from '../guide/steps.ts';
 import { loadNewRulesText, runRulesCheck, type RulesVerdict } from './rulesCheck.ts';
@@ -111,7 +115,7 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
         <button type="button" class={h.settingsHead} aria-expanded={settingsOpen ? 'true' : 'false'} aria-controls="host-settings-body" onClick={() => setSettingsOpen(!settingsOpen)} data-testid="host-settings-toggle">
           <span class={h.settingsText}>
             <span class={h.groupTitle}>設定</span>
-            <span class={h.settingsSub}>接続・セキュリティ・バックアップ</span>
+            <span class={h.settingsSub}>接続・本番の文章・バックアップ</span>
           </span>
           <Icon name="chevronDown" size={20} class={h.chev} />
         </button>
@@ -174,12 +178,13 @@ function Prep({ ctx }: { ctx: AppContextX }) {
   const others = store.members.value.filter((m) => m.uid !== store.uid).length;
   // 人数は、集合のパネルと同じ数え方（自分もふくめた参加中の人数）
   const joined = store.members.value.length;
-  // 完成のあと（ロック中）は、準備の表をたたんだ 1 行にする（ステップは無くなった）
-  const started = !!store.meta.value?.locked;
+  // 完成のあとは、準備の表をたたんだ 1 行にする（編集をロックしただけのときは、そのまま）
+  const started = isFinished(ctx);
   const [prepOpen, setPrepOpen] = useState(false);
   const hostUrl = hostLinkFor(link);
   const hostCopied = hostLinkCopied(store.roomId);
   const [busy, setBusy] = useState<string | null>(null);
+  const [packBad, setPackBad] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (copiedTimer.current && clearTimeout(copiedTimer.current)), []);
@@ -194,6 +199,8 @@ function Prep({ ctx }: { ctx: AppContextX }) {
     setBusy('pack-pick');
     try {
       const r = await packs.loadFile(f);
+      // うまくいかなかったら、押した行にも残す（お知らせは消えるので）
+      setPackBad(!r.ok);
       if (r.ok) ctx.toast({ text: '本番の文章を読み込みました（このパソコンだけに表示）', tone: 'good' });
       else ctx.toast({ text: r.reason, tone: 'warn', ttl: 8000 });
     } finally {
@@ -202,14 +209,17 @@ function Prep({ ctx }: { ctx: AppContextX }) {
   });
 
   // 1. 本番の文章を読み込む
+  // 直しがあるときは、ファイルを選ぶ前に、どうなるかを言っておく
+  const fixes = store.textEditsCount.value;
+  const carry = fixes > 0 ? `今の直し（${fixes}件）は、同じ文にだけ引き継がれます` : '';
   const pack: HostCheckView =
     source === 'dummy'
-      ? { id: 'pack', label: '本番の文章を読み込む', done: false, sub: 'サンプルの文章のままでも、デザインは決められます。PDFを作る前までに読み込んでください', action: { id: 'pack-pick', label: '読み込む' } }
+      ? { id: 'pack', label: '本番の文章を読み込む', done: false, sub: packBad ? 'このファイルは読み込めませんでした。本番の文章のファイル（.json）を選んでください' : `サンプルの文章のままでも、デザインは決められます。PDFを作る前までに読み込んでください${carry ? `。${carry}` : ''}`, action: { id: 'pack-pick', label: '読み込む' } }
       : {
           id: 'pack',
           label: '本番の文章を読み込む',
           done: true,
-          sub: sealed || source === 'shared' ? 'メンバーの画面にも表示中' : 'このパソコンだけに表示中',
+          sub: (sealed || source === 'shared' ? 'メンバーの画面にも表示中' : 'このパソコンだけに表示中') + (carry && source === 'file' ? `。別のファイルを読み込むと、${carry}` : ''),
           // 読み込みはここだけなので、取り替えもここから
           ...(source === 'file' ? { action: { id: 'pack-pick', label: '別のファイル' } } : {}),
         };
@@ -258,7 +268,7 @@ function Prep({ ctx }: { ctx: AppContextX }) {
       if (!link.key) return;
       setBusy(actionId);
       try {
-        store.setSealed(await sealPack(packs.pack.peek(), link.key));
+        store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
         ctx.toast({ text: 'メンバーの画面にも、本番の文章を表示しました', tone: 'good' });
       } catch {
         ctx.toast({ text: '表示できませんでした。もう一度お試しください', tone: 'warn' });
@@ -326,7 +336,8 @@ function Progress({ ctx }: { ctx: AppContextX }) {
   useClock();
   const meta = store.meta.value;
   if (!meta) return null;
-  const called = meta.mission === 'lobby' ? 'daimoku' : meta.mission;
+  // まだ誰も呼んでいないとき（作ったばかりのルームは 'lobby'）は、どの行にも印を付けない
+  const called = meta.mission === 'lobby' ? null : meta.mission;
   let now = Date.now();
   try {
     now = store.now();
@@ -336,7 +347,8 @@ function Progress({ ctx }: { ctx: AppContextX }) {
   const timer = timerText(meta.missionEndsAt, now);
   const running = meta.missionEndsAt > 0;
   const call = (id: MissionId, name: string) => {
-    void store.setMission(id, running ? Math.max(0, (meta.missionEndsAt - now) / 60_000) : 0);
+    // call: 同じタブをもう一度呼んだときも、メンバーに届くようにする（タイマーのボタンは call を渡さない）
+    void store.setMission(id, running ? Math.max(0, (meta.missionEndsAt - now) / 60_000) : 0, { call: true });
     ctx.toast({ text: `全員に「${name}」を開くよう知らせました`, tone: 'good', ttl: 4000 });
   };
   return (
@@ -349,7 +361,7 @@ function Progress({ ctx }: { ctx: AppContextX }) {
             return (
               <li class={h.step} data-now={isCalled ? 'true' : undefined} key={m.id}>
                 <span class={h.stepName}>{m.name}</span>
-                {isCalled && <span class={h.nowTag}>呼び出し中</span>}
+                {isCalled && <span class={h.nowTag}>最後に呼んだタブ</span>}
                 <Button size="sm" variant="quiet" onClick={() => call(m.id, m.name)} data-testid={`host-call-${m.id}`}>
                   呼ぶ
                 </Button>
@@ -512,11 +524,54 @@ function RulesSection({ ctx }: { ctx: AppContextX }) {
 
 function ContentSection({ ctx }: { ctx: AppContextX }) {
   // 読み込んでから出す（押せないスイッチだけの箱を見せない）
-  if (ctx.packs.source.value !== 'file' && !ctx.store.sealed.value) return null;
+  const share = ctx.packs.source.value === 'file' || !!ctx.store.sealed.value;
+  if (!share && ctx.store.textEditsCount.value === 0) return null;
   return (
     <Section title="本番の文章" testid="host-content">
-      <ShareSwitch ctx={ctx} />
+      {share && <ShareSwitch ctx={ctx} />}
+      <SaveTexts ctx={ctx} />
     </Section>
+  );
+}
+
+/** ポスターの上で直した文を、文章ファイルにして、このパソコンに保存する（どこにも送らない） */
+function SaveTexts({ ctx }: { ctx: AppContextX }) {
+  const { store } = ctx;
+  const [done, setDone] = useState<boolean | null>(null);
+  const base = ctx.basePack.value;
+  const edits = store.textEdits.value;
+  const { applied, stale } = mergeTexts(base, edits);
+  // 保存したあとに文が変わったら、「保存しました」は消す（新しい直しは、まだファイルに入っていない）
+  useEffect(() => setDone(null), [base, edits]);
+  const noKey = store.textBlocked.value === 'no-key';
+  const save = () => {
+    const now = new Date();
+    const text = editedPackText(ctx.packs.pack.peek(), now);
+    setDone(text !== null && saveBlob(new Blob([text], { type: 'application/json' }), editedPackFile(now)));
+  };
+  return (
+    <div class={h.texts} data-testid="host-texts">
+      <div class={h.row}>
+        <Button size="sm" variant="plain" icon="download" disabled={applied === 0} onClick={save} data-testid="texts-save">
+          直した文章をファイルに保存
+        </Button>
+        {applied > 0 && <span class={h.textsCount} data-testid="texts-count">{applied}件の直し</span>}
+      </div>
+      {stale.length > 0 && (
+        <p class={h.note} data-testid="texts-stale">
+          合わなくなった直し {stale.length}件。もとの文章が変わったため、ポスターには表示されません
+        </p>
+      )}
+      {done !== null ? (
+        <p class={pc.line} data-ok={done ? 'true' : 'false'} role="status" data-testid="texts-result">
+          {done ? 'このパソコンに保存しました' : '保存できませんでした。もう一度お試しください'}
+        </p>
+      ) : applied === 0 && stale.length > 0 ? null : (
+        <p class={h.note}>
+          {noKey ? 'このルームのリンクでは、文を直せません。新しくルームを作成すると使えます' : applied > 0 ? '直した文が入った文章ファイルを作成します。あとで「本番の文章を読み込む」から使えます' : '直した文はまだありません'}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -541,7 +596,7 @@ function ShareSwitch({ ctx }: { ctx: AppContextX }) {
     if (reason || !link.key) return;
     setBusy(true);
     try {
-      store.setSealed(await sealPack(packs.pack.peek(), link.key));
+      store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
       ctx.toast({ text: 'メンバーの画面にも、本番の文章を表示しました', tone: 'good' });
     } catch {
       ctx.toast({ text: '表示できませんでした。もう一度お試しください', tone: 'warn' });
@@ -592,7 +647,7 @@ function HelperSection({ ctx }: { ctx: AppContextX }) {
 /**
  * 言葉でリクエスト の準備（ホストメニューのいちばん上）。
  *   受付中なら: 「受付中です」と、いま処理しているリクエストの数・〔APIキーを変更〕（押すと下の欄が開く）
- *   まだなら: キーの欄 2 つ・〔接続を確認〕・受けつけの切りかえ（開いたまま）
+ *   まだなら: キーの欄 2 つ・〔接続を確認〕・（受付の切りかえは、接続が確認できてから出す）
  * どの鍵かが分かる最小限の表示（頭の形）は、この欄だけに出す。
  */
 function HelperForm({ ctx }: { ctx: AppContextX }) {
@@ -600,33 +655,41 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
   const settings = helper.settings.value;
   const state = helper.state.value;
   const ready = helperReady(ctx);
+  const hasKeys = !!settings.anthropicKey && !!settings.openaiKey;
+  // ホストがスイッチで止めている
+  const paused = hasKeys && !settings.enabled;
   const [reader, setReader] = useState(settings.anthropicKey);
   const [painter, setPainter] = useState(settings.openaiKey);
   const [testing, setTesting] = useState(false);
   const [report, setReport] = useState<SelfTestReport | null>(null);
   // 受付中なら欄はたたむ（開いた時点で決める。入れた直後に欄が消えないように、開いているあいだは変えない）
-  const [showForm, setShowForm] = useState(() => !ready);
+  const [showForm, setShowForm] = useState(() => !ready && !paused);
   const dirty = reader !== settings.anthropicKey || painter !== settings.openaiKey;
   const swapped = keyMixup(reader, painter);
   const working = ctx.store.requests.value.filter((r) => r.status === 'queued' || r.status === 'working').length;
 
   const save = () => {
     if (!dirty) return;
+    setReport(null);
     helper.saveSettings({ anthropicKey: reader.trim(), openaiKey: painter.trim() });
     // 受けつける設定のままキーが入ったら、すぐ始める
     if (helper.settings.peek().enabled && reader.trim() && (helper.state.peek() === 'off' || helper.state.peek() === 'needs-keys')) helper.start();
   };
-  const hint = !settings.enabled
-    ? HELPER_WORDS.off!
-    : !settings.anthropicKey
-      ? 'APIキーを入力すると、受付が始まります'
-      : state === 'off'
-        ? 'まだ受付を始めていません。スイッチを一度オフにして、もう一度オンにしてください'
-        : (HELPER_WORDS[state] ?? '');
+  // 〔接続を確認〕を押さずに閉じても、入力した APIキーは消えない
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => () => saveRef.current(), []);
+  const failed = !!report && (!report.reader.ok || !report.painter.ok);
+  // 受付の切りかえは、止める・再開するためのもの。接続が確認できるまでは出さない（まだ受け付けていないのに、オンに見えるため）
+  const canSwitch = !testing && !dirty && !failed && (paused || (hasKeys && ready));
+  // 前に入れた APIキーがあるのに受け付けていない理由（確認の結果が出ているときは、そちらが言う）
+  const stuck = testing || dirty || report || ready || !hasKeys || !settings.enabled ? null : state === 'error' ? HELPER_WORDS.error! : '受付が始まっていません。「接続を確認」をクリックしてください';
 
   const test = async () => {
     if (testing) return;
-    save();
+    // 新しい APIキーは、確認できるまで受付を始めない（まちがったキーのまま、最初のアドバイスが失敗して届くのを防ぐ）
+    const hold = dirty && helper.settings.peek().enabled;
+    if (dirty) helper.saveSettings({ anthropicKey: reader.trim(), openaiKey: painter.trim(), ...(hold ? { enabled: false } : {}) });
     setTesting(true);
     setReport(null);
     try {
@@ -634,6 +697,8 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
     } catch {
       setReport({ reader: { ok: false, ms: 0, detail: '確認できませんでした' }, painter: { ok: false, ms: 0, detail: '確認できませんでした' } });
     } finally {
+      if (hold) helper.saveSettings({ enabled: true });
+      if (helper.settings.peek().enabled && helper.settings.peek().anthropicKey) helper.start();
       setTesting(false);
     }
   };
@@ -655,18 +720,27 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
         </span>
         <h3 class={h.helperTitle}>{HELPER_TITLE}</h3>
       </div>
-      {ready ? (
+      {ready && failed ? (
+        // 確認でうまくいかなかったのに「受付中です」と言わない
+        <p class={h.helperBad} role="status" data-testid="helper-state">
+          {report!.reader.ok ? 'イラストを作成できない状態です。OpenAI の APIキーを確認してください' : 'リクエストを処理できない状態です。Anthropic の APIキーを確認してください'}
+        </p>
+      ) : ready ? (
         <p class={h.helperState} role="status" data-testid="helper-state">
           受付中です{working > 0 ? `。${working}件のリクエストを処理しています` : '。メンバーが言葉でリクエストできます'}
         </p>
-      ) : (
-        <p class={h.note}>APIキーを入力すると、メンバー全員が「言葉でリクエスト」を使えるようになります。APIキーは、このパソコンにだけ保存されます</p>
+      ) : stuck ? (
+        <p class={h.helperBad} role="status" data-testid="helper-state">
+          {stuck}
+        </p>
+      ) : paused && !testing && !dirty ? null : (
+        <p class={h.note}>2つのAPIキーを入力して、「接続を確認」をクリックしてください。メンバー全員が使えるようになります。APIキーは、このパソコンにだけ保存されます</p>
       )}
       <p class={h.helperKeep}>
         <Icon name="alert" size={15} />
         <span>{HELPER_KEEP_OPEN}</span>
       </p>
-      {ready && !showForm ? (
+      {(ready || paused) && !showForm ? (
         <div class={h.row}>
           <Button size="sm" variant="quiet" onClick={() => setShowForm(true)} data-testid="helper-edit">
             APIキーを変更
@@ -695,14 +769,9 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
             </div>
           )}
           <div class={h.row}>
-            <Button size="sm" variant="plain" icon="check" busy={testing} onClick={() => void test()} disabled={!reader.trim() && !painter.trim()} data-testid="helper-test">
+            <Button size="sm" variant={ready ? 'plain' : 'primary'} icon="check" busy={testing} onClick={() => void test()} disabled={!reader.trim() || !painter.trim()} data-testid="helper-test">
               接続を確認
             </Button>
-            {dirty && (
-              <Button size="sm" variant="quiet" onClick={save}>
-                APIキーを保存
-              </Button>
-            )}
           </div>
           {testing && (
             <p class={h.note}>
@@ -715,12 +784,13 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
               <li data-ok={report.painter.ok ? 'true' : 'false'}>{line('OpenAI', report.painter)}</li>
             </ul>
           )}
-          <p class={h.helperMock}>練習で試すときは、2つの欄に mock と入力します（決まった見本の案が届きます）</p>
         </>
       )}
-      <div class={h.lock}>
-        <Switch label="リクエストを受け付ける" hint={hint} checked={settings.enabled} onChange={toggle} data-testid="helper-switch" />
-      </div>
+      {canSwitch && (
+        <div class={h.lock}>
+          <Switch label="リクエストを受け付ける" hint={settings.enabled ? HELPER_WORDS[state] : HELPER_WORDS.off} checked={settings.enabled} onChange={toggle} data-testid="helper-switch" />
+        </div>
+      )}
     </section>
   );
 }
@@ -757,6 +827,7 @@ function BackupBox({ ctx }: { ctx: AppContextX }) {
   const [busy, setBusy] = useState<'take' | 'restore' | null>(null);
   const [ask, setAsk] = useState(false);
   const [line, setLine] = useState<string | null>(null);
+  const [took, setTook] = useState(false);
   useEffect(() => {
     void refreshLatest(store.roomId);
   }, [store]);
@@ -768,12 +839,14 @@ function BackupBox({ ctx }: { ctx: AppContextX }) {
     setLine(null);
     const r = await backupNow(store);
     setBusy(null);
-    setLine(r ? null : 'バックアップを作成できませんでした');
+    setTook(!!r);
+    setLine(r ? 'バックアップしました' : 'バックアップを作成できませんでした');
   };
   const restore = async () => {
     setAsk(false);
     if (busy || !mine) return;
     setBusy('restore');
+    setTook(false);
     setLine(null);
     try {
       const file = await loadBackup(store.roomId, mine.at);
@@ -811,7 +884,7 @@ function BackupBox({ ctx }: { ctx: AppContextX }) {
           今すぐバックアップ
         </Button>
       </div>
-      <p class={pc.line} data-ok={line ? 'false' : undefined}>
+      <p class={pc.line} data-ok={line ? (took ? 'true' : 'false') : undefined}>
         {line ?? '4分ごとに、このパソコンに自動でバックアップします'}
       </p>
       <Dialog

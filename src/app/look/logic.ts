@@ -7,6 +7,7 @@
  */
 import type { ThemeTokens } from '../../contracts/design.ts';
 import { DISTINCT_MIN, availableColorways, lookDistance, originalColors, recolor } from '../../presets/colorways.ts';
+import { THEMES } from '../../presets/themes.ts';
 import { TYPESETS, originalFonts, retype, typesetOf } from '../../presets/typesets.ts';
 
 export type LookWhat = 'color' | 'font';
@@ -24,16 +25,31 @@ export interface LookItem {
 
 export const BASE_NAME: Record<LookWhat, string> = { color: '元の色', font: '元のフォント' };
 
-/** すき間（density）と名前のちがいは見ないで、同じ見た目か */
+/**
+ * もとになった一覧のスタイルをたどる（手を入れたもの・シャッフルは id が 'custom' になるが、名前は「ゆうやけ」「ゆうやけ＋」のまま）。
+ * 色の組を選んだら、部分ごとに変えた色は残さず、もとのスタイル × その組の色にする。
+ * 残すと「ミント色」なのに赤い帯、のように、名前と絵が合わなくなる。
+ */
+export function withLineage(t: ThemeTokens): ThemeTokens {
+  if (THEMES.some((x) => x.id === t.id)) return t;
+  const name = (t.name ?? '').replace(/＋+$/, '').trim();
+  const base = name ? THEMES.find((x) => x.name === name || (name.length >= 11 && x.name.startsWith(name))) : undefined;
+  return base ? { ...t, id: base.id } : t;
+}
+
+/** すき間（density）・id と名前のちがいは見ないで、同じ見た目か */
 export function sameLook(a: ThemeTokens, b: ThemeTokens): boolean {
   try {
-    return JSON.stringify({ ...a, density: 0, name: '' }) === JSON.stringify({ ...b, density: 0, name: '' });
+    return JSON.stringify({ ...a, id: '', density: 0, name: '' }) === JSON.stringify({ ...b, id: '', density: 0, name: '' });
   } catch {
     return false;
   }
 }
 
-export function lookItems(base: ThemeTokens, applied: ThemeTokens, what: LookWhat): LookItem[] {
+export function lookItems(from: ThemeTokens, applied: ThemeTokens, what: LookWhat): LookItem[] {
+  let base = withLineage(from);
+  // 色: もとの配色に戻してから、組の色を当てる（紙の色なども、もとのスタイルのものに戻る）
+  if (what === 'color') base = originalColors(base) ?? base;
   const out: LookItem[] = [];
   const push = (key: string, name: string, theme: ThemeTokens, dots?: [string, string]) =>
     out.push({ key, name, theme, ...(dots ? { dots } : {}), applied: sameLook(theme, applied) });

@@ -6,14 +6,15 @@
 import { useComputed } from '@preact/signals';
 import { useEffect, useState } from 'preact/hooks';
 import type { MissionId } from '../../contracts/room.ts';
-import { Button, Dialog, HelpSheet, Icon, RoomBar, TAB_IDS, type TabPerson } from '../../ui/index.ts';
+import { HelpSheet, Icon, RoomBar, TAB_IDS, type TabPerson } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { MembersSheet } from '../members/index.ts';
 import { useConnection, useMemberViews, useRecentError, usePendingSlow, WRITE_FAILED } from './hooks.ts';
 import { undoText } from './events.ts';
-import { undoMine } from './undoMark.ts';
+import { undoFailText, undoMine, undoWhyNot } from './undoMark.ts';
 import { historyLabel } from './legacy.ts';
 import { welcomeDone } from './welcome.ts';
+import { isFinished } from './finished.ts';
 import s from '../app.module.css';
 
 /** 〔できること〕を一度でも押したか（このブラウザ）。押したら、もう光らせない */
@@ -42,9 +43,7 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
   const [membersOpen, setMembersOpen] = useState(false);
   const [firstRun, setFirstRun] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const history = store.history.value;
   const canUndo = store.canUndo.value;
-  const offline = (conn === 'offline' || store.status.value !== 'online') && history.length > 0 && store.canEdit.value;
   const viewing = ctx.panel.value === 'lobby' ? 'daimoku' : ctx.panel.value;
 
   // 時計のずれを直す（Timer は Date.now() で数える）。タイマーは、ホストが自分で始めたときだけ（missionEndsAt > 0）
@@ -56,7 +55,8 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
       return 0;
     }
   }).value;
-  const finished = !!meta?.locked;
+  // 完成したら、もう計るものが無い。ただのロック中は出したまま
+  const finished = isFinished(store);
   const endsAt = !finished && meta && meta.missionEndsAt > 0 ? meta.missionEndsAt - skew : 0;
 
   // タブの下の人: そのタブを開いているほかの人（自分は出さない。自分のタブは太字で分かる）
@@ -132,13 +132,15 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
     return () => clearTimeout(t);
   }, [firstPending, wDone]);
 
-  const [askUndo, setAskUndo] = useState(false);
+  // 戻るのは、自分のいちばん新しい変更だけ（ほかの人の変更は戻らないので、確認の窓は出さない）
+  const undoTarget = store.undoTarget.value;
+  const whyNot = undoWhyNot(store);
   const undoNow = () => {
+    // 何が戻ったかを言う（「1つ前」だけでは、何が変わったか分からない）
+    const label = store.undoTarget.peek()?.label;
     const ok = undoMine(store);
-    ctx.toast(ok ? { text: '1つ前の状態に戻しました', tone: 'info', ttl: 3000 } : { text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
+    ctx.toast({ text: ok ? `元に戻しました${label ? `（${historyLabel(label)}）` : ''}` : undoFailText(store), tone: 'info', ttl: 3000 });
   };
-  const undoTop = history[0];
-  const undoWho = undoTop ? store.members.value.find((m) => m.uid === undoTop.by)?.name : undefined;
 
   return (
     <>
@@ -150,7 +152,7 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
         onAbilities={onAbilities}
         abilitiesOn={ctx.abilities.value}
         abilitiesGlow={glow}
-        onUndoBlocked={() => ctx.toast({ text: offline ? '接続が切れているため、元に戻せません' : '元に戻せる操作がありません', tone: 'info', ttl: 3000 })}
+onUndoBlocked={() => ctx.toast({ text: undoFailText(store), tone: 'info', ttl: 3000 })}
         endsAt={endsAt}
         members={members}
         onMembers={() => {
@@ -159,14 +161,9 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
         }}
         connection={conn}
         canUndo={canUndo}
-        undoHint={undoText(history[0], store.members.value, store.uid)}
-        undoBlocked={offline ? '接続が切れているため、元に戻せません' : undefined}
-        onUndo={() => {
-          // いちばん新しい変更がほかの人のものなら、1 回たずねる（ホストの決定などを、だまって戻さない）
-          const top = store.history.peek()[0];
-          if (top && top.by !== store.uid) setAskUndo(true);
-          else undoNow();
-        }}
+        undoHint={undoText(undoTarget)}
+        undoBlocked={whyNot}
+        onUndo={undoNow}
         onHost={() => (ctx.hostDrawer.value = true)}
         status={
           writeFailed && (conn !== 'offline' || writeFailed !== WRITE_FAILED) ? (
@@ -196,30 +193,6 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
         isHost={isHost}
-      />
-      <Dialog
-        open={askUndo}
-        onClose={() => setAskUndo(false)}
-        title="元に戻しますか？"
-        text={undoTop ? `${undoWho ? `${undoWho}さん` : 'ほかのメンバー'}の変更（${historyLabel(undoTop.label)}）を元に戻します。全員のポスターに反映されます` : ''}
-        actions={
-          <>
-            <Button variant="quiet" onClick={() => setAskUndo(false)}>
-              キャンセル
-            </Button>
-            <Button
-              variant="primary"
-              icon="undo"
-              onClick={() => {
-                setAskUndo(false);
-                undoNow();
-              }}
-              data-testid="undo-confirm"
-            >
-              元に戻す
-            </Button>
-          </>
-        }
       />
     </>
   );

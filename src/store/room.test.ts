@@ -9,7 +9,7 @@ import { THEMES } from '../presets/themes.ts';
 import { LocalAdapter, MemoryHub } from './adapters/local.ts';
 import { createAdapter, defaultDesign, openRoom } from './room.ts';
 import type { RoomStoreX } from './room.ts';
-import { CountingAdapter, party, sleep, tinyImages } from './testkit.ts';
+import { CountingAdapter, party, sleep, tinyImages, forgetHistory } from './testkit.ts';
 import type { Party } from './testkit.ts';
 
 const NOREN = THEMES.find((t) => t.id === 'cobalt')!;
@@ -508,8 +508,7 @@ describe('history and undo', () => {
     await p.settle();
     a.applyTheme(NOREN);
     await p.settle();
-    const sid = b.addSticker({ assetId: asset, anchor: 'page', x: 10, y: 10, w: 100 })!;
-    await p.settle();
+    const sid = await forgetHistory(p, () => b.addSticker({ assetId: asset, anchor: 'page', x: 10, y: 10, w: 100 })!);
     a.undo();
     await p.settle(20);
     for (const s of p.all) {
@@ -538,7 +537,7 @@ describe('history and undo', () => {
     a.restoreSnapshot(snap);
     await p.settle();
     expect(b.design.value.stickers[sid]).toBeDefined();
-    b.undo();
+    a.undo();
     await p.settle(20);
     expect(a.design.value.stickers[sid]).toBeUndefined();
     sameDesign(p.all);
@@ -556,33 +555,22 @@ describe('history and undo', () => {
     expect(Object.keys(p.hub.peek(p.roomId, 'history') as object).length).toBe(HISTORY_KEEP);
   });
 
-  it('two members pressing undo together undo one step, not two', async () => {
+  it('two members pressing undo together: each one undoes their own change', async () => {
     const p = await room(1, { latency: 20 });
     const [a, b] = p.all;
     a.applyTheme(NOREN);
     await p.settle(80);
-    b.applyTheme(KAITEN);
+    b.setTypeScale(0.9);
     await p.settle(80);
     expect(b.history.value.length).toBe(2);
     expect(a.undo()).toBe(true);
     expect(b.undo()).toBe(true);
     await p.settle(200);
     for (const s of p.all) {
-      expect(s.design.value.theme.id).toBe('cobalt');
-      expect(s.history.value.length).toBe(1);
+      expect(s.design.value.theme.id).toBe('shirokuro');
+      expect(s.design.value.type.scale).toBe(1);
+      expect(s.history.value.length).toBe(0);
     }
-    // 少しずれて押した（相手の「消した」がまだ届いていない）
-    b.applyTheme(KAITEN);
-    await p.settle(80);
-    expect(a.undo()).toBe(true);
-    await sleep(25);
-    b.undo();
-    await p.settle(200);
-    for (const s of p.all) {
-      expect(s.design.value.theme.id).toBe('cobalt');
-      expect(s.history.value.length).toBe(1);
-    }
-    sameDesign(p.all);
   });
 
   it('changes made while an undo is being checked are not lost', async () => {
@@ -650,7 +638,8 @@ describe('history and undo', () => {
 });
 
 describe('missions (host only)', () => {
-  it('setMission saves an automatic snapshot of the previous mission and sets the timer', async () => {
+  // 作り直し 2 の決まり: ステップの終わりの自動保存はしない。時間は、分を渡したときだけ計る
+  it('setMission keeps no time unless minutes are given, and saves no snapshot', async () => {
     const p = await room(1);
     const [h, g] = p.all;
     await g.setMission('narabe');
@@ -659,13 +648,15 @@ describe('missions (host only)', () => {
     await h.setMission('daimoku');
     await p.settle();
     expect(g.meta.value?.mission).toBe('daimoku');
-    expect(g.snapshots.value).toEqual([]); // あつまる の終わりは保存しない
+    expect(g.meta.value?.missionEndsAt).toBe(0);
+    await h.setMission('daimoku', 4);
+    await p.settle();
     const ends = g.meta.value!.missionEndsAt;
     expect(Math.abs(ends - (Date.now() + 4 * 60_000))).toBeLessThan(2000);
     await h.setMission('narabe', 0);
     await p.settle();
     expect(g.meta.value?.missionEndsAt).toBe(0);
-    expect(g.snapshots.value[0]).toMatchObject({ name: '「タイトル」の終わり', auto: true });
+    expect(g.snapshots.value).toEqual([]);
     h.addMinutes(3);
     await p.settle();
     expect(Math.abs(g.meta.value!.missionEndsAt - (Date.now() + 3 * 60_000))).toBeLessThan(2000);
@@ -1047,7 +1038,7 @@ describe('history for small edits, and coalescing', () => {
     expect(h).toMatchObject({ kind: 'layout', label: 'ブロックを移動', by: a.uid });
     expect(normalizeDesign(JSON.parse(h.before), defaultDesign()).layout).toEqual(start);
     expect(b.design.value.layout).toEqual(dividerAt(start, 1100));
-    b.undo();
+    a.undo();
     await p.settle(20);
     expect(a.design.value.layout).toEqual(start);
     expect(a.history.value).toHaveLength(0);
@@ -1112,14 +1103,14 @@ describe('history for small edits, and coalescing', () => {
     expect(b.history.value).toHaveLength(3);
     expect(b.history.value[0].label).toBe('スタイルを「しずか」に変更');
     expect(b.design.value.type.scale).toBe(0.9);
-    b.undo();
+    a.undo();
     await p.settle(20);
     expect(a.design.value.theme.id).toBe(KAITEN.id);
     expect(a.design.value.type.scale).toBe(1); // 足された欄もいっしょにもどる
-    b.undo();
+    a.undo();
     await p.settle(20);
     expect(a.design.value.theme.id).toBe(NOREN.id);
-    b.undo();
+    a.undo();
     await p.settle(20);
     expect(a.design.value.theme.id).toBe('shirokuro');
   });
@@ -1137,7 +1128,7 @@ describe('history for small edits, and coalescing', () => {
     await p.settle();
     expect(a.history.value.map((h) => h.kind)).toEqual(['size', 'theme', 'theme']);
     expect(a.history.value[0].label).toBe('図のサイズを変更');
-    a.undo(); // 文字と図の大きさがいっしょにもどる
+    b.undo(); // 文字と図の大きさがいっしょにもどる
     await p.settle(20);
     expect(b.design.value.type.scale).toBe(1);
     expect(b.design.value.figure.maxScale).toBe(defaultDesign().figure.maxScale);
@@ -1150,12 +1141,12 @@ describe('history for small edits, and coalescing', () => {
     a.setFlag('anata', false);
     await p.settle();
     expect(b.history.value[0]).toMatchObject({ kind: 'flag', label: 'シール欄を非表示に' });
-    b.setFlag('participantNames', 'sushi');
+    b.setFlag('anata', true);
     await p.settle();
-    expect(a.history.value[0].label).toBe('協力者の呼び方をすしの名前に変更');
-    a.undo();
+    expect(a.history.value[0].label).toBe('シール欄を表示');
+    b.undo();
     await p.settle(20);
-    expect(b.design.value.flags).toEqual({ anata: false, participantNames: 'letter' });
+    expect(b.design.value.flags).toEqual({ anata: false, participantNames: 'sushi' });
   });
 
   it('the 10 s window, and restore never coalesces', async () => {
@@ -1187,14 +1178,16 @@ describe('history for small edits, and coalescing', () => {
     const start = a.design.value.layout;
     a.lock('layout');
     a.setLayout(dividerAt(start, 950), { transient: true });
-    const sid = b.addSticker({ assetId: asset, anchor: 'toi', x: 5, y: 5, w: 100 })!;
-    b.setSlot('group', asset);
+    const sid = await forgetHistory(p, () => {
+      b.setSlot('group', asset);
+      return b.addSticker({ assetId: asset, anchor: 'toi', x: 5, y: 5, w: 100 })!;
+    });
     a.setLayout(dividerAt(start, 1000), { transient: true });
     await sleep(100);
     a.unlock('layout'); // 最後の呼び出しなしで手放しても、1 件だけ残る
     await p.settle(20);
     expect(b.history.value).toHaveLength(1);
-    b.undo();
+    a.undo();
     await p.settle(20);
     for (const s of p.all) {
       expect(s.design.value.layout).toEqual(start);
@@ -1461,18 +1454,18 @@ describe('undo: three-way, never wholesale', () => {
     await p.settle();
     expect(b.design.value.stickers[s2]).toBeUndefined();
     expect(b.design.value.stickers[s1].x).toBe(100);
-    p.adapters[1].writes.length = 0;
-    expect(b.undo()).toBe(true);
+    p.adapters[0].writes.length = 0;
+    expect(a.undo()).toBe(true);
     await p.settle(20);
     for (const s of p.all) expect(s.design.value).toEqual(pre);
     // 丸ごとは書かない: design の根も design/stickers も
-    for (const w of undoWrites(p.adapters[1])) {
+    for (const w of undoWrites(p.adapters[0])) {
       const keys = w.slice('update  '.length).split(',');
       expect(keys).not.toContain('design');
       expect(keys).not.toContain('design/stickers');
       expect(keys).not.toContain('design/slots');
     }
-    expect(undoWrites(p.adapters[1])).toHaveLength(1);
+    expect(undoWrites(p.adapters[0])).toHaveLength(1);
   });
 
   it('2. restore → others place 5, move 1, remove 1 → undo keeps their work and reverts the rest', async () => {
@@ -1493,10 +1486,11 @@ describe('undo: three-way, never wholesale', () => {
     await p.settle();
     // そのあと 10 分: B が 5 枚置き、1 枚動かし、1 枚消す
     const placed: string[] = [];
-    for (let i = 0; i < 5; i += 1) placed.push(b.addSticker({ assetId: asset, anchor: 'page', x: 50 * i, y: 500, w: 120 })!);
-    b.updateSticker(s1, { x: 1234 });
-    b.removeSticker(s3);
-    await p.settle();
+    await forgetHistory(p, () => {
+      for (let i = 0; i < 5; i += 1) placed.push(b.addSticker({ assetId: asset, anchor: 'page', x: 50 * i, y: 500, w: 120 })!);
+      b.updateSticker(s1, { x: 1234 });
+      b.removeSticker(s3);
+    });
     expect(a.history.value[0].kind).toBe('restore');
     expect(a.undo()).toBe(true);
     await p.settle(20);
@@ -1527,8 +1521,9 @@ describe('undo: three-way, never wholesale', () => {
     await p.settle();
     expect(a.design.value.stickers[s1].x).toBe(100);
     const placed: string[] = [];
-    for (let i = 0; i < 5; i += 1) placed.push(a.addSticker({ assetId: asset, anchor: 'page', x: 60 * i, y: 600, w: 120 })!);
-    await p.settle();
+    await forgetHistory(p, () => {
+      for (let i = 0; i < 5; i += 1) placed.push(a.addSticker({ assetId: asset, anchor: 'page', x: 60 * i, y: 600, w: 120 })!);
+    });
     expect(b.undo()).toBe(true);
     await p.settle(20);
     for (const s of p.all) {
@@ -1560,7 +1555,7 @@ describe('undo: three-way, never wholesale', () => {
     expect(JSON.parse(h.after!)).toEqual({ theme: JSON.parse(JSON.stringify(a.design.value.theme)) });
     const raw = p.hub.peek(p.roomId, `history/${h.id}`) as Record<string, unknown>;
     expect(typeof raw.after).toBe('string');
-    expect(b.undo()).toBe(true);
+    expect(a.undo()).toBe(true);
     await p.settle(20);
     for (const s of p.all) expect(s.design.value.theme).toEqual(orig);
     // 文字の大きさも当てる反映（applyLook）は、それだけで 1 件。after にその欄が入る
@@ -1573,14 +1568,14 @@ describe('undo: three-way, never wholesale', () => {
 
   it('5. a field changed after the entry (without a history entry) is left alone', async () => {
     const p = await room(1);
-    const [a, b] = p.all;
+    const [a] = p.all;
     a.applyLook({ theme: NOREN, typeScale: 0.9 });
     await p.settle();
     // 履歴に残らない形で theme が変わった（つまみの transient の最後の値、ほかの古い端末など）
     p.hub.poke(p.roomId, 'design/theme', JSON.parse(JSON.stringify(KAITEN)));
     await p.settle();
     expect(a.design.value.theme.id).toBe('lemon');
-    expect(b.undo()).toBe(true);
+    expect(a.undo()).toBe(true);
     await p.settle(20);
     for (const s of p.all) {
       expect(s.design.value.theme.id).toBe('lemon'); // 残す
@@ -1592,7 +1587,7 @@ describe('undo: three-way, never wholesale', () => {
   it('6. offline: canUndo false, undo false, nothing written; back online → canUndo true', async () => {
     const p = await room(1);
     const [a, b] = p.all;
-    a.applyTheme(NOREN);
+    b.applyTheme(NOREN);
     await p.settle();
     expect(b.canUndo.value).toBe(true);
     p.hub.setOnline(p.adapters[1], false);
@@ -1613,7 +1608,7 @@ describe('undo: three-way, never wholesale', () => {
   it('7. the check times out: nothing written, the screen goes back, lastError says so', async () => {
     const p = await party(1);
     const [a, b] = p.all;
-    a.applyTheme(NOREN);
+    b.applyTheme(NOREN);
     await p.settle();
     const ad = p.adapters[1];
     const realGet = ad.get.bind(ad);
@@ -1645,10 +1640,11 @@ describe('undo: three-way, never wholesale', () => {
     await p.settle(80);
     a.restoreSnapshot(snap);
     await p.settle(80);
-    const sid = b.addSticker({ assetId: asset, anchor: 'page', x: 1, y: 1, w: 100 })!;
+    const sid = await forgetHistory(p, () => b.addSticker({ assetId: asset, anchor: 'page', x: 1, y: 1, w: 100 })!);
     await p.settle(80);
     expect(a.undo()).toBe(true);
-    expect(b.undo()).toBe(true);
+    // b の色は、a の「戻す」で上書きされている: b は断られる（いっしょに押しても、2 つは戻らない）
+    expect(b.undo()).toBe(false);
     await p.settle(200);
     for (const s of p.all) {
       expect(s.design.value.theme.id).toBe('lemon');
@@ -1710,7 +1706,7 @@ describe('undo: three-way, never wholesale', () => {
     p.hub.poke(p.roomId, 'history/zzold000000000001', {
       kind: 'restore',
       label: '古い',
-      by: 'x',
+      by: b.uid,
       at: Date.now(),
       before: JSON.stringify({ ...before, layout: JSON.stringify(before.layout) }),
     });
@@ -2120,9 +2116,9 @@ describe('applyFit (紙におさめる)', () => {
     await p.settle();
     expect(b.history.value).toHaveLength(3);
     expect(b.history.value[1].label).toBe('はみ出しを自動調整');
-    expect(b.undo()).toBe(true); // 図の大きさをもどす
+    expect(a.undo()).toBe(true); // 図の大きさをもどす
     await p.settle(20);
-    expect(b.undo()).toBe(true); // 紙におさめた をもどす → はみ出していた形
+    expect(a.undo()).toBe(true); // 紙におさめた をもどす → はみ出していた形
     await p.settle(20);
     for (const s of p.all) {
       expect(s.design.value.type.scale).toBe(1.15);
@@ -2132,14 +2128,14 @@ describe('applyFit (紙におさめる)', () => {
 
   it('three-way undo: a colour picked after the fit (no history) is kept; the knobs go back', async () => {
     const p = await room(1);
-    const [a, b] = p.all;
+    const [a] = p.all;
     a.setTypeScale(1.15);
     await p.settle();
     a.applyFit({ typeScale: 0.95, density: 0.92 });
     await p.settle();
     p.hub.poke(p.roomId, 'design/theme', { ...JSON.parse(JSON.stringify(a.design.value.theme)), id: 'custom' });
     await p.settle();
-    expect(b.undo()).toBe(true);
+    expect(a.undo()).toBe(true);
     await p.settle(20);
     for (const s of p.all) {
       expect(s.design.value.type.scale).toBe(1.15);

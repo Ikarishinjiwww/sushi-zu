@@ -1,11 +1,10 @@
 /**
- * ホストだけのアバター 'shari' と、協力者の表し方（いつも A・B・C）。
+ * ホストだけのアバター 'shari'。
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { normalizeDesign } from '../contracts/design.ts';
 import { HOST_AVATAR, SUSHI_AVATARS, SUSHI_LABEL, newRoomId } from '../contracts/room.ts';
 import { formatLink, parseLink } from './link.ts';
-import { defaultDesign, openRoom } from './room.ts';
+import { openRoom } from './room.ts';
 import { readOptions, readProfile } from './sanitize.ts';
 import { CountingAdapter, party } from './testkit.ts';
 import type { Party } from './testkit.ts';
@@ -98,27 +97,6 @@ describe("ホストだけのアバター 'shari'", () => {
     g.updateProfile({ avatar: 'shari' });
     await p.settle();
     expect(h.members.value.map((m) => m.avatar).sort()).toEqual(['ebi', 'shari']);
-  });
-});
-
-describe('協力者の表し方は、いつも A・B・C', () => {
-  it("normalizeDesign は必ず 'letter'。setFlag('participantNames') は何もしない。前のルームの 'sushi' も A・B・C で開く", async () => {
-    const d = defaultDesign();
-    const old = { ...d, flags: { ...d.flags, participantNames: 'sushi' as const } };
-    expect(normalizeDesign(old, old).flags.participantNames).toBe('letter');
-    const p = await room(1);
-    const [h, g] = p.all;
-    await h.join({ name: 'あお', avatar: 'maguro', device: 'pc' });
-    const n = h.history.value.length;
-    h.setFlag('participantNames', 'sushi');
-    p.hub.poke(p.roomId, 'design/flags/participantNames', 'sushi');
-    await p.settle();
-    expect(g.design.value.flags.participantNames).toBe('letter');
-    expect(h.history.value.length).toBe(n);
-    h.setFlag('anata', !d.flags.anata);
-    await p.settle();
-    expect(g.design.value.flags.anata).toBe(!d.flags.anata);
-    expect(h.history.value.length).toBe(n + 1);
   });
 });
 

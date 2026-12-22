@@ -36,6 +36,7 @@ import { INK_NOTE, currentPresetId, isDarkPaper, withDensity } from './look.ts';
 import { liveCtx } from './live.ts';
 import { recentLooks, recentToShow } from './recent.ts';
 import { shuffleLook } from './shuffle.ts';
+import { MakeJump, StyleMake, canMakeStyle } from './StyleMake.tsx';
 import s from './funiki.module.css';
 
 type Mode = 'list' | 'color' | 'font' | 'parts';
@@ -114,9 +115,20 @@ function LookCard({
     () => pick,
     () => applied,
   );
+  const use = () => {
+    if (applied) {
+      stopPeek(ctx);
+      return;
+    }
+    applyPick(ctx, pick, confirmOverflow(ctx));
+  };
   return (
     <div
       class={cx(s.choice, peeking && s.peeking)}
+      // 名前や余白をクリックしても反映する（枠とプレビューが出る範囲と、押せる範囲をそろえる）。絵のボタンと♡は、それぞれが受ける
+      onClick={(e) => {
+        if (!(e.target as Element).closest('button')) use();
+      }}
       data-key={pick.key}
       data-testid={testid}
       data-applied={applied ? 'true' : undefined}
@@ -134,13 +146,7 @@ function LookCard({
         likedBy={likedBy}
         liked={liked}
         onLike={onLike}
-        onTry={() => {
-          if (applied) {
-            stopPeek(ctx);
-            return;
-          }
-          applyPick(ctx, pick, confirmOverflow(ctx));
-        }}
+        onTry={use}
         busy={busy}
         compact={compact}
       />
@@ -235,7 +241,9 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
   const gridRef = useRef<HTMLDivElement>(null);
   const gridTop = useRef<number | null>(null);
   const recent = recentToShow(recentLooks(ctx).value, store.design.value.theme).length > 0;
-  const above = `${recent ? 'r' : ''}${liked.length > 0 ? 'l' : ''}`;
+  const rows = `${recent ? 'r' : ''}${liked.length > 0 ? 'l' : ''}`;
+  const canMake = canMakeStyle(ctx);
+  const above = `${canMake ? 'm' : ''}${rows}`;
   const hadAbove = useRef(above);
   useLayoutEffect(() => {
     const g = gridRef.current;
@@ -244,7 +252,9 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
     if (hadAbove.current !== above && gridTop.current !== null) {
       const sc = g.closest<HTMLElement>('[tabindex="-1"]');
       const d = top - gridTop.current;
-      if (sc && Math.abs(d) > 1) sc.scrollTop += d;
+      // いちばん上を見ているときに案内の 1 行だけが出たら、足さない（足すと、出たばかりの 1 行が隠れる）
+      const onlyLine = hadAbove.current.replace('m', '') === rows;
+      if (sc && Math.abs(d) > 1 && !(onlyLine && sc.scrollTop < 4)) sc.scrollTop += d;
     }
     hadAbove.current = above;
     gridTop.current = g.getBoundingClientRect().top;
@@ -263,6 +273,7 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
   }).value;
   return (
     <>
+      {canMake && <MakeJump />}
       <Recent ctx={ctx} />
       {liked.length > 0 && (
         <div class={s.likes}>
@@ -296,6 +307,7 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
             />
           );
         })}
+        <StyleMake ctx={ctx} />
       </div>
     </>
   );
@@ -424,7 +436,7 @@ function MakeColor({ onOpen }: { onOpen: () => void }) {
       </span>
       <span class={s.bigText}>
         <b>自分で色を選ぶ</b>
-        <span>背景・文字・強調の色を、好きな色に変えられます</span>
+        <span>紙・文字・強調の色を、好きな色に変えられます</span>
       </span>
       <Icon name="chevronRight" size={18} />
     </button>

@@ -2,7 +2,7 @@
  * メンバー一覧（右の引き出し）。上から:
  *   （ホストがルームを作った直後の 1 回だけ）「招待リンクをメンバーに送ってください」
  *   メンバー … 来た人のすし。自分には「あなた」と〔変更〕（名前とアイコン）。スマホがつながっている人には小さいスマホの印
- *   メンバーを招待 … 〔招待リンクをコピー〕〔QRコードを表示〕。練習用のルームなら、その 1 行
+ *   メンバーを招待 … 〔招待リンクをコピー〕〔招待用のQRコードを表示〕。練習用のルームなら、その 1 行
  *   自分のスマホをカメラとして接続 … QR（読んだスマホは、別のメンバーにならず、自分のカメラになる）
  */
 import { useComputed } from '@preact/signals';
@@ -35,7 +35,7 @@ async function copyInvite(ctx: AppContextX): Promise<void> {
       tone: 'good',
       ttl: 5000,
     });
-  } else ctx.toast({ text: 'コピーできませんでした。「QRコードを表示」から参加してもらえます', tone: 'warn' });
+  } else ctx.toast({ text: 'コピーできませんでした。「招待用のQRコードを表示」から参加してもらえます', tone: 'warn' });
 }
 
 export function MembersSheet({ ctx, open, onClose, firstRun = false }: MembersSheetProps) {
@@ -52,7 +52,7 @@ export function MembersSheet({ ctx, open, onClose, firstRun = false }: MembersSh
   return (
     <>
       <Sheet open={open} onClose={onClose} title="メンバー一覧" lead={<Icon name="people" size={22} />} width={400} data-testid="members-sheet">
-        {firstRun && (
+        {firstRun && !practice && (
           <p class={m.first} data-testid="members-first">
             <Icon name="link" size={18} />
             招待リンクをメンバーに送ってください
@@ -72,11 +72,11 @@ export function MembersSheet({ ctx, open, onClose, firstRun = false }: MembersSh
             <h3 class={m.secTitle}>メンバーを招待</h3>
           </div>
           <div class={m.invite} data-testid="members-invite">
-            <Button size="sm" variant={firstRun ? 'primary' : 'plain'} icon="link" onClick={() => void copyInvite(ctx)} data-testid="members-copy-invite">
+            <Button size="sm" variant={firstRun && !practice ? 'primary' : 'plain'} icon="link" onClick={() => void copyInvite(ctx)} data-testid="members-copy-invite">
               招待リンクをコピー
             </Button>
             <Button size="sm" variant="plain" icon="phone" onClick={() => setQr(true)} data-testid="members-show-qr">
-              QRコードを表示
+              招待用のQRコードを表示
             </Button>
           </div>
           {practice && (
@@ -96,6 +96,7 @@ export function MembersSheet({ ctx, open, onClose, firstRun = false }: MembersSh
             <p class={m.lead}>紙に描いた絵をスマホで撮影すると、あなたのイラストとして追加されます。スマホはメンバーの人数に含まれません</p>
             {cam ? (
               <div class={m.camBox} data-testid="members-cam-qr">
+                <h4 class={m.camTitle}>カメラ用のQRコード</h4>
                 <QRCard url={camUrl} size={168} caption="スマホのカメラで読み取ってください" />
                 <Button size="sm" variant="quiet" onClick={() => setCam(false)}>
                   閉じる
@@ -103,7 +104,7 @@ export function MembersSheet({ ctx, open, onClose, firstRun = false }: MembersSh
               </div>
             ) : (
               <Button size="sm" variant="plain" icon="camera" onClick={() => setCam(true)} data-testid="members-show-cam">
-                QRコードを表示
+                カメラ用のQRコードを表示
               </Button>
             )}
           </section>
@@ -188,7 +189,7 @@ function EditMe({ ctx, onClose }: { ctx: AppContextX; onClose: () => void }) {
       }
     >
       <TextField label="名前" value={name} onInput={setName} max={NAME_MAX} onEnter={save} hint="ニックネームでOK" />
-      <div class={m.picks} role="radiogroup" aria-label="アイコン">
+      <div class={m.picks} data-host={store.isHost.value ? 'true' : undefined} role="radiogroup" aria-label="アイコン">
         {/* シャリは、ホストにだけ */}
         {(store.isHost.value ? [HOST_AVATAR, ...SUSHI_AVATARS] : SUSHI_AVATARS).map((k) => {
           const who = taken[k];

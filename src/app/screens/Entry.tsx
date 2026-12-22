@@ -66,14 +66,16 @@ export function Join({ store, onJoined, practice = false }: { store: RoomStore; 
   const [name, setName] = useState(pre.current.name);
   // ホストには、はじめからシャリを選んでおく（ほかに変えてもよい）。メンバーの画面には出さない
   const isHost = store.isHost.value;
+  const shariTaken = store.members.value.some((m) => m.uid !== store.uid && m.avatar === HOST_AVATAR);
   const [avatar, setAvatar] = useState<SushiAvatar | null>(() => (store.isHost.peek() ? HOST_AVATAR : pre.current.avatar === HOST_AVATAR ? null : pre.current.avatar));
   const picked = useRef(false);
   useEffect(() => {
     // ホストかどうかは、ルームの情報が届いてから・引き継いでから分かることがある
     if (isHost) {
-      if (!picked.current) setAvatar(HOST_AVATAR);
+      // 引き継いだ直後は、元のホストがまだシャリを使っている。空いてから選ぶ
+      if (!picked.current && !shariTaken) setAvatar(HOST_AVATAR);
     } else setAvatar((a) => (a === HOST_AVATAR ? null : a));
-  }, [isHost]);
+  }, [isHost, shariTaken]);
   const [busy, setBusy] = useState(false);
   const going = useRef(false);
 

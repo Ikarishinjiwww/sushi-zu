@@ -11,6 +11,7 @@ import type { BlockId, TitleVariantId } from '../contracts/content.ts';
 import { FIGURE_SCALE, SLOT_IDS, TYPE_SCALE, clampNum, normalizeBlockScale, sanitizeTheme } from '../contracts/design.ts';
 import type { SlotId, ThemeTokens } from '../contracts/design.ts';
 import { POSTER_PARTS } from '../contracts/poster.ts';
+import type { SealedEdit } from '../contracts/edits.ts';
 import type { PosterPart } from '../contracts/poster.ts';
 import { HOST_AVATAR, MISSIONS, SUSHI_AVATARS } from '../contracts/room.ts';
 import type {
@@ -57,7 +58,7 @@ export function cleanText(v: unknown, max: number): string {
 }
 
 const MISSION_IDS = MISSIONS.map((m) => m.id);
-export const TITLE_IDS: TitleVariantId[] = ['toi', 'ketsuron', 'katari'];
+export const TITLE_IDS: TitleVariantId[] = ['toi', 'ketsuron', 'katari', 'jibun'];
 
 export function isMissionId(v: unknown): v is MissionId {
   return typeof v === 'string' && (MISSION_IDS as string[]).includes(v);
@@ -80,7 +81,7 @@ export function readMeta(v: unknown): RoomMeta | null {
   if (at > 0) out.missionAt = at;
   const d = rec(m.decided);
   const decided: NonNullable<RoomMeta['decided']> = {};
-  if (d.title === 'toi' || d.title === 'ketsuron' || d.title === 'katari') decided.title = d.title;
+  if ((TITLE_IDS as unknown[]).includes(d.title)) decided.title = d.title as TitleVariantId;
   if (d.orientation === 'landscape' || d.orientation === 'portrait') decided.orientation = d.orientation;
   if (decided.title || decided.orientation) out.decided = decided;
   return out;
@@ -106,9 +107,17 @@ export function isUid(v: unknown): v is string {
   return typeof v === 'string' && UID_RE.test(v);
 }
 
+/** いま文を直している所（ブロックの id か 'title/ketsuron'。中身の文字は入らない） */
+export function isTextSpot(v: unknown): v is string {
+  return typeof v === 'string' && /^[a-z]{1,16}(\/[a-z]{1,16})?$/.test(v);
+}
+
 export function readMember(uid: string, v: unknown): Member | null {
   const m = rec(v);
   if (typeof v !== 'object' || v === null) return null;
+  // 名前の無い記録は、入った人の記録ではない。読みこみ直しでは、前の接続の後片づけ（切断で消す予約）が、入り直しのあとに届いて
+  // 記録が消え、そこへタブだけが書かれることがある（「ゲスト」に見えて、本人も気づけない）。無いものとして読めば、本人が書き直す
+  if (typeof m.name !== 'string') return null;
   const out: Member = {
     uid,
     name: cleanText(m.name, NAME_MAX) || 'ゲスト',
@@ -120,6 +129,7 @@ export function readMember(uid: string, v: unknown): Member | null {
   if (isUid(m.owner) && m.owner !== uid) out.owner = m.owner;
   // いま開いているタブ（だれがどこにいるか）
   if (typeof m.tab === 'string' && (MISSIONS as readonly { id: string }[]).some((x) => x.id === m.tab)) out.tab = m.tab as Member['tab'];
+  if (isTextSpot(m.text)) out.text = m.text;
   return out;
 }
 
@@ -235,7 +245,7 @@ export function checkThumb(t: unknown): string | null {
 const STATUSES: AiRequestStatus[] = ['queued', 'working', 'done', 'error'];
 
 export function isAiTarget(v: unknown): v is AiTarget {
-  return v === 'auto' || v === 'theme' || v === 'sticker' || (typeof v === 'string' && (SLOT_IDS as string[]).includes(v));
+  return v === 'auto' || v === 'theme' || v === 'sticker' || v === 'stamp' || (typeof v === 'string' && (SLOT_IDS as string[]).includes(v));
 }
 
 export function isPosterPart(v: unknown): v is PosterPart {
@@ -375,6 +385,7 @@ export function readArtStyle(v: unknown): ArtStyle | null {
   if (typeof s.anchorAssetId === 'string' && s.anchorAssetId.length > 0 && s.anchorAssetId.length <= 64) out.anchorAssetId = s.anchorAssetId;
   // タッチの棚の見本の id（英小文字と数字 24 字以内だけ。ほかは落とす。URL の一部になるので形を固く守る）
   if (typeof s.sampleId === 'string' && /^[a-z0-9]{1,24}$/.test(s.sampleId)) out.sampleId = s.sampleId;
+  if (typeof s.by === 'string' && s.by.length > 0 && s.by.length <= 64) out.by = s.by;
   return out;
 }
 
@@ -390,9 +401,9 @@ export function readSnapshot(id: string, v: unknown): Snapshot | null {
   return snap;
 }
 
-const HISTORY_KINDS: HistoryEntry['kind'][] = ['theme', 'layout', 'restore', 'title', 'size', 'flag'];
+const HISTORY_KINDS: HistoryEntry['kind'][] = ['theme', 'layout', 'restore', 'title', 'size', 'flag', 'art', 'text'];
 
-const DESIGN_KEYS = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers', 'blockScale'] as const;
+const DESIGN_KEYS = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers', 'blockScale', 'sushiNames'] as const;
 type DesignKey = (typeof DESIGN_KEYS)[number];
 
 export function readHistory(id: string, v: unknown): (HistoryEntry & { scope?: DesignKey[] }) | null {
@@ -409,7 +420,29 @@ export function readHistory(id: string, v: unknown): (HistoryEntry & { scope?: D
     before: h.before,
     // 変えたあとの値（scope の欄だけ）。無い・おかしい記録は「古い形」として扱う（絵と場所にはさわらない）
     ...(typeof h.after === 'string' && h.after.length > 0 && h.after.length <= MAX_DESIGN_JSON ? { after: h.after } : {}),
+    ...readTextMarks(h.texts),
   };
+}
+
+const EDIT_KEY = /^[A-Za-z0-9_|@-]{1,200}$/;
+export const isEditKey = (k: string): boolean => EDIT_KEY.test(k);
+
+/** 封をした直し 1 件（中身は読まない） */
+export function readSealedEdit(v: unknown): SealedEdit | null {
+  const s = rec(v);
+  if (s.v !== 1 || typeof s.iv !== 'string' || !B64URL.test(s.iv) || s.iv.length > 64) return null;
+  if (typeof s.data !== 'string' || !B64URL.test(s.data) || s.data.length > 200_000) return null;
+  return { v: 1, iv: s.iv, data: s.data, by: str(s.by, 64), at: num(s.at) };
+}
+
+function readTextMarks(v: unknown): { texts?: NonNullable<HistoryEntry['texts']> } {
+  const out: NonNullable<HistoryEntry['texts']> = {};
+  for (const [k, x] of Object.entries(rec(v))) {
+    if (!isEditKey(k)) continue;
+    const m = rec(x);
+    out[k] = { b: readSealedEdit(m.b), a: typeof m.a === 'string' && B64URL.test(m.a) ? m.a : null };
+  }
+  return Object.keys(out).length > 0 ? { texts: out } : {};
 }
 
 const B64URL = /^[A-Za-z0-9_-]+$/;

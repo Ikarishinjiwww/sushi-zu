@@ -10,6 +10,7 @@ import type { BlockId } from '../../contracts/content.ts';
 import { FIGURE_SCALE, TYPE_SCALE, normalizeBlockScale, normalizeLayout } from '../../contracts/design.ts';
 import type { DesignState, LayoutNode } from '../../contracts/design.ts';
 import type { AppContextX } from '../context.ts';
+import { stable } from '../parts/draft.ts';
 import { endPeek, toastMine } from './look.ts';
 
 export interface ArrangeLook {
@@ -48,6 +49,18 @@ export function arrangePatch(d: DesignState, a: ArrangeLook): PreviewPatch {
     type: { scale: a.typeScale ?? d.type.scale },
     figure: { maxScale: a.figureMaxScale ?? d.figure.maxScale },
   };
+}
+
+/** この配置が、いまのポスターにそのまま当たっているか（「適用中」の印。だれかが動かしたら外れる） */
+export function isArrangeApplied(d: DesignState, a: ArrangeLook): boolean {
+  const near = (x: number | undefined, y: number) => x === undefined || Math.abs(x - y) < 1e-6;
+  const scales = (v: Partial<Record<BlockId, number>> | undefined) => stable(Object.fromEntries(Object.entries(v ?? {}).filter(([, n]) => n !== 1)));
+  return (
+    (!a.layout || stable(a.layout) === stable(normalizeLayout(d.layout, d.layout))) &&
+    scales(a.blockScale) === scales(d.blockScale) &&
+    near(a.typeScale, d.type.scale) &&
+    near(a.figureMaxScale, d.figure.maxScale)
+  );
 }
 
 /** のぞき見（自分の画面だけ） */

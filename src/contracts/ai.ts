@@ -23,8 +23,24 @@ import type { BlockId } from './content.ts';
 import type { PosterPart } from './poster.ts';
 
 /** 何についてのたのみごとか */
-/** 'auto' = 何のたのみかは読みとり役が決める（カウンターから送るものは基本ぜんぶこれ） */
-export type AiTarget = 'auto' | 'theme' | 'sticker' | SlotId;
+/** 'stamp' = スタンプを作る欄から（線だけの絵 3 つ。部屋の画風は使わない・変えない）。
+ * 'auto' = 何のたのみかは読みとり役が決める（カウンターから送るものは基本ぜんぶこれ） */
+export type AiTarget = 'auto' | 'theme' | 'sticker' | 'stamp' | SlotId;
+
+// ───── 作ったスタンプの印（素材の reqId に入れる） ─────
+
+export type MadeStampColor = 'accent' | 'ink' | 'white';
+
+/** 作ったスタンプの印。n は 0 から（同じリクエストの何番目か）。色ちがいは、色だけ替えた印の素材を足す */
+export function madeStampTag(reqId: string, n: number, color: MadeStampColor = 'accent'): string {
+  return `stamp:made${reqId}-${n}:${color}:`;
+}
+
+/** 作ったスタンプの印を読む。key は色によらず同じ（同じ形の目印）。ちがう形なら null */
+export function parseMadeStamp(tag: string | null | undefined): { key: string; reqId: string; n: number; color: MadeStampColor } | null {
+  const m = /^stamp:(made([^:]+)-(\d{1,2})):(accent|ink|white):/.exec(tag ?? '');
+  return m ? { key: m[1]!, reqId: m[2]!, n: Number(m[3]), color: m[4] as MadeStampColor } : null;
+}
 
 export type AiRequestStatus = 'queued' | 'working' | 'done' | 'error';
 

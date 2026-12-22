@@ -7,10 +7,9 @@ import type { ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { POSTER_SIZE } from '../../contracts/design.ts';
 import { Poster } from '../../poster/index.ts';
-import { Button, EmptyState, HelpSheet, Icon, PhoneBar, PhoneHome, PhoneSection, Spinner, ToastStack, VoteCard, type HelpFaq, type ToastItem } from '../../ui/index.ts';
-import { MISSIONS, type MissionId, type SushiAvatar } from '../../contracts/room.ts';
+import { Button, EmptyState, Icon, PhoneBar, PhoneHome, PhoneSection, Sheet, Spinner, ToastStack, VoteCard, type ToastItem } from '../../ui/index.ts';
+import type { MissionId, SushiAvatar } from '../../contracts/room.ts';
 
-const MISSION_IDS: readonly MissionId[] = MISSIONS.map((m) => m.id);
 import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { TitleSample, useDecided, useTitleVotes } from '../panels/daimoku/index.tsx';
@@ -21,12 +20,48 @@ import { toKitToast } from '../stage/StageArea.tsx';
 import s from '../app.module.css';
 import ph from './phone.module.css';
 
-/** スマホの「？」の「困ったときは」（スマホでできることだけ） */
-export const PHONE_FAQ: readonly HelpFaq[] = [
-  { q: '撮影したイラストはどこにある？', a: 'パソコンのイラスト一覧に追加されます。ポスターにはパソコンで配置できます' },
-  { q: 'うまく切り抜けない', a: '白い紙に濃いペンで描いて、明るい場所で真上から撮影してください' },
-  { q: '画面が動かなくなった', a: 'ページを再読み込みしてください。続きから再開できます' },
+/**
+ * スマホの「使い方」。スマホでできることだけを書く
+ * （パソコンの「使い方」は、タブ・ドラッグ・カーソルの話なので、スマホでは当てはまらない）
+ */
+const PHONE_HELP: { title: string; rows: { q: string; a: string }[] }[] = [
+  {
+    title: 'スマホでできること',
+    rows: [
+      { q: 'イラストを撮影', a: '紙に描いた絵を撮影すると、周りを切り抜いて、全員のイラスト一覧に追加します。ポスターにはパソコンで配置します' },
+      { q: 'ポスターを見る', a: '全員と同じポスターが表示されます。2本の指で拡大できます' },
+    ],
+  },
+  {
+    title: '困ったときは',
+    rows: [
+      { q: 'うまく切り抜けない', a: '白い紙に濃いペンで描いて、明るい場所で真上から撮影してください' },
+      { q: '画面が動かなくなった', a: 'ページを再読み込みしてください。続きから再開できます' },
+    ],
+  },
 ];
+/** スマホだけで参加しているメンバーに足す 1 行（接続したスマホでは、投票はパソコンでする） */
+const PHONE_HELP_VOTE = { q: '投票する', a: 'タイトルと用紙の向きに投票できます。決定するのはホストです' };
+
+function PhoneHelp({ open, onClose, companion }: { open: boolean; onClose: () => void; companion: boolean }) {
+  return (
+    <Sheet open={open} onClose={onClose} title="使い方" data-testid="phone-help-sheet">
+      {PHONE_HELP.map((g, i) => (
+        <section class={ph.help} key={g.title}>
+          <h3>{g.title}</h3>
+          <dl>
+            {[...g.rows, ...(i === 0 && !companion ? [PHONE_HELP_VOTE] : [])].map((r) => (
+              <div key={r.q}>
+                <dt>{r.q}</dt>
+                <dd>{r.a}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </Sheet>
+  );
+}
 
 export function PhoneRoom({ ctx }: { ctx: AppContextX }) {
   const [step, setStep] = useState<'home' | 'cam'>(ctx.link.mode === 'cam' ? 'cam' : 'home');
@@ -58,7 +93,7 @@ export function PhoneRoom({ ctx }: { ctx: AppContextX }) {
       ) : (
         <PhoneMain ctx={ctx} me={who} mission={mission} locked={locked} companion={companion} onShoot={() => !locked && setStep('cam')} onHelp={() => setHelp(true)} />
       )}
-      <HelpSheet open={help} onClose={() => setHelp(false)} faq={PHONE_FAQ} current={Math.max(0, MISSION_IDS.indexOf(mission)) + 1} data-testid="phone-help-sheet" />
+      <PhoneHelp open={help} onClose={() => setHelp(false)} companion={companion} />
       <ToastStack toasts={toasts} onDismiss={(id) => ctx.dismissToast(id)} placement="screen" max={1} class={step === 'cam' ? ph.toastLift : undefined} />
     </div>
   );

@@ -1,9 +1,9 @@
 /**
  * 「前回のあとの変更」（作り直し 2・DESIGN 9 章）。授業のあと、家から入ったときなど。
- * このブラウザが覚えている「前に見た時刻」のあとに、ほかの人の履歴が増えていたら、舞台の上に 1 枚だけ出す。
+ * このブラウザが覚えている「前に見た時刻」のあとに、ほかの人の履歴が増えていたら、入ったときに 1 回だけ、舞台の上のふちに 1 行で出す。
  * 前に見た時刻は、開いているあいだ 30 秒ごとと、閉じるときに覚える。
  */
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import type { HistoryEntry } from '../../contracts/room.ts';
 import { Icon } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
@@ -27,9 +27,12 @@ function when(ms: number): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
 
-/** 前に見た時刻のあとの、ほかの人の変更（新しい順） */
-export function changesSince(history: readonly HistoryEntry[], since: number, me: string): HistoryEntry[] {
-  return (history ?? []).filter((h) => h && h.by !== me && h.at > since).sort((a, b) => b.at - a.at);
+/** 前に見てから、これより短ければ出さない（読みこみ直しただけのとき） */
+export const SINCE_MIN_GAP_MS = 10 * 60_000;
+
+/** 前に見た時刻から、今回入った時刻までの、ほかの人の変更（新しい順）。入ったあとの変更は、ふつうのお知らせが言う */
+export function changesSince(history: readonly HistoryEntry[], since: number, until: number, me: string): HistoryEntry[] {
+  return (history ?? []).filter((h) => h && h.by !== me && h.at > since && h.at <= until).sort((a, b) => b.at - a.at);
 }
 
 export function SinceLast({ ctx }: { ctx: AppContextX }) {
@@ -37,7 +40,11 @@ export function SinceLast({ ctx }: { ctx: AppContextX }) {
   const joined = !!store.me.value;
   // 入った時点で読んだ「前に見た時刻」（このあと覚えなおすので、最初に 1 回だけ読む）
   const [since] = useState(() => readSeen(store.roomId, store.uid));
+  // 今回入った時刻（はじめて入れた瞬間に 1 回だけ決める）
+  const entered = useRef<number | null>(null);
+  if (joined && entered.current === null) entered.current = store.now();
   const [open, setOpen] = useState(true);
+  const [more, setMore] = useState(false);
 
   // 見た時刻を覚える
   useEffect(() => {
@@ -59,26 +66,34 @@ export function SinceLast({ ctx }: { ctx: AppContextX }) {
     };
   }, [joined]);
 
-  if (!joined || !open || since === null) return null;
-  const list = changesSince(store.history.value, since, store.uid);
+  if (!joined || !open || since === null || entered.current === null || entered.current - since < SINCE_MIN_GAP_MS) return null;
+  const list = changesSince(store.history.value, since, entered.current, store.uid);
   if (list.length === 0) return null;
   const names = new Map(store.members.value.map((m) => [m.uid, m.name]));
   return (
+    // 舞台の上のふちの 1 行（そのぶんポスターが下がるので、タイトルや図をふさがない）
     <div class={s.sinceLast} role="status" data-testid="since-last">
       <p class={s.sinceHead}>
-        <Icon name="undo" size={15} />
-        前回（{when(since)}）以降に、{list.length}件の変更がありました
+        <span>
+          前回（{when(since)}）以降に、{list.length}件の変更がありました
+        </span>
+        <button type="button" class={s.sinceBtn} aria-expanded={more ? 'true' : 'false'} onClick={() => setMore(!more)} data-testid="since-more">
+          {more ? '折りたたむ' : '内容を見る'}
+        </button>
+        <button type="button" class={s.sinceBtn} aria-label="閉じる" onClick={() => setOpen(false)} data-testid="since-close">
+          <Icon name="close" size={14} stroke={2.6} />
+        </button>
       </p>
-      <ul class={s.sinceList}>
-        {list.slice(0, 3).map((h) => (
-          <li key={h.id}>
-            <b>{names.get(h.by) ?? 'ほかのメンバー'}</b>：{historyLabel(h.label)}
-          </li>
-        ))}
-      </ul>
-      <button type="button" class={s.sinceClose} onClick={() => setOpen(false)} data-testid="since-close">
-        閉じる
-      </button>
+      {more && (
+        <ul class={s.sinceList}>
+          {list.slice(0, 5).map((h) => (
+            <li key={h.id}>
+              <b>{names.get(h.by) ?? 'ほかのメンバー'}</b>：{historyLabel(h.label)}
+            </li>
+          ))}
+          {list.length > 5 && <li>ほか{list.length - 5}件</li>}
+        </ul>
+      )}
     </div>
   );
 }

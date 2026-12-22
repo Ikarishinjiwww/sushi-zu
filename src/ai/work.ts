@@ -7,8 +7,9 @@
  *
  * 内容包には触れない（このファイルからは読めない）。外へ出す絵は、部屋の絵と、ダミーで描いたポスターだけ。
  */
+import { madeStampTag } from '../contracts/ai.ts';
 import type { AiCard, AiOptions, AiRequest } from '../contracts/ai.ts';
-import type { CutoutApi } from '../contracts/assets.ts';
+import type { CutoutApi, CutoutResult, LoadedImage } from '../contracts/assets.ts';
 import type { BlockId, ContentPack } from '../contracts/content.ts';
 import type { DesignState, ThemeTokens } from '../contracts/design.ts';
 import {
@@ -23,12 +24,14 @@ import {
   layoutLeaves,
   normalizeBlockScale,
   normalizeLayout,
+  participantSushi,
   sanitizeTheme,
 } from '../contracts/design.ts';
 import { packFor } from '../content/orientation.ts';
 import { presetsFor } from '../presets/layouts.ts';
 import type { PosterAssets, PosterMetrics, PosterProbe } from '../contracts/poster.ts';
 import { PART_TOKENS } from '../contracts/poster.ts';
+import { SUSHI_LABEL } from '../contracts/room.ts';
 import type { RoomStore } from '../contracts/store.ts';
 import { AiFailure, codeOf } from './errors.ts';
 import type { FailureCode } from './errors.ts';
@@ -43,7 +46,7 @@ import type { CheckedPlan } from './plan.ts';
 import { base64ToBytes, blobToBase64 } from './png.ts';
 import { AUTO_POSTER_LABEL } from './prompts.auto.ts';
 import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
-import { ART_REPERTOIRE, IMAGE_LABELS, TEXT_LIMITS } from './prompts.ts';
+import { ART_REPERTOIRE, IMAGE_LABELS, STAMP_PAINT, STAMP_READER, STAMP_STYLE, TEXT_LIMITS } from './prompts.ts';
 import { repairColors } from './repair.ts';
 import type { ImageBlock, LabelledImage, ReaderMessage } from './services.ts';
 import { arrangeMessages, callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBlock, readerBody, reviewMessages } from './services.ts';
@@ -59,8 +62,13 @@ export const NOTE = {
   thinking: '3つの案を考えています…',
   checking: '実際に適用して確認しています…',
   fitting: '用紙に収まるか確認しています…',
+  /** スタンプ（ポスターは見ないので、reading・thinking は出さない） */
+  shaping: '形を考えています…',
   drawing: (done: number, all: number) => `描いています（${done}/${all}）`,
 } as const;
+
+/** 受けたときに最初に出す文 */
+export const firstNote = (req: Pick<AiRequest, 'target'>): string => (req.target === 'stamp' ? NOTE.shaping : NOTE.reading);
 
 /** NOTE.drawing の文から、描き終えた数と全体の数を取り出す（画面の側が文の形に頼らずに済むように） */
 export function drawingProgress(note: string | null | undefined): { done: number; all: number } | null {
@@ -125,13 +133,16 @@ export interface Packs {
   masked: boolean;
 }
 
-export function packsOf(ctx: Pick<WorkContext, 'pack'>): Packs {
-  let real: ContentPack | null = null;
+function packNow(ctx: Pick<WorkContext, 'pack'>): ContentPack | null {
   try {
-    real = ctx.pack?.() ?? null;
+    return ctx.pack?.() ?? null;
   } catch {
-    real = null;
+    return null;
   }
+}
+
+export function packsOf(ctx: Pick<WorkContext, 'pack'>): Packs {
+  const real = packNow(ctx);
   if (!real) return { real: undefined, out: undefined, masked: false };
   const out = maskPack(real);
   return { real, out: out ?? undefined, masked: !!out };
@@ -252,7 +263,13 @@ export function fullStyleText(style: { label: string; promptEn: string }): strin
   return r && style.promptEn.length >= 100 && r.style.startsWith(style.promptEn) ? r.style : style.promptEn;
 }
 
-export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metrics: PosterMetrics | null) {
+/** 協力者 3 人の、いまの呼び名。決まったすしの名前（SUSHI_LABEL）だけで、内容包の文字そのものは入らない */
+export function sushiNamesOf(d: DesignState, pack: ContentPack | null): Record<'A' | 'B' | 'C', string> {
+  const k = participantSushi(d, pack);
+  return { A: SUSHI_LABEL[k.A], B: SUSHI_LABEL[k.B], C: SUSHI_LABEL[k.C] };
+}
+
+export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metrics: PosterMetrics | null, pack: ContentPack | null = null) {
   const d = store.design.peek();
   const assets = store.assets.peek();
   const labelOf = (id: string) => assets.find((a) => a.id === id)?.label ?? 'イラスト';
@@ -269,6 +286,7 @@ export function situationOf(store: RoomStore, req: AiRequest, basis: Basis, metr
       themeName: basis.theme.name,
       theme: tokensOf(basis.theme),
       artStyle: style ? { label: style.label, promptEn: fullStyleText(style) } : null,
+      participantSushi: sushiNamesOf(d, pack),
       slots,
       assetLabels: assets.slice(0, 40).map((a) => a.label),
       typeScale: basis.typeScale,
@@ -304,10 +322,10 @@ async function pointedImage(ctx: WorkContext, assetId: string | null): Promise<I
 
 // ───── 読みとり ─────
 
-async function ask(ctx: WorkContext, messages: ReaderMessage[]): Promise<{ text: string; checked: CheckedPlan | null } | null> {
+async function ask(ctx: WorkContext, messages: ReaderMessage[], effort?: string): Promise<{ text: string; checked: CheckedPlan | null } | null> {
   alive(ctx);
   try {
-    const text = await callReader(ctx.readerFetch, ctx.anthropicKey, readerBody(ctx.themes, messages), ctx.reader, ctx.signal);
+    const text = await callReader(ctx.readerFetch, ctx.anthropicKey, readerBody(ctx.themes, messages, effort), ctx.reader, ctx.signal);
     return { text, checked: checkPlan(text) };
   } catch (e) {
     // 形のおかしい返事（途中で切れた等）は、もう一度たのむ側で扱う
@@ -524,37 +542,14 @@ async function paintChecked(ctx: WorkContext, req: AiRequest, job: ArtJob, refs:
   throw new AiFailure('bad-picture');
 }
 
-async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: DirectorPlan): Promise<AiOptions> {
-  // 絵を引きもどしてたのんだ（about.assetId）のに、読みとり役が NEW / COMPANION にしてきたときは、
-  // その絵をもとに直す（EDIT）。そうしないと、直したい絵が描き役に渡らない（見本の絵だけが渡る）
-  const fromAsset = !!basis.assetId && ctx.store.assets.peek().some((a) => a.id === basis.assetId);
-  const room = ctx.store.artStyle.peek();
-  const jobs = plan.art.map((j) => {
-    if (fromAsset && (j.job === 'NEW' || j.job === 'COMPANION')) return { ...j, job: 'EDIT' as const };
-    // 部屋とちがう画風の COMPANION は、合わせる相手がいない（手本を添えない）ので NEW として描かせる
-    if (j.job === 'COMPANION' && room && !inRoomStyle(j, room)) return { ...j, job: 'NEW' as const };
-    return j;
-  });
+/** 何枚かを同時に描かせて、できた順に数を知らせる。1 枚もできなければ失敗 */
+async function paintAll(ctx: WorkContext, jobs: ArtJob[], one: (job: ArtJob, i: number) => Promise<AiCard>): Promise<AiCard[]> {
   let settled = 0;
   ctx.note(NOTE.drawing(0, jobs.length));
   const results = await Promise.allSettled(
-    jobs.map(async (job): Promise<AiCard> => {
+    jobs.map(async (job, i) => {
       try {
-        const refs = await refsFor(ctx, job, basis);
-        const bytes = await paintChecked(ctx, req, job, refs);
-        let images;
-        try {
-          images = await ctx.cutout.fromImage(new Blob([bytes as BlobPart], { type: 'image/png' }));
-        } catch {
-          throw new AiFailure('bad-answer');
-        }
-        alive(ctx);
-        const label = cut(job.label, TEXT_LIMITS.label) || 'イラスト';
-        const assetId = await ctx.store.addAsset({ kind: 'request', label: cut(job.label, 12) || 'イラスト', mock: true, reqId: req.id }, images);
-        const card: Extract<AiCard, { kind: 'image' }> = { kind: 'image', label, assetId };
-        if (job.styleLabel && job.style) card.style = { label: cut(job.styleLabel, 24), promptEn: cut(job.style, 600) };
-        ctx.onSaved(card);
-        return card;
+        return await one(job, i);
       } finally {
         settled += 1;
         if (!ctx.signal.aborted) ctx.note(NOTE.drawing(settled, jobs.length));
@@ -568,8 +563,125 @@ async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: Direc
     if (codes.has('stopped')) throw new AiFailure('stopped');
     throw new AiFailure(codes.size === 1 ? [...codes][0] : 'no-picture');
   }
+  return cards;
+}
+
+async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: DirectorPlan): Promise<AiOptions> {
+  // 絵を引きもどしてたのんだ（about.assetId）のに、読みとり役が NEW / COMPANION にしてきたときは、
+  // その絵をもとに直す（EDIT）。そうしないと、直したい絵が描き役に渡らない（見本の絵だけが渡る）
+  const fromAsset = !!basis.assetId && ctx.store.assets.peek().some((a) => a.id === basis.assetId);
+  const room = ctx.store.artStyle.peek();
+  const jobs = plan.art.map((j) => {
+    if (fromAsset && (j.job === 'NEW' || j.job === 'COMPANION')) return { ...j, job: 'EDIT' as const };
+    // 部屋とちがう画風の COMPANION は、合わせる相手がいない（手本を添えない）ので NEW として描かせる
+    if (j.job === 'COMPANION' && room && !inRoomStyle(j, room)) return { ...j, job: 'NEW' as const };
+    return j;
+  });
+  const cards = await paintAll(ctx, jobs, async (job) => {
+    const refs = await refsFor(ctx, job, basis);
+    const bytes = await paintChecked(ctx, req, job, refs);
+    let images;
+    try {
+      images = await ctx.cutout.fromImage(new Blob([bytes as BlobPart], { type: 'image/png' }));
+    } catch {
+      throw new AiFailure('bad-answer');
+    }
+    alive(ctx);
+    const label = cut(job.label, TEXT_LIMITS.label) || 'イラスト';
+    const assetId = await ctx.store.addAsset({ kind: 'request', label: cut(job.label, 12) || 'イラスト', mock: true, reqId: req.id }, images);
+    const card: Extract<AiCard, { kind: 'image' }> = { kind: 'image', label, assetId };
+    if (job.styleLabel && job.style) card.style = { label: cut(job.styleLabel, 24), promptEn: cut(job.style, 600) };
+    ctx.onSaved(card);
+    return card;
+  });
   const say = cards.length === jobs.length ? cut(plan.say || SAY_DEFAULT.art, TEXT_LIMITS.say) : sayPartial(cards.length);
   return { reqId: req.id, say, cards, at: ctx.store.now() };
+}
+
+// ───── スタンプ（線だけの絵） ─────
+
+/** 白地にのせた絵の、暗い点の割合（全体と、ふちの帯） */
+export function inkShare(img: { w: number; h: number; data: { data: ArrayLike<number> } }): { all: number; band: number } {
+  const { w, h } = img;
+  const d = img.data.data;
+  const b = Math.max(1, Math.round(Math.min(w, h) * 0.04));
+  let ink = 0;
+  let inkBand = 0;
+  let band = 0;
+  for (let y = 0; y < h; y += 1) {
+    for (let x = 0; x < w; x += 1) {
+      const i = (y * w + x) * 4;
+      const dark = d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114 < 128;
+      const edge = x < b || y < b || x >= w - b || y >= h - b;
+      if (edge) band += 1;
+      if (dark) {
+        ink += 1;
+        if (edge) inkBand += 1;
+      }
+    }
+  }
+  return { all: ink / Math.max(1, w * h), band: inkBand / Math.max(1, band) };
+}
+
+/**
+ * 描けた絵から、線だけを取り出す: 白地にのせる → 線の濃さを透明度にする（中が白く塗られていても、線だけ残る）。
+ * 使えない絵（ほとんど何も無い・外や全体が黒い）なら null。
+ * 透明度の門番（gate.ts）は通さない: 細い線は面積が小さく「こわれた」と見なされ、白い背景はここでは困らないため。
+ */
+async function stampImages(ctx: WorkContext, b64: string): Promise<CutoutResult | null> {
+  try {
+    const flat = await flattenRef(`data:image/png;base64,${b64}`);
+    const m = /^data:(image\/[a-z]+);base64,(.+)$/.exec(flat ?? '');
+    if (!m) return null;
+    const img: LoadedImage = await ctx.cutout.load(new Blob([base64ToBytes(m[2]!) as BlobPart], { type: m[1]! }));
+    const ink = inkShare(img);
+    if (ink.all < 0.002 || ink.all > 0.4 || ink.band > 0.3) return null;
+    return await ctx.cutout.process(img, { mode: 'line', inkColor: '#000000' });
+  } catch {
+    return null;
+  }
+}
+
+async function doStamp(ctx: WorkContext, req: AiRequest, plan: DirectorPlan): Promise<AiOptions> {
+  // 画風・色・仕事の種類は、返事によらずスタンプの決まりにそろえる（参照の絵は付けない）
+  const jobs = plan.art.slice(0, 3).map((j) => ({ ...j, job: 'NEW' as const, style: STAMP_STYLE, styleLabel: 'スタンプ', colors: 'black only' }));
+  const cards = await paintAll(ctx, jobs, async (job, i) => {
+    const body = painterBody(job, [], STAMP_PAINT.quality);
+    let images: CutoutResult | null = null;
+    for (let attempt = 0; attempt < 2 && !images; attempt += 1) {
+      const b64 = await ctx.painterSlot(() => callPainter(ctx.painterFetch, ctx.openaiKey, body, ctx.painter, ctx.signal), ctx.signal);
+      alive(ctx);
+      images = await stampImages(ctx, b64);
+      alive(ctx);
+    }
+    if (!images) throw new AiFailure('bad-picture');
+    const label = cut(job.label, TEXT_LIMITS.label) || 'スタンプ';
+    const assetId = await ctx.store.addAsset({ kind: 'request', label, mock: true, reqId: madeStampTag(req.id, i) }, images);
+    const card: Extract<AiCard, { kind: 'image' }> = { kind: 'image', label, assetId };
+    ctx.onSaved(card);
+    return card;
+  });
+  // ロゴなどを、ふつうの物に置きかえたときの断りだけは、読みとり役の言葉をそのまま出す
+  const swapped = /代わり|かわり|ロゴ|キャラ/.test(plan.say);
+  const say = swapped ? cut(plan.say, TEXT_LIMITS.say) : `スタンプを${cards.length}つ作りました`;
+  return { reqId: req.id, say, cards, at: ctx.store.now() };
+}
+
+/** target 'stamp': 渡すのは言葉と画風の文だけ（ポスターの絵・数字・部屋の画風は渡さない） */
+async function processStamp(ctx: WorkContext, req: AiRequest): Promise<AiOptions> {
+  const situation = { request: { text: req.text, target: req.target, about: null }, stampStyle: STAMP_STYLE };
+  ctx.note(NOTE.shaping);
+  let art: CheckedPlan | null = null;
+  let refused = false;
+  for (const remind of [false, true]) {
+    const got = await ask(ctx, [firstMessage(situation, [], remind)], STAMP_READER.effort);
+    const c = got?.checked;
+    if (c?.plan.kind === 'art' && c.usable && (!art || c.plan.art.length > art.plan.art.length)) art = c;
+    if (art && art.plan.art.length >= 3) break;
+    refused = !!c && c.plan.kind !== 'art';
+  }
+  if (!art) throw new AiFailure(refused ? 'refused-text' : 'bad-answer');
+  return doStamp(ctx, req, art.plan);
 }
 
 // ───── 読みとりの案・ことわり ─────
@@ -861,6 +973,7 @@ async function doAdvice(
 export async function processRequest(ctx: WorkContext, req: AiRequest): Promise<AiOptions> {
   // 「ポスターを見ています」は受けたとき（working にするとき）に書いてある
   alive(ctx);
+  if (req.target === 'stamp') return processStamp(ctx, req);
   const auto = req.target === 'auto';
   const basis = basisOf(ctx.store, req);
   const now = withLook(ctx.store.design.peek(), basis.theme, basis.typeScale, basis.figureMaxScale);
@@ -870,7 +983,7 @@ export async function processRequest(ctx: WorkContext, req: AiRequest): Promise<
   // 数字は本物の文章で測る（'auto' だけ。外へは数字だけを出す）
   const realMetrics = auto ? (packs.real ? (await render(ctx, now, false, packs.real)).metrics : shot.metrics) : null;
   const poster = await pngImage(shot.png);
-  const situation: Record<string, unknown> = situationOf(ctx.store, req, basis, auto ? realMetrics : shot.metrics);
+  const situation: Record<string, unknown> = situationOf(ctx.store, req, basis, auto ? realMetrics : shot.metrics, packs.real ?? packNow(ctx));
   if (auto) situation.geometry = geometryOf(ctx.store.design.peek(), realMetrics, packs.real);
   const images: LabelledImage[] = [];
   if (poster) images.push({ label: packs.masked ? AUTO_POSTER_LABEL : IMAGE_LABELS.poster, image: poster });

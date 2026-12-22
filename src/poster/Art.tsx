@@ -6,19 +6,26 @@
 import { useContext } from 'preact/hooks';
 import { Ctx } from './ctx.ts';
 
+/** スタンプを何色で塗るか（reqId の印から）。塗り直さないもの（文字の色のスタンプは lineArt のほう）なら null */
+export function stampTint(reqId: string | undefined): 'accent' | 'white' | null {
+  const m = typeof reqId === 'string' ? /^stamp:[^:]+:(accent|white):/.exec(reqId) : null;
+  return m ? (m[1] as 'accent' | 'white') : null;
+}
+
 export function Art({ assetId, alt = '', fit = 'contain' }: { assetId: string; alt?: string; fit?: 'contain' | 'fill' }) {
   const ctx = useContext(Ctx)!;
   const src = ctx.assets.src(assetId);
   if (!src) return null;
   const meta = ctx.assets.meta(assetId);
-  // 強調の色のスタンプ（reqId が stamp:<形>:accent: で始まる）は、線の絵と同じ描き方で、色だけ強調の色に（スタイルについていく）
-  const accentStamp = typeof meta?.reqId === 'string' && /^stamp:[^:]+:accent:/.test(meta.reqId);
-  if (meta?.lineArt || accentStamp) {
+  // スタンプ（reqId が stamp:<形>:<色>:）は、線の絵と同じ描き方で、色だけ変える。強調の色は、スタイルについていく。
+  // 白も絵の形で切り抜いて塗る（作ったスタンプは画素が黒いので、そのまま出すと白くならない）
+  const tint = stampTint(meta?.reqId);
+  if (meta?.lineArt || tint) {
     const url = `url("${src.replace(/"/g, '%22')}")`;
     return (
       <span
         class={`p-art p-lineart${fit === 'fill' ? ' p-lineart-fill' : ''}`}
-        data-tint={accentStamp ? 'accent' : undefined}
+        data-tint={tint ?? undefined}
         role={alt ? 'img' : undefined}
         aria-label={alt || undefined}
         aria-hidden={alt ? undefined : 'true'}

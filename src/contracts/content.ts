@@ -2,7 +2,7 @@
  * 内容包（ContentPack）— ポスターに載る「文字」と「図の構造」のすべて。
  *
  * 原則:
- * - ツールは内容包を読むだけで、書き換えない（編集 UI を作らない）。
+ * - ツールは内容包を書き換えない。道具の中で直した文は「直し」として上に重ねる（src/contracts/edits.ts）。
  * - 公開リポジトリに入れてよいのは「ダミーの内容包」だけ（public/packs/dummy.json）。
  * - 本物の内容包は、各自のブラウザに読みこむファイル。平文のままデータベースに書かない。AI には送らない。
  * - 内容が変わっても、このファイル（JSON）を差しかえるだけで済むようにする。
@@ -33,11 +33,11 @@ export type Pt2 = [number, number];
 
 // ───────────── 題目 ─────────────
 
-export type TitleVariantId = 'toi' | 'ketsuron' | 'katari';
+export type TitleVariantId = 'toi' | 'ketsuron' | 'katari' | 'jibun';
 
 export interface TitleVariant {
   id: TitleVariantId;
-  /** ツール上の呼び名: 問いかけ / 結論 / 語り */
+  /** ツール上の呼び名: 問いかけ / 結論 / 語り（jibun = 自分たちの案。道具の中で足す） */
   label: string;
   /** 題目。1要素＝1行 */
   h1: string[];

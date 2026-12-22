@@ -37,15 +37,15 @@ describe('validatePack: 向きごとの差しかえ（byOrientation）', () => {
   type Mut = [string, (p: Any) => void, RegExp];
   const muts: Mut[] = [
     ['知らない向き', (p) => (p.byOrientation.naname = {}), /byOrientation のキー/],
-    ['知らない欄', (p) => (p.byOrientation.portrait.extra = 1), /使えない欄/],
+    ['知らない欄', (p) => (p.byOrientation.portrait.extra = 1), /使えない項目/],
     ['差しかえの図がこわれている', (p) => (p.byOrientation.portrait.blocks.kekka.size.w = 'x'), /byOrientation\.portrait\.blocks\.kekka\.size\.w/],
     ['差しかえの文が長すぎる', (p) => (p.byOrientation.portrait.blocks.toi = { ...clone(DUMMY.blocks.toi), label: 'あ'.repeat(81) }), /byOrientation\.portrait\.blocks\.toi\.label/],
     ['差しかえの id がちがう', (p) => (p.byOrientation.portrait.blocks.toi = clone(DUMMY.blocks.houhou)), /toi\.id/],
     ['タイトルを null', (p) => (p.byOrientation.portrait.blocks.title = null), /null にできません/],
     ['知らないブロック', (p) => (p.byOrientation.portrait.blocks.zzz = null), /使えないブロック/],
-    ['ならべ方に同じブロックが 2 回', (p) => { const l = p.byOrientation.portrait.layout.layout; l.children.push({ block: 'toi' }); l.weights.push(1); }, /2 回/],
+    ['ならべ方に同じブロックが 2 回', (p) => { const l = p.byOrientation.portrait.layout.layout; l.children.push({ block: 'toi' }); l.weights.push(1); }, /2回使われて/],
     ['ならべ方にブロックが足りない', (p) => { const l = p.byOrientation.portrait.layout.layout; l.children.pop(); l.weights.pop(); }, /refs」がありません|shaji」がありません/],
-    ['ならべ方の外側が row', (p) => (p.byOrientation.portrait.layout.layout.dir = 'row'), /いちばん外側/],
+    ['ならべ方の外側が row', (p) => (p.byOrientation.portrait.layout.layout.dir = 'row'), /一番外側/],
     ['幅の比の数がちがう', (p) => p.byOrientation.portrait.layout.layout.children[1].weights.push(1), /weights/],
     ['枝の id が重複', (p) => (p.byOrientation.portrait.layout.layout.children[3].id = 'top'), /重複/],
     ['文字の倍率が範囲の外', (p) => (p.byOrientation.portrait.layout.type.scale = 0.5), /type\.scale/],
@@ -120,7 +120,8 @@ describe('presetFor（その向きで当てるならべ方）', () => {
     expect(presetFor(p, 'portrait')).toBe(LAYOUT_PRESETS.find((x) => x.orientation === 'portrait'));
     expect(presetFor(p, 'landscape')).toBe(LAYOUT_PRESETS.find((x) => x.orientation === 'landscape'));
     expect(presetFor(null, 'portrait').orientation).toBe('portrait');
-    expect(presetsFor(p)).toEqual(LAYOUT_PRESETS);
+    // 横のもの → 縦のもの、の順
+    expect(presetsFor(p)).toEqual((['landscape', 'portrait'] as const).flatMap((o) => LAYOUT_PRESETS.filter((x) => x.orientation === o)));
   });
 
   it('内容包が持っていれば、それ（id pack-tate、文字・図の始まりの値も）', () => {

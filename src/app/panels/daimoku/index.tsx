@@ -13,12 +13,14 @@ import type { TitleVariant, TitleVariantId } from '../../../contracts/content.ts
 import type { SushiAvatar } from '../../../contracts/room.ts';
 import { packFor } from '../../../content/index.ts';
 import { ensureFonts, fontStack, nearestWeight } from '../../../poster/index.ts';
-import { Button, Icon, PanelSection, PanelShell, VoteCard, cx } from '../../../ui/index.ts';
+import { Button, Dialog, Icon, PanelSection, PanelShell, VoteCard, cx } from '../../../ui/index.ts';
 import type { AppContextX } from '../../context.ts';
 import { guideFor, isTitleDecided } from '../../guide/index.ts';
 import { useLowScreen } from '../../parts/lowScreen.ts';
 import { decideHooks, markVoteTrial } from '../../guide/voteTrial.ts';
 import { decidedName } from '../../room/events.ts';
+import { OWN_TITLE_LABEL, OWN_TITLE_PATH } from '../../../contracts/edits.ts';
+import { blockedText, saveError } from '../../text/open.ts';
 import d from './daimoku.module.css';
 
 
@@ -109,6 +111,17 @@ const Daimoku: PanelComponent = ({ ctx: c }) => {
   // ホストが最後に押した案（プレビューをやめたあとも、決定の相手として覚えておく）
   const [picked, setPicked] = useState<string | null>(null);
 
+  // 文を直す・自分たちの案（11-4）。決定のあとも、言い回しは直せる
+  const edits = store.textEdits.value;
+  const editedIds = new Set(Object.values(edits).map((e) => /^title\/(\w+)\/(?:h1|sub|lead)$/.exec(e.path)?.[1]));
+  const textNo = blockedText(store.textBlocked.value);
+  const [removing, setRemoving] = useState(false);
+  const removeOwn = async () => {
+    setRemoving(false);
+    const r = await store.setTexts([{ path: OWN_TITLE_PATH, value: null }], ctx.basePack.peek());
+    if (!r.ok) ctx.toast({ text: saveError(r), tone: 'warn' });
+  };
+
   const tryOut = (v: TitleVariant) => {
     setPicked(v.id);
     // いまポスターに出ている案・プレビュー中の案をもう一度押したら、プレビューをやめる
@@ -145,7 +158,8 @@ const Daimoku: PanelComponent = ({ ctx: c }) => {
     };
   });
 
-  const foot = !isHost ? undefined : decided ? (
+  // プレビュー中は、帯の〔この案に決定〕だけ（同じ働きのボタンを 2 つ並べない）
+  const foot = !isHost || tryingId ? undefined : decided ? (
     <p class={d.decidedLine} data-testid="title-decided-line">
       <span class={d.decidedMark} aria-hidden="true">
         <Icon name="check" size={12} stroke={3.4} />
@@ -206,6 +220,17 @@ const Daimoku: PanelComponent = ({ ctx: c }) => {
                   decided={isDecided}
                   voteClosed={!!decided}
                 />
+                <span class={d.tools}>
+                  <button type="button" class={d.tool} disabled={!!textNo} title={textNo ?? undefined} aria-label={`「${v.label}」の文を直す`} onClick={() => ctx.openText('title', v.id)} data-testid="title-edit">
+                    文を直す
+                  </button>
+                  {v.id === 'jibun' && (!isDecided || isHost) && (
+                    <button type="button" class={d.tool} disabled={!!textNo} aria-label={`「${v.label}」を削除`} onClick={() => setRemoving(true)} data-testid="title-own-remove">
+                      削除
+                    </button>
+                  )}
+                  {editedIds.has(v.id) && <span class={d.edited}>変更あり</span>}
+                </span>
                 {/* 札の言い方は、どのステップも同じ: 全員のポスターに出ている =「適用中」、自分だけ見ている =「プレビュー中」、決まった =「決定」（左上の札） */}
                 {!isDecided && tryingId === v.id ? (
                   <span class={cx(d.onSheet, d.onSheetTry)}>プレビュー中</span>
@@ -215,13 +240,48 @@ const Daimoku: PanelComponent = ({ ctx: c }) => {
               </div>
             );
           })}
+          {!store.hasOwnTitle.value && (
+            <div class={d.own} data-testid="title-own">
+              <span>どれも選ばない</span>
+              <Button size="sm" variant="plain" disabled={!!textNo} onClick={() => ctx.openText('title', 'jibun')} data-testid="title-own-write">
+                自分たちの案を書く
+              </Button>
+            </div>
+          )}
         </div>
+        {textNo && (
+          <p class={d.redecide} data-testid="title-text-off">
+            {textNo}
+          </p>
+        )}
+        {/* 決めたあとも、案をクリック → 帯の〔この案に決定〕で決め直せる（変えられるのはホストだけなので、メンバーには出さない） */}
+        {isHost && decided && !tryingId && (
+          <p class={d.redecide} data-testid="title-redecide">
+            決定後も、ほかの案をクリックして変更できます
+          </p>
+        )}
         {isHost && anyVotes && !decided && (
           <Button size="sm" variant="quiet" icon="close" class={d.clear} onClick={() => store.clearVotes('title')} data-testid="clear-votes">
             投票をリセット
           </Button>
         )}
       </PanelSection>
+      <Dialog
+        open={removing}
+        onClose={() => setRemoving(false)}
+        title={`「${OWN_TITLE_LABEL}」を削除しますか？`}
+        text="この案への投票も取り消されます"
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => setRemoving(false)}>
+              キャンセル
+            </Button>
+            <Button variant="danger" icon="close" onClick={() => void removeOwn()} data-testid="title-own-remove-ok">
+              削除
+            </Button>
+          </>
+        }
+      />
     </PanelShell>
   );
 };

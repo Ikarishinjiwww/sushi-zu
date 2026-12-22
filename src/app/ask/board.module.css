@@ -93,6 +93,10 @@
   height: 24px;
   border-radius: 50%;
   background: var(--ui-surface-sunk);
+  flex: none;
+  display: grid;
+  place-items: center;
+  color: var(--ui-ink-3);
 }
 
 /* 進みぐあい */
@@ -161,6 +165,7 @@
 
 .error {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   padding: 10px 12px;
@@ -169,7 +174,7 @@
   font-size: 13px;
 }
 .error > p {
-  flex: 1;
+  flex: 1 1 100%;
   margin: 0;
 }
 
@@ -345,7 +350,7 @@
   right: 6px;
   bottom: 6px;
 }
-.card .text {
+.row .text {
   padding-bottom: 30px;
 }
 .extras {
@@ -571,4 +576,42 @@
   .pulse::before {
     animation: none;
   }
+}
+
+/* スタンプ（黒い線の絵を、強調の色で） */
+.stamp {
+  display: block;
+  width: 80%;
+  height: 80%;
+  margin: 10%;
+  mask: center / contain no-repeat;
+  -webkit-mask: center / contain no-repeat;
+}
+
+/* 止まっている（動かない灰色の印） */
+.still {
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+}
+.still::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-ink-4);
+}
+.errorNext {
+  display: block;
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--ui-ink-2);
+}
+.histGone {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--ui-ink-3);
 }

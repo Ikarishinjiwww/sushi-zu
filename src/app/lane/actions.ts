@@ -1,10 +1,10 @@
 /**
  * 絵の操作（置く・場所に使う・しあげる・ことばで直す・けす）。レーン・場所のタイル・選んだ絵・出てきた案が、同じものを使う。
  */
-import { signal } from '@preact/signals';
 import type { AppContext } from '../../contracts/app.ts';
 import type { SlotId } from '../../contracts/design.ts';
 import { POSTER_SIZE } from '../../contracts/design.ts';
+import { undoMine } from '../room/undoMark.ts';
 import { DROP_SELECTOR } from './gesture.ts';
 import { aspectOf, centreSticker, findStyleCard, slotLabels, swapShape, usesOf } from './model.ts';
 
@@ -15,9 +15,6 @@ function cannotEdit(ctx: AppContext): boolean {
   ctx.toast({ text: ctx.store.meta.peek()?.locked ? '編集がロックされているため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
   return true;
 }
-
-/** 画風のお知らせの〔変更〕が押された回数（イラストのタブが見ていて、画風の棚を開く） */
-export const touchChangeAsk = signal(0);
 
 /** 少しのあいだ、同じ部屋で 2 回「ふんいきを決める」をしない */
 let lookGuard = { room: '', until: 0 };
@@ -42,10 +39,7 @@ export function afterUse(ctx: AppContext, assetId: string): void {
     action: {
       label: '変更',
       run: () => {
-        touchChangeAsk.value += 1;
-        // 案の一覧（ボード）が出ていたら、閉じてイラストのタブを見せる
-        ctx.board.value = null;
-        ctx.panel.value = 'sushi';
+        ctx.openStyleShelf();
       },
     },
   });
@@ -122,8 +116,11 @@ export function placeOnSheet(ctx: AppContext, assetId: string): string | null {
   if (!meta) return null;
   const d = store.design.peek();
   const base = centreSticker(d.orientation, meta);
-  const at = freeSpot(ctx, visibleCentre(ctx), base.w, base.w * aspectOf(meta));
-  const id = store.addSticker({ ...base, ...at });
+  // スタンプは、スタンプの大きさで（案の一覧から押したときも）
+  const own = dropShape.fn?.(ctx, assetId) ?? null;
+  const w = own?.w ?? base.w;
+  const at = freeSpot(ctx, visibleCentre(ctx), w, own?.h ?? w * aspectOf(meta));
+  const id = store.addSticker({ ...base, w, ...at, ...(own?.layer ? { layer: own.layer } : {}) });
   if (!id) {
     ctx.toast({ text: Object.keys(d.stickers).length >= 60 ? 'イラストは60個までです' : '配置できませんでした。もう一度お試しください', tone: 'warn' });
     return null;
@@ -163,6 +160,15 @@ function dropByPage(ctx: AppContext, assetId: string, clientX: number, clientY: 
  * イラストのタブ（stampPlace.ts）が入れる。null を返せば、ふつうの置き方
  */
 export const dropShape: { fn: ((ctx: AppContext, assetId: string) => { w: number; h: number; layer?: 'front' | 'back' } | null) | null } = { fn: null };
+
+/** 引いているあいだの見本の幅（ポスターの px）。スタンプのように、決まった大きさで置くものだけ返す（ほかは null = ふつうの大きさ） */
+export function dropWidth(store: AppContext['store'], assetId: string): number | null {
+  try {
+    return dropShape.fn?.({ store } as AppContext, assetId)?.w ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function dropWithShape(ctx: AppContext, assetId: string, clientX: number, clientY: number): string | null | undefined {
   let shape: { w: number; h: number; layer?: 'front' | 'back' } | null = null;
@@ -215,7 +221,8 @@ export function swapAsset(ctx: AppContext, from: string, to: string): boolean {
     const st = d.stickers[id];
     if (st) store.updateSticker(id, { assetId: to, ...swapShape(st, before, aspectOf(next)) });
   }
-  for (const slot of uses.slots) store.setSlot(slot, to);
+  const labels = slotLabels(ctx.packs.pack.peek(), d);
+  for (const slot of uses.slots) store.setSlot(slot, to, { place: labels[slot].label });
   if (uses.stickers[0]) ctx.selectedSticker.value = uses.stickers[0];
   afterUse(ctx, to);
   return true;
@@ -225,13 +232,28 @@ export function swapAsset(ctx: AppContext, from: string, to: string): boolean {
 export function assignSlot(ctx: AppContext, slot: SlotId, assetId: string | null): boolean {
   if (cannotEdit(ctx)) return false;
   const { store } = ctx;
-  store.setSlot(slot, assetId);
+  const label = slotLabels(ctx.packs.pack.peek(), store.design.peek())[slot].label;
+  const prev = store.design.peek().slots[slot] ?? null;
+  if (prev === assetId) return true;
+  store.setSlot(slot, assetId, { place: label });
   const now = store.design.peek().slots[slot] ?? null;
   if (now !== assetId) return false;
+  // この配置の履歴（自分のいちばん新しい変更）。お知らせの〔元に戻す〕で、これだけを戻す
+  const entry = store.undoTarget.peek()?.id;
   if (assetId) {
     afterUse(ctx, assetId);
-    const l = slotLabels(ctx.packs.pack.peek())[slot];
-    ctx.toast({ text: `${l.label}に置きました`, tone: 'good', ttl: 2600 });
+    ctx.toast({
+      text: `${label}に置きました`,
+      tone: 'good',
+      ttl: 6000,
+      action: {
+        label: '元に戻す',
+        run: () => {
+          if ((store.design.peek().slots[slot] ?? null) !== assetId) return;
+          if (!entry || !undoMine(store, entry)) store.setSlot(slot, prev, { place: label });
+        },
+      },
+    });
   }
   return true;
 }
@@ -279,25 +301,15 @@ export function finishAsset(ctx: AppContext, assetId: string): string {
   return id;
 }
 
-/** 置いた絵をけす（〔もどす〕で、同じところにもどせる） */
-export function removeStickerUndoable(ctx: AppContext, stickerId: string): void {
+/**
+ * 置いた直後のお知らせの〔元に戻す〕。上の帯の〔元に戻す〕と同じ 1 回にする
+ * （自分で外すと、外したことが別の履歴になり、そのあと上の〔元に戻す〕で、消した絵がまた出てくる）。
+ * あとから別の変更が入っていたら（戻すとそちらが戻ってしまうので）、置いたものだけを外す
+ */
+export function undoPlaced(ctx: AppContext, stickerId: string): void {
   const { store } = ctx;
-  if (cannotEdit(ctx)) return;
-  const st = store.design.peek().stickers[stickerId];
-  if (!st) return;
-  store.removeSticker(stickerId);
-  if (ctx.selectedSticker.peek() === stickerId) ctx.selectedSticker.value = null;
-  ctx.toast({
-    text: 'イラストを外しました',
-    tone: 'info',
-    action: {
-      label: '元に戻す',
-      run: () => {
-        if (!store.assets.peek().some((a) => a.id === st.assetId)) return;
-        store.addSticker({ assetId: st.assetId, anchor: st.anchor, x: st.x, y: st.y, w: st.w, rot: st.rot, layer: st.layer });
-      },
-    },
-  });
+  if (!store.design.peek().stickers[stickerId]) return;
+  if (!store.newestIsSticker(stickerId) || !undoMine(store)) store.removeSticker(stickerId);
 }
 
 /** レーンから絵をけす（使っているところからも外れる） */

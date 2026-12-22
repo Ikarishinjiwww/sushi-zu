@@ -11,8 +11,10 @@ import { useComputed } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AppContext } from '../../contracts/app.ts';
 import type { AssetMeta } from '../../contracts/assets.ts';
-import { SLOT_IDS, type SlotId } from '../../contracts/design.ts';
+import type { SlotId } from '../../contracts/design.ts';
 import { Avatar, Button, Dialog, Icon, Lane, Popover, TextField, countChars, type Box, type IconName, type LaneItem } from '../../ui/index.ts';
+import { askOffReason } from '../ask/offReason.ts';
+import type { AppContextX } from '../context.ts';
 import { askAboutAsset, assignSlot, finishAsset, placeOnSheet, removeAsset } from './actions.ts';
 import { beginAssetDrag, shouldSwallowClick } from './drag.ts';
 import { describeUses, inUse, ownArt, slotLabels, usesOf } from './model.ts';
@@ -27,6 +29,8 @@ export interface LaneStripProps {
 }
 
 const FRESH_MS = 2400;
+/** 場所の並び: 目立つ場所から */
+const SLOT_MENU: SlotId[] = ['hero', 'group', 'place:self', 'place:screen', 'place:beyond', 'participant:A', 'participant:B', 'participant:C'];
 
 function useFresh(ids: string[]): string[] {
   const seen = useRef<Set<string> | null>(null);
@@ -145,11 +149,13 @@ export function AssetMenu({ ctx, assetId, anchor, onClose }: { ctx: AppContext; 
   const member = a ? store.members.value.find((m) => m.uid === a.by) : null;
   if (!a) return null;
 
+  // 清書とリクエストは、ホストが受け付けているときだけ（理由は、一覧の下に 1 行）
+  const off = askOffReason(ctx as AppContextX);
   const rows: Row[] = [
     { icon: 'image', label: 'ポスターに置く', testid: 'menu-place', disabled: !canEdit, run: () => (placeOnSheet(ctx, a.id), onClose()) },
     { icon: 'people', label: '決まった場所に入れる', testid: 'menu-slots', more: true, disabled: !canEdit, run: () => setView('slots') },
-    { icon: 'fan', label: '清書する', testid: 'menu-finish', run: () => (finishAsset(ctx, a.id), onClose()) },
-    { icon: 'ask', label: '言葉で変える', testid: 'menu-ask', run: () => (askAboutAsset(ctx, a.id, a.label), onClose()) },
+    { icon: 'pencil', label: '清書する', testid: 'menu-finish', disabled: !!off, run: () => (finishAsset(ctx, a.id), onClose()) },
+    { icon: 'ask', label: '言葉でリクエスト', testid: 'menu-ask', disabled: !!off, run: () => (askAboutAsset(ctx, a.id, a.label), onClose()) },
     { icon: 'sheet', label: '名前を変更', testid: 'menu-rename', run: () => setView('rename') },
     { icon: 'close', label: '削除', testid: 'menu-remove', danger: true, disabled: !canEdit, run: () => setConfirm(true) },
   ];
@@ -157,6 +163,7 @@ export function AssetMenu({ ctx, assetId, anchor, onClose }: { ctx: AppContext; 
   return (
     <>
       <Popover open={!confirm} anchor={anchor} onClose={onClose} label={`「${a.label}」のメニュー`} prefer={['left', 'bottom', 'top', 'right']} width={252} autoFocus data-testid="asset-menu">
+        <div class={s.menu}>
         <div class={s.menuHead}>
           <span class={s.menuThumb} style={{ background: store.design.value.theme.palette.paper }}>
             <img src={a.thumb} alt="" />
@@ -177,15 +184,17 @@ export function AssetMenu({ ctx, assetId, anchor, onClose }: { ctx: AppContext; 
               <li role="none">
                 <button type="button" role="menuitem" class={s.menuRow} data-danger={r.danger ? 'true' : undefined} disabled={r.disabled} onClick={r.run} data-testid={r.testid} data-autofocus={r.testid === 'menu-place' ? '' : undefined}>
                   <Icon name={r.icon} size={18} />
-                  <span>{r.label}</span>
+                  <span class={s.rowText}>{r.label}</span>
                   {r.more && <Icon name="chevronRight" size={16} />}
                 </button>
               </li>
             ))}
           </ul>
         )}
+        {view === 'main' && off && <p class={s.menuNote}>清書・リクエスト：{off.text}</p>}
         {view === 'slots' && <SlotPicker ctx={ctx} asset={a} onBack={() => setView('main')} onDone={onClose} />}
         {view === 'rename' && <Rename ctx={ctx} asset={a} onBack={() => setView('main')} onDone={onClose} />}
+        </div>
       </Popover>
       {confirm && <RemoveConfirm ctx={ctx} asset={a} onClose={() => (setConfirm(false), onClose())} />}
     </>
@@ -193,7 +202,7 @@ export function AssetMenu({ ctx, assetId, anchor, onClose }: { ctx: AppContext; 
 }
 
 function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: AssetMeta; onBack: () => void; onDone: () => void }) {
-  const labels = useComputed(() => slotLabels(ctx.packs.pack.value)).value;
+  const labels = useComputed(() => slotLabels(ctx.packs.pack.value, ctx.store.design.value)).value;
   const slots = ctx.store.design.value.slots;
   return (
     <div class={s.sub}>
@@ -202,7 +211,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
         どの場所に置きますか？
       </button>
       <ul class={s.menuList} role="menu">
-        {SLOT_IDS.map((id: SlotId) => {
+        {SLOT_MENU.map((id) => {
           const here = slots[id] === asset.id;
           const taken = !!slots[id] && !here;
           return (
@@ -222,7 +231,7 @@ function SlotPicker({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: As
                 </span>
                 <span class={s.slotText}>
                   {labels[id].label}
-                  <small>{here ? 'このイラストを使用中です。もう一度クリックすると外れます' : taken ? `${labels[id].sub}（今のイラストと入れ替わります）` : labels[id].sub}</small>
+                  <small>{here ? '使用中。もう一度クリックすると外れます' : taken ? `${labels[id].sub}（今のイラストと入れ替わります）` : labels[id].sub}</small>
                 </span>
               </button>
             </li>
@@ -260,7 +269,7 @@ function Rename({ ctx, asset, onBack, onDone }: { ctx: AppContext; asset: AssetM
 
 export function RemoveConfirm({ ctx, asset, onClose }: { ctx: AppContext; asset: AssetMeta; onClose: () => void }) {
   const uses = usesOf(ctx.store.design.peek(), asset.id);
-  const text = describeUses(uses, slotLabels(ctx.packs.pack.peek()));
+  const text = describeUses(uses, slotLabels(ctx.packs.pack.peek(), ctx.store.design.peek()));
   return (
     <Dialog
       open

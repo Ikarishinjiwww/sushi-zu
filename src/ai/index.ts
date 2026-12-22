@@ -23,14 +23,14 @@ import type { ThemeTokens } from '../contracts/design.ts';
 import type { PosterProbe } from '../contracts/poster.ts';
 import type { RoomStore } from '../contracts/store.ts';
 import { THEMES } from '../presets/themes.ts';
-import { AiFailure, SAY, SELF_TEST_SAY, codeOf, friendly, isConnectionProblem } from './errors.ts';
+import { AiFailure, SAY, SELF_TEST_SAY, STALE_SAY, codeOf, friendly, isConnectionProblem } from './errors.ts';
 import type { CallTuning } from './http.ts';
 import { createMockFetch } from './mock.ts';
 import { PAINTER, READER } from './prompts.ts';
 import { listModels } from './services.ts';
 import { loadSampleRef } from './styles.ts';
 import { MOCK_KEY, cleanKey, makeLedger, makeVault, normalizeSettings } from './vault.ts';
-import { NOTE, processRequest, sayPartial } from './work.ts';
+import { NOTE, firstNote, processRequest, sayPartial } from './work.ts';
 import type { GateInfo, WorkContext } from './work.ts';
 
 export { repairColors } from './repair.ts';
@@ -147,6 +147,11 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
   const lockHeld = signal(false);
   const active = signal(0);
   const failed = signal(false);
+  /**
+   * 状態（failed）の世代。キーを替えたとき・接続の確認が通ったときに進める。
+   * それより前に始めたリクエストの成り行きでは、いまの状態を変えない（前のキーの失敗で「接続できません」に戻さない）。
+   */
+  let epoch = 0;
   let destroyed = false;
 
   const hasKeys = computed(() => settings.value.anthropicKey.length > 0 && settings.value.openaiKey.length > 0);
@@ -186,7 +191,8 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
     let ended = false;
     let timedOut = false;
     const saved: Extract<AiCard, { kind: 'image' }>[] = [];
-    let lastNote: string = NOTE.reading;
+    let lastNote: string = firstNote(req);
+    const born = epoch;
     const end = (patch: Partial<Pick<AiRequest, 'status' | 'note' | 'error'>>) => {
       if (ended) return;
       ended = true;
@@ -244,16 +250,17 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
       if (ctl.signal.aborted) throw new AiFailure(timedOut ? 'timeout' : 'stopped');
       store.publishOptions(options);
       end({ status: 'done', note: '', error: '' });
-      failed.value = false;
+      if (born === epoch) failed.value = false;
     } catch (e) {
       const code = timedOut ? 'timeout' : ctl.signal.aborted ? 'stopped' : codeOf(e);
-      if (isConnectionProblem(code)) failed.value = true;
+      const stale = born !== epoch;
+      if (isConnectionProblem(code) && !stale) failed.value = true;
       if (saved.length > 0) {
         // 途中まで描けた絵は、カードにして出す（カードのない絵を残さない）
         store.publishOptions({ reqId: req.id, say: sayPartial(saved.length), cards: [...saved], at: store.now() });
         end({ status: 'done', note: '', error: '' });
       } else {
-        end({ status: 'error', note: '', error: SAY[code] ?? friendly(e) });
+        end({ status: 'error', note: '', error: stale && isConnectionProblem(code) ? STALE_SAY : (SAY[code] ?? friendly(e)) });
       }
     } finally {
       // ここまで来れば end は呼ばれている。念のため
@@ -264,7 +271,7 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
     }
   }
 
-  function claim(req: AiRequest, note: string = NOTE.reading) {
+  function claim(req: AiRequest, note: string = firstNote(req)) {
     seen.add(req.id);
     store.updateRequest(req.id, { status: 'working', note, error: '' });
     ledger.claim(req.id, clock());
@@ -468,20 +475,31 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
         openaiKey: patch.openaiKey !== undefined ? cleanKey(patch.openaiKey) : cur.openaiKey,
         enabled: typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled,
       });
-      if (next.anthropicKey !== cur.anthropicKey || next.openaiKey !== cur.openaiKey) failed.value = false;
+      if (next.anthropicKey !== cur.anthropicKey || next.openaiKey !== cur.openaiKey) {
+        epoch += 1;
+        failed.value = false;
+      }
       vault.write(next);
       settings.value = next;
     },
     async selfTest(): Promise<SelfTestReport> {
+      const before = settings.peek();
       const [reader, painter] = await Promise.all([testOne('reader'), testOne('painter')]);
+      const now = settings.peek();
+      // 確かめているあいだにキーが替わったら、その結果で状態を変えない
+      const same = before.anthropicKey === now.anthropicKey && before.openaiKey === now.openaiKey;
       const strip = (i: SelfTestItem & { code?: string }): SelfTestItem => {
         const out: SelfTestItem = { ok: i.ok, ms: Math.max(0, Math.round(i.ms)) };
         if (i.detail) out.detail = i.detail;
         return out;
       };
       const codes = [reader, painter].map((i) => (i as { code?: string }).code).filter((c): c is string => !!c);
-      if (reader.ok && painter.ok) failed.value = false;
-      else if (codes.some((c) => isConnectionProblem(c as never)) || reader.detail === SELF_TEST_SAY.noModel || painter.detail === SELF_TEST_SAY.noModel) {
+      if (!same) {
+        /* 前のキーの結果 */
+      } else if (reader.ok && painter.ok) {
+        epoch += 1;
+        failed.value = false;
+      } else if (codes.some((c) => isConnectionProblem(c as never)) || reader.detail === SELF_TEST_SAY.noModel || painter.detail === SELF_TEST_SAY.noModel) {
         failed.value = true;
       }
       return { reader: strip(reader), painter: strip(painter) };

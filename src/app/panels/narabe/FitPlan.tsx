@@ -1,7 +1,7 @@
 /**
  * 「おさまり」の札の中身: はみ出したら、少し待って「おさめ方」を測って探し、
  *   - 見つかれば〔紙におさめる〕1 つ（押すと 1 回で当たる。下に、何が変わるか）
- *   - 見つからなければ、正直な文と、結果つきの道（押せない道は「これでも あと 1.1cm」）
+ *   - 見つからなければ、正直な文と、選べば収まる道だけ（収まらない道は出さない）
  *
  * 決まり:
  * - 画面のポスターの測りもの（ctx.metrics）がいつも正しい。書体が読めきる前（fontsReady = false）は何もしない。
@@ -14,7 +14,7 @@ import type { DesignState } from '../../../contracts/design.ts';
 import { changeList, knobLadder, type FitKnobs, type FitOption, type FitPlan } from '../../../poster/fitplan.ts';
 import { Icon, Spinner } from '../../../ui/index.ts';
 import type { AppContextX } from '../../context.ts';
-import { applyOption, applyPlanKnobs, planFor, planKey, plannedFor } from './plan.ts';
+import { applyOption, applyPlanKnobs, fitStateKey, planFor, plannedFor } from './plan.ts';
 import s from './narabe.module.css';
 
 /** はみ出してから探しはじめるまで（ms）。続けてさわっているあいだは探さない */
@@ -39,6 +39,8 @@ export interface FitPlanViewModel {
   pending: boolean;
   choose: (o: FitOption) => void;
   overflowCmNow: number;
+  /** ホストの画面か（向きを変える収め方は、ホストだけ） */
+  isHost: boolean;
   /** failed のときの 1 文 */
   note?: string;
 }
@@ -54,7 +56,7 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
   const m = ctx.metrics.value;
   const probe = ctx.probe.value;
   const over = active && !!m && m.fontsReady && Number.isFinite(m.overflowY) && m.overflowY > 0;
-  const key = planKey(d);
+  const key = fitStateKey(ctx, d, ctx.packs.pack.value);
   const [got, setGot] = useState<{ key: string; plan: FitPlan | null; done: boolean; tries: number } | null>(null);
   const [pendingKey, setPendingKey] = useState<string | null>(null);
 
@@ -73,7 +75,7 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
     const t = setTimeout(
       () => {
         void planFor(ctx, store.design.peek()).then((plan) => {
-          if (!alive || planKey(store.design.peek()) !== key) return;
+          if (!alive || fitStateKey(ctx, store.design.peek()) !== key) return;
           if (plan || tries + 1 >= PLAN_TRIES) setGot({ key, plan, done: true, tries: tries + 1 });
           else setGot({ key, plan: null, done: false, tries: tries + 1 });
         });
@@ -98,12 +100,13 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
 
   const pending = pendingKey === key;
   const choose = (o: FitOption) => {
-    if (!(o.fits || o.thenFits) || pending || planKey(store.design.peek()) !== key) return;
+    if (hostOnly(o, store.isHost.peek())) return;
+    if (!(o.fits || o.thenFits) || pending || fitStateKey(ctx, store.design.peek()) !== key) return;
     setPendingKey(key);
     applyOption(store, o.apply, ctx.packs.pack.peek());
   };
   const overflowCmNow = m ? Math.round(Math.max(0, m.overflowY) * 0.02646 * 10) / 10 : 0;
-  const base: FitPlanViewModel = { state: 'idle', plan: null, knobs: null, changes: [], ownSub: false, drift: false, pending, choose, overflowCmNow };
+  const base: FitPlanViewModel = { state: 'idle', plan: null, knobs: null, changes: [], ownSub: false, drift: false, pending, choose, overflowCmNow, isHost: store.isHost.value };
   if (!over) return base;
   if (!probe) return { ...base, state: 'failed', ownSub: true, note: NOTE_UNMEASURED };
   const cur = got?.key === key ? got : null;
@@ -135,7 +138,7 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
         label: 'はみ出しを自動調整',
         busy: pending,
         onClick: () => {
-          if (pending || planKey(store.design.peek()) !== key) return;
+          if (pending || fitStateKey(ctx, store.design.peek()) !== key) return;
           setPendingKey(key);
           applyPlanKnobs(store, k);
         },
@@ -145,9 +148,13 @@ export function useFitPlan(ctx: AppContextX, active: boolean): FitPlanViewModel 
   return { ...base, state: 'none', plan, ownSub: true };
 }
 
+/** 用紙の向きを変える収め方は、ホストだけ（メンバーが選んでも、店が捨てる） */
+function hostOnly(o: FitOption, isHost: boolean): boolean {
+  return o.id === 'landscape' && !isHost;
+}
+
 function optionResult(o: FitOption): string {
   if (!o.fits && o.thenFits) return '選んだあと「自動調整」で収まります';
-  if (!o.fits) return `あと${o.overflowCm.toFixed(1)}cm`;
   if (o.readable) return '収まります';
   if (o.minBodyMm > 0 && o.minBodyMm < 8.95) return `収まります（本文が${o.minBodyMm.toFixed(1)}mmになります）`;
   return `収まります（最も小さい文字が${o.minTextMm.toFixed(1)}mmになります）`;
@@ -184,15 +191,23 @@ export function FitPlanView({ view }: { view: FitPlanViewModel }) {
   const plan = view.plan;
   if (!plan || plan.fits) return null;
   const head =
-    plan.best.overflowY > 0
-      ? `文字サイズと余白を限界まで小さくしても、${plan.best.overflowCm.toFixed(1)}cmはみ出します`
-      : '文字サイズと余白だけで収めると、文字が小さくなりすぎます';
+    plan.best.overflowY > 0 ? (
+      <>
+        文字サイズと余白を限界まで小さくしても、<span style="white-space: nowrap">用紙から{plan.best.overflowCm.toFixed(1)}cmはみ出します</span>
+      </>
+    ) : (
+      '文字サイズと余白だけで収めると、文字が小さくなりすぎます'
+    );
+  const usable = (o: FitOption) => (o.fits || !!o.thenFits) && !hostOnly(o, view.isHost);
+  // 選んでも収まらない道は出さない（押せない枠を並べない）。ホストだけが選べる道は、1 文で伝える
+  const list = plan.options.filter(usable);
+  const askHost = plan.options.some((o) => hostOnly(o, view.isHost) && (o.fits || !!o.thenFits));
   return (
     <div class={s.plan} data-testid="fit-plan-options">
       <p class={s.planHead}>{head}</p>
-      {plan.options.length > 0 ? (
+      {list.length > 0 ? (
         <ul class={s.options}>
-          {plan.options.map((o) => (
+          {list.map((o) => (
             <li key={o.id}>
               <button
                 type="button"
@@ -201,7 +216,7 @@ export function FitPlanView({ view }: { view: FitPlanViewModel }) {
                 data-fits={o.fits ? '1' : o.thenFits ? 'then' : '0'}
                 data-readable={o.readable ? '1' : '0'}
                 data-testid="fit-option"
-                aria-disabled={(o.fits || o.thenFits) && !view.pending ? undefined : 'true'}
+                aria-disabled={view.pending ? 'true' : undefined}
                 onClick={() => view.choose(o)}
               >
                 <span class={s.optionLabel}>{o.label}</span>
@@ -213,8 +228,17 @@ export function FitPlanView({ view }: { view: FitPlanViewModel }) {
             </li>
           ))}
         </ul>
-      ) : (
-        <p class={s.quiet}>ブロックの配置を変えると収まる場合があります</p>
+      ) : null}
+      {/* ここで選べる収め方が無いとき: 行き止まりにせず、自分でできることを言う */}
+      {askHost && (
+        <p class={s.quiet} data-testid="fit-plan-ask-host">
+          ホストが用紙を横向きに変更すると、収まります
+        </p>
+      )}
+      {list.length === 0 && (
+        <p class={s.quiet} data-testid="fit-plan-tips">
+          文字を大きくしたブロックは、角をドラッグして小さくできます。「レイアウトの型」を変えたり、文章の多いブロックの幅を広げたりしても、はみ出しが減ります
+        </p>
       )}
     </div>
   );

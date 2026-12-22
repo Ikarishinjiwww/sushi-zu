@@ -226,6 +226,7 @@ function PartBody({ ctx, picked, el, onClose, maxH }: { ctx: AppContextX; picked
           ))}
           <FreeColor role={active} value={current} disabled={!canEdit} onPreview={(c) => choose(ctx, { palette: { [active]: c } })} onCommit={(c) => pick({ palette: { [active]: c } })} />
         </div>
+        {picked.part !== 'paper' && <p class={s.colorNote}>「{ROLE_NAMES[active]}」{/色$/.test(ROLE_NAMES[active]) ? '' : 'の色'}は、ポスター全体で共通です</p>}
       </div>
     );
   };
@@ -236,12 +237,12 @@ function PartBody({ ctx, picked, el, onClose, maxH }: { ctx: AppContextX; picked
     <div class={s.body} data-part={picked.part} data-testid="part-body" style={maxH ? { maxHeight: `${maxH}px` } : undefined}>
       <div class={s.head}>
         <h3 class={s.title}>{PART_NAMES[picked.part]}</h3>
-        <span class={s.headNote}>{canEdit ? 'この部分だけ変わります' : '閲覧のみ'}</span>
+        <span class={s.headNote}>{canEdit ? scopeOf(picked.part) : '閲覧のみ'}</span>
         <IconButton icon="close" label="閉じる" onClick={onClose} />
       </div>
       {outer.length > 0 && (
         <div class={s.trail} data-testid="part-outer">
-          <span class={s.trailLabel}>外側の部分：</span>
+          <span class={s.trailLabel}>周りの部分：</span>
           {outer.map((o, i) => (
             <>
               {i > 0 && (
@@ -279,6 +280,13 @@ function PartBody({ ctx, picked, el, onClose, maxH }: { ctx: AppContextX; picked
       {/* 言葉でリクエストは、パネルの下の欄が「〇〇について」を付けて受ける（同じ欄を 2 つ出さない） */}
     </div>
   );
+}
+
+/** 何に効くか（1 か所をクリックしても、同じ種類の部分は全部そろって変わる） */
+function scopeOf(part: PosterPart): string {
+  if (part === 'title') return '';
+  if (part === 'paper') return 'ポスター全体が変わります';
+  return 'すべてに反映されます';
 }
 
 /** 部分の名前で選ぶ（ポスターの上をさわるのが苦手な人のため） */

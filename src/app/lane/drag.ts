@@ -248,7 +248,16 @@ function autoScroll() {
       if (sc.scrollTop !== before) follow();
     }
   }
+  hideOverStage(l);
   l.raf = requestAnimationFrame(autoScroll);
+}
+
+/**
+ * ポスターの上では、舞台が、置いたときの形で絵を描く（data-ed-dropghost）。同じ絵が 2 つ重なって見えないよう、そのあいだ、こちらの絵は消す。
+ * 「上にあるか」ではなく「舞台がいま描いているか」で決める: 舞台が描かないとき（ロック中など）は、こちらの絵が残る
+ */
+function hideOverStage(l: Live) {
+  l.ghost?.toggleAttribute('data-hidden', !!document.querySelector('[data-ed-dropghost]'));
 }
 
 function follow() {
@@ -320,6 +329,7 @@ function snapBack() {
   l.ghost = null;
   if (g) {
     const r = l.src.el.isConnected ? l.src.el.getBoundingClientRect() : null;
+    g.removeAttribute('data-hidden');
     g.classList.add(s.ghostBack!);
     if (r && r.width > 0) g.style.transform = `translate3d(${Math.round(r.left + r.width / 2)}px, ${Math.round(r.top + r.height / 2)}px, 0)`;
     setTimeout(() => g.remove(), 260);

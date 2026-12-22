@@ -35,10 +35,10 @@ export const SHARE_PACK_CONFIRM = '本番の文章を、暗号化してメンバ
  * ホストメニューの共有のスイッチと同じ操作。できたら true。
  */
 export async function sharePackToMembers(ctx: AppContextX): Promise<boolean> {
-  const { store, link, packs } = ctx;
+  const { store, link, packs } = ctx; // 配るのは、もとの文章（直しは別に同期する）
   if (!store.isHost.peek() || !link.key || packs.source.peek() !== 'file') return false;
   try {
-    store.setSealed(await sealPack(packs.pack.peek(), link.key));
+    store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
     ctx.toast({ text: '本番の文章を、メンバーの画面にも表示しました', tone: 'good' });
     return true;
   } catch {

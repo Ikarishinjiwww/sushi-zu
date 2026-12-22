@@ -6,47 +6,7 @@
   color: var(--ui-ink-3);
 }
 
-/* ── イラストの画風（いちばん上） ── */
-.style {
-  padding-top: 10px;
-  scroll-margin-top: 8px;
-}
-.styleHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 6px 4px;
-}
-.styleNow {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px;
-  border-radius: var(--ui-r-md);
-  box-shadow: inset 0 0 0 1px var(--ui-line);
-}
-.styleLead {
-  margin: 0 4px 8px;
-  font-size: var(--ui-fs-12);
-  line-height: 1.55;
-  color: var(--ui-ink-2);
-}
-.stylePeek {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
-}
-.stylePeek img {
-  display: block;
-  box-sizing: border-box;
-  width: 100%;
-  aspect-ratio: 1.25;
-  padding: 4px;
-  object-fit: contain;
-  border-radius: 10px;
-  background: var(--ui-mist);
-}
+/* ── 前の画風の絵を描き直す ── */
 .redraw {
   display: flex;
   flex-direction: column;
@@ -75,35 +35,20 @@
 .stamps {
   padding-top: 12px;
 }
-.stampHead {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 0 6px 4px;
-  border-bottom: 1px solid var(--ui-hair);
-}
-.stampHead .stampTitle {
-  padding-bottom: 7px;
-}
 .stampTitle {
-  margin: 0;
+  margin: 0 4px 2px;
   font-family: var(--ui-font-pop);
   font-size: var(--ui-fs-13);
   font-weight: var(--ui-weight-head);
   letter-spacing: var(--ui-tracking-display);
   color: var(--ui-ink);
 }
-.stampNote {
-  margin: 6px 4px 0;
-  font-size: var(--ui-fs-11);
-  line-height: 1.45;
-  color: var(--ui-ink-3);
-}
 /* 種類の切りかえ: 文字だけの小さいタブ（選んでいるものに下線） */
 .stampTabs {
   display: flex;
   gap: 0;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--ui-hair);
 }
 .stampTab {
   position: relative;
@@ -190,97 +135,151 @@
 .stamp[data-busy='true'] {
   opacity: 0.55;
 }
-
-/* ── 絵を足す（3 つの入口。1 行ずつ、説明つき） ── */
-.ways {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--ui-r-md);
-  box-shadow: inset 0 0 0 1px var(--ui-line);
-  overflow: hidden;
-}
-.way {
-  box-sizing: border-box;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 7px 10px 7px 8px;
-  border: 0;
-  background: var(--ui-surface);
-  color: var(--ui-ink);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--ui-d-fast) var(--ui-ease);
-}
-.way + .way {
-  border-top: 1px solid var(--ui-hair);
-}
-.way:hover:not(:disabled) {
-  background: var(--ui-mint-pale);
-}
-.way:focus-visible {
-  outline: none;
-  box-shadow: inset var(--ui-focus-ring);
-}
-.way:disabled {
-  cursor: not-allowed;
-  background: var(--ui-mist);
-}
-.way:disabled .wayIcon {
-  color: var(--ui-ink-4);
-  background: transparent;
-}
-.way:disabled b {
-  color: var(--ui-ink-3);
-}
-.wayIcon {
-  flex: none;
+/* 作ったスタンプ: 黒い線の絵を、強調の色で塗って見せる */
+.madeCell {
+  position: relative;
   display: grid;
-  place-items: center;
+  min-width: 0;
+  border-radius: var(--ui-r-md);
+}
+.madePic {
+  display: block;
   width: 32px;
   height: 32px;
+  mask: center / contain no-repeat;
+  -webkit-mask: center / contain no-repeat;
+}
+.madeX {
+  position: absolute;
+  right: -5px;
+  top: -5px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  background: var(--ui-mint-pale);
-  color: var(--ui-primary-ink);
+  background: var(--ui-ink);
+  color: #fff;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--ui-d-fast) var(--ui-ease);
 }
-.wayText {
-  flex: 1 1 auto;
-  min-width: 0;
+.madeCell:hover .madeX,
+.madeX:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .madeX {
+    opacity: 0.75;
+  }
+}
+.madeCell[data-fresh='true'] {
+  animation: madeGlow 1.2s ease-out 2;
+}
+@keyframes madeGlow {
+  0% {
+    box-shadow: 0 0 0 0 rgba(25, 179, 148, 0.45);
+  }
+  100% {
+    box-shadow: 0 0 0 7px rgba(25, 179, 148, 0);
+  }
+}
+.stampWait {
+  height: 50px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
+  box-shadow: inset 0 0 0 1px var(--ui-line);
+  animation: stampWait 1.4s ease-in-out infinite alternate;
+}
+@keyframes stampWait {
+  to {
+    opacity: 0.45;
+  }
+}
+
+/* ここにないスタンプ（小さな欄） */
+.make {
+  margin-top: 10px;
+  padding: 9px 10px 10px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
+}
+.makeHead {
   display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.wayText b {
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-}
-.wayText small {
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin: 0 2px 7px;
   font-size: var(--ui-fs-11);
-  line-height: 1.4;
+  line-height: 1.5;
   color: var(--ui-ink-3);
 }
-.wayGo {
+.makeHead b {
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink);
+}
+.makeRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.makeRow button {
   flex: none;
-  color: var(--ui-ink-4);
+}
+.makeInput {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 18px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: var(--ui-fs-13);
+}
+.makeInput::placeholder {
+  color: var(--ui-ink-3);
+}
+.makeInput:focus {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.makeInput:disabled {
+  background: transparent;
+  cursor: not-allowed;
+}
+.makeLine {
+  margin: 7px 2px 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.makeLine[data-tone='warn'] {
+  color: var(--ui-danger);
+}
+.makeKey {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  color: var(--ui-primary-ink);
+  cursor: pointer;
 }
 
 .lane {
   border-radius: var(--ui-r-md);
 }
-.empty {
-  margin: 0;
-  padding: 14px 14px;
-  border-radius: var(--ui-r-md);
-  background: var(--ui-mist);
-  font-size: var(--ui-fs-13);
-  line-height: 1.6;
-  color: var(--ui-ink-2);
-}
-
 /* 「スマホで撮る」の窓 */
 .camQr {
+  padding: 2px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -299,73 +298,20 @@
   flex: none;
   color: var(--ui-ink-2);
 }
-
-/* ── ことばの欄（イラストを落とせる） ── */
-.askDrop {
-  position: relative;
-  border-radius: var(--ui-r-lg);
-  transition: box-shadow var(--ui-d) var(--ui-ease), background var(--ui-d) var(--ui-ease);
-}
-.askDrop[data-drop-over],
-.askDrop[data-over] {
-  box-shadow: 0 0 0 2px var(--ui-mint);
-  background: var(--ui-mint-pale);
-}
-.results {
-  display: block;
-}
-.results [data-testid='ask-image-card'] {
-  -webkit-touch-callout: none;
-  user-select: none;
-  -webkit-user-select: none;
-}
-.results [data-dragging] {
-  opacity: 0.4;
-}
-
-/* ── タッチ ── */
-.shelfWrap {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
 /* 4 列でも「消しゴムはんこ」が 1 行に収まるように */
 .shelfWrap [data-style-id] > span:last-child {
   margin-left: -4px;
   margin-right: -4px;
   letter-spacing: -0.02em;
   white-space: nowrap;
-}
-.shelfFoot {
-  display: flex;
-  justify-content: flex-end;
-  gap: 6px;
-}
-.touchNow {
+}.touchNow {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 8px 10px 8px 8px;
   border-radius: var(--ui-r-md);
   box-shadow: inset 0 0 0 1px var(--ui-line);
-}
-.touchThumb {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 56px;
-  height: 56px;
-  border-radius: 12px;
-  background: var(--ui-mist);
-  color: var(--ui-primary-ink);
-  overflow: hidden;
-}
-.touchThumb img {
-  width: 100%;
-  height: 100%;
-  object-fit: contain;
-}
-.touchText {
+}.touchText {
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -381,22 +327,7 @@
   font-size: var(--ui-fs-12);
   line-height: 1.45;
   color: var(--ui-ink-3);
-}
-
-/* ── 絵を置ける場所（1 行ずつ） ── */
-.hint0 {
-  margin: -4px 4px 8px;
-  font-size: var(--ui-fs-12);
-  line-height: 1.5;
-  color: var(--ui-ink-3);
-}
-.slotList {
-  display: flex;
-  flex-direction: column;
-  border-radius: var(--ui-r-md);
-  box-shadow: inset 0 0 0 1px var(--ui-line);
-}
-.slotRow {
+}.slotRow {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -406,51 +337,15 @@
 }
 .slotRow + .slotRow {
   border-top: 1px solid var(--ui-hair);
-}
-.slotList[data-dragging] .slotRow {
-  box-shadow: inset 0 0 0 1px var(--ui-mint-soft);
-}
-.slotRow[data-drop-over] {
+}.slotRow[data-drop-over] {
   background: var(--ui-mint-pale);
   box-shadow: inset 0 0 0 2px var(--ui-mint) !important;
-}
-.slotArt {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  box-shadow: inset 0 0 0 1px var(--ui-line);
-}
-.slotEmpty {
+}.slotEmpty {
   width: 36px;
   height: 36px;
   border-radius: 7px;
   border: 1.5px dashed var(--ui-ink-4);
 }
-.slotText {
-  flex: 1 1 auto;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-.slotText b {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-}
-.slotText small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--ui-fs-11);
-  color: var(--ui-ink-3);
-}
-
 .thumbImg {
   display: block;
   object-fit: contain;
@@ -466,6 +361,9 @@
 }
 
 /* ── アイコンを選ぶポップオーバー ── */
+.popBox {
+  padding: 14px;
+}
 .popTitle {
   margin: 0 0 8px;
   font-size: var(--ui-fs-13);
@@ -478,7 +376,8 @@
   gap: 6px;
   max-height: 240px;
   overflow: auto;
-  padding: 2px;
+  padding: 4px;
+  margin: 0 -4px;
 }
 .pick {
   display: flex;
@@ -518,6 +417,135 @@
   margin-top: 8px;
 }
 
+/* ── ロック中の 1 行 ── */
+.locked {
+  display: flex;
+  gap: 6px;
+  margin: 10px 4px 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.locked svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* ── 協力者の呼び名（小さく、静かに） ── */
+.names {
+  margin-top: 18px;
+  padding: 12px 4px 4px;
+  border-top: 1px solid var(--ui-hair);
+}
+.namesTitle {
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.namesLead {
+  margin: 1px 0 8px;
+  font-size: var(--ui-fs-11);
+  line-height: 1.5;
+  color: var(--ui-ink-3);
+}
+.namesRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 6px;
+}
+.nameCell {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.nameWho {
+  padding-left: 4px;
+  font-size: var(--ui-fs-11);
+  color: var(--ui-ink-3);
+}
+.nameBtn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  padding: 0 8px 0 7px;
+  border: 0;
+  border-radius: 17px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nameBtn svg {
+  margin-left: auto;
+  color: var(--ui-ink-3);
+}
+.nameBtn:hover:not(:disabled) {
+  background: var(--ui-mint-pale);
+}
+.nameBtn:focus-visible,
+.nameItem:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.nameBtn:disabled {
+  box-shadow: none;
+  padding-left: 0;
+  cursor: default;
+}
+.nameGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.nameItem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  padding: 6px 0 7px;
+  border: 0;
+  border-radius: var(--ui-r-sm);
+  background: transparent;
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: var(--ui-fs-11);
+  font-weight: 700;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.nameItem:hover:not(:disabled) {
+  background: var(--ui-mint-pale);
+}
+.nameItem[aria-checked='true'] {
+  box-shadow: inset 0 0 0 2px var(--ui-mint);
+}
+.nameItem:disabled {
+  cursor: default;
+}
+.nameItem:disabled > img,
+.nameItem:disabled > svg,
+.nameItem:disabled > span {
+  opacity: 0.35;
+}
+.nameItem small {
+  position: absolute;
+  top: 18px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: var(--ui-ink-2);
+  color: #fff;
+  font-size: 10px;
+}
+
 /* 自分のスマホから届いたばかりの 1 枚: 短く光らせる（動きを減らす設定では、輪だけ） */
 .lane :global([data-asset-id][data-arrived='true']) {
   border-radius: var(--ui-r-md);
@@ -532,6 +560,10 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .madeCell[data-fresh='true'],
+  .stampWait {
+    animation: none;
+  }
   .lane :global([data-asset-id][data-arrived='true']) {
     animation: none;
     box-shadow: 0 0 0 3px var(--ui-mint);
@@ -556,19 +588,12 @@
   .stamp :global(svg) {
     max-height: 24px;
   }
-  .stampNote {
-    display: none;
+  .stampWait {
+    height: 38px;
   }
-  .way {
-    padding-top: 5px;
-    padding-bottom: 5px;
-  }
-  .wayIcon {
-    width: 26px;
-    height: 26px;
-  }
-  .wayText small {
-    display: none;
+  .madePic {
+    width: 24px;
+    height: 24px;
   }
 }
 

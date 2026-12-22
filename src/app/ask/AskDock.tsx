@@ -6,7 +6,7 @@
  */
 import { signal, useComputed } from '@preact/signals';
 import type { Signal } from '@preact/signals';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { AiRequest } from '../../contracts/ai.ts';
 import { REQUEST_TEXT_MAX } from '../../contracts/ai.ts';
 import type { AskAbout } from '../../contracts/app.ts';
@@ -15,11 +15,12 @@ import { Avatar, Button, Icon, Spinner, Sushi, cx, motionReduced } from '../../u
 import { THEMES } from '../../presets/themes.ts';
 import type { AppContextX } from '../context.ts';
 import { withDensity } from '../panels/funiki/look.ts';
-import { summaryOf, words } from './AskBoard.tsx';
+import { isStampRequest, summaryOf, words } from './AskBoard.tsx';
 import { viewOf } from './logic.ts';
 import { askOffReason } from './offReason.ts';
 import { prewarmThumbs, thumbDesign } from './preview.tsx';
 import { sentHere } from './sent.ts';
+import { StylePick } from './StylePick.tsx';
 import s from './dock.module.css';
 
 // ───── 言葉 ─────
@@ -77,10 +78,11 @@ export function AskDock({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
   const latest = useComputed(() =>
     (store.requests.value ?? [])
-      .filter((r) => !!r && typeof r.id === 'string')
+      // スタンプを作るリクエストは、スタンプの棚の中で完結するので、ここには出さない
+      .filter((r) => !!r && typeof r.id === 'string' && !isStampRequest(r))
       .reduce<AiRequest | null>((best, r) => (!best || (r.at ?? 0) > (best.at ?? 0) || ((r.at ?? 0) === (best.at ?? 0) && r.id > best.id) ? r : best), null),
   ).value;
-  const all = store.requests.value ?? [];
+  const all = (store.requests.value ?? []).filter((r) => !isStampRequest(r));
   const bubble = useBubble(ctx, all);
   // いつも出ている部品なので、ここで「スタイル」のはじめの 8 枚を、手が空いているあいだに作っておく
   useEffect(
@@ -152,6 +154,46 @@ function useBubble(ctx: AppContextX, list: readonly AiRequest[]): { value: Bubbl
     }
   }, [list, options]);
   return { value: b, clear: () => show(null, 0) };
+}
+
+/**
+ * ふきだしが出ているあいだ、舞台の左下の札（文章の種類・収まっているか）をよける。札の文字を隠さないため。
+ *   ふつうは、ふきだしの右へずらす。右に入りきらない（せまい画面・長いふきだし）ときは、ふきだしの上へ上げる。
+ * ふきだしの側を上げないのは、しっぽがキャラクターから離れ、ポスターも余計に隠れるため。
+ * 動かす量は舞台の列の css 変数で渡す（札は app.module.css の .stageChips）。
+ */
+const DODGE_GAP = 8;
+function useChipsDodge(ref: { current: HTMLDivElement | null }, shown: string | null): void {
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const host = el?.offsetParent;
+    const col = el?.closest<HTMLElement>('[data-testid="stage-col"]');
+    if (!shown || !el || !host || !col) return;
+    const clear = () => {
+      col.style.removeProperty('--chips-x');
+      col.style.removeProperty('--chips-y');
+    };
+    const place = () => {
+      const chips = col.querySelector<HTMLElement>('[data-testid="text-source"]')?.parentElement;
+      const base = chips?.offsetParent;
+      if (!chips || !base) return clear();
+      // 出てくる動き（拡大・移動）の途中でも正しい場所になるように、動きの入らない offset* で測る
+      const h = host.getBoundingClientRect();
+      const b = base.getBoundingClientRect();
+      const x = h.left + el.offsetLeft + el.offsetWidth + DODGE_GAP - (b.left + chips.offsetLeft);
+      const fits = chips.offsetLeft + x + chips.offsetWidth <= base.clientWidth - DODGE_GAP;
+      const y = h.top + el.offsetTop - DODGE_GAP - (b.top + chips.offsetTop + chips.offsetHeight);
+      col.style.setProperty('--chips-x', fits ? `${Math.round(x)}px` : '0px');
+      col.style.setProperty('--chips-y', fits ? '0px' : `${Math.round(Math.min(0, y))}px`);
+    };
+    place();
+    // 出ているのは長くて 10 秒。そのあいだに札の文字や画面の幅が変わっても、よけ直す
+    const iv = setInterval(place, 250);
+    return () => {
+      clearInterval(iv);
+      clear();
+    };
+  }, [shown]);
 }
 
 // ───── カウンター ─────
@@ -226,8 +268,13 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
     ctx.board.value = { reqId: id };
   };
 
-  const showExamples = !off && (!hasRequests || (focused && !text));
-  const placeholder = `例：${examples[ex % examples.length]}`;
+  const bubbleBox = useRef<HTMLDivElement>(null);
+  const bubbleNow = bubble.value && !(off && bubble.value.text === HELLO) ? bubble.value : null;
+  useChipsDodge(bubbleBox, bubbleNow?.text ?? null);
+
+  // 対象の札が付いているときは、タブごとの例は出さない（「この案」と関係のない例になるため）
+  const showExamples = !off && !about && (!hasRequests || (focused && !text));
+  const placeholder = about ? 'どう変えますか？' : `例：${examples[ex % examples.length]}`;
 
   return (
     <div class={s.counterWrap}>
@@ -237,19 +284,19 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
           <span class={s.mascot}>
             <Sushi kind="maguro" size={34} label="店のキャラクター" />
           </span>
-          {bubble.value && !(off && bubble.value.text === HELLO) && (
-            <div class={s.bubble} role="status" data-testid="dock-bubble">
-              <span>{bubble.value.text}</span>
-              {bubble.value.action && (
+          {bubbleNow && (
+            <div ref={bubbleBox} class={s.bubble} role="status" data-testid="dock-bubble">
+              <span>{bubbleNow.text}</span>
+              {bubbleNow.action && (
                 <button
                   type="button"
                   class={s.bubbleBtn}
                   onClick={() => {
-                    bubble.value?.action?.run();
+                    bubbleNow.action?.run();
                     bubble.clear();
                   }}
                 >
-                  {bubble.value.action.label}
+                  {bubbleNow.action.label}
                 </button>
               )}
             </div>
@@ -257,7 +304,7 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
         </div>
         <span class={s.title}>言葉でリクエスト</span>
         {off ? (
-          <p class={s.offLine} data-testid="ask-off">
+          <p class={s.offLine} data-testid="ask-off" data-action={off.hostAction ? 'true' : undefined} title={off.text}>
             <span>{off.text}</span>
             {off.hostAction && (
               <Button size="sm" variant="plain" onClick={() => (ctx.hostDrawer.value = true)} data-testid="ask-off-key">
@@ -267,7 +314,7 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
           </p>
         ) : (
           <form
-            class={s.field}
+            class={cx(s.field, about && s.fieldAbout)}
             onSubmit={(e) => {
               e.preventDefault();
               send(text);
@@ -310,6 +357,7 @@ function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubbl
           </form>
         )}
         <div class={s.tools}>
+          <StylePick ctx={ctx} main />
           <button type="button" class={s.tool} onClick={() => ctx.openSketch()} disabled={!!off} data-testid="dock-sketch">
             <Icon name="pencil" size={16} />
             手描きを清書

@@ -94,7 +94,7 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
         <ul class={s.list}>
           <li>ブロックはドラッグして動かせます。角をドラッグすると、文字の大きさが変わります</li>
           <li>誰かが変更すると、全員のポスターに反映されます。「元に戻す」でいつでも戻せます</li>
-          <li>文章の内容は変わりません。上のタブは、どれからでも開けます</li>
+          <li>文の気になるところは、だれでも直せます。上のタブは、どれからでも開けます</li>
         </ul>
       </div>
     </Dialog>

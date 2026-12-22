@@ -6,7 +6,7 @@
 import { useComputed } from '@preact/signals';
 import type { ReadonlySignal } from '@preact/signals';
 import type { Ref } from 'preact';
-import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef } from 'preact/hooks';
+import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { AssetMeta } from '../contracts/assets.ts';
 import type { BlockId, ContentPack, Rect } from '../contracts/content.ts';
 import type { DesignState, SlotId } from '../contracts/design.ts';
@@ -19,7 +19,10 @@ import { Poster } from '../poster/index.ts';
 import type { PosterInternalProps } from '../poster/index.ts';
 import { Avatar, Icon, SUSHI_COLORS, SushiCursor, type IconName } from '../ui/index.ts';
 import { createController, rotateHandle } from './controller.ts';
+import { stampTint } from '../poster/Art.tsx';
 import { shapeKey } from './tree.ts';
+import { placeCallouts } from './callouts.ts';
+import type { Box, CalloutIn } from './callouts.ts';
 import type { Controller } from './controller.ts';
 import type { View } from './view.ts';
 import s from './editor.module.css';
@@ -95,7 +98,7 @@ export function PosterEditor(props: PosterEditorAllProps) {
       </div>
       <div class={s.edge} data-ed-part-of="edge" aria-hidden="true" />
       <div class={s.live} data-ed-part-of="live" data-on="0" aria-hidden="true" />
-      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} onBlockStyle={props.onBlockStyle} onSlotPick={props.onSlotPick} onAsk={props.onAsk} />
+      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} onBlockStyle={props.onBlockStyle} onSlotPick={props.onSlotPick} onAsk={props.onAsk} onEditText={props.onEditText} />
       <Cursors ctrl={ctrl} store={props.store} />
     </div>
   );
@@ -105,7 +108,9 @@ export function PosterEditor(props: PosterEditorAllProps) {
 
 function PosterLayer({ ctrl, store, pack }: { ctrl: Controller; store: RoomStore; pack: ReadonlySignal<ContentPack> }) {
   const design = ctrl.renderDesign.value;
-  const p = pack.value;
+  void pack;
+  // 直しと、入力中の文（自分だけ）を重ねたあとの内容包
+  const p = ctrl.shownPack.value;
   const assets = useAssets(store, ctrl);
   const key = `${design.orientation}|${design.flags.anata}|${JSON.stringify(design.layout)}`;
   // 形（ならびの順と入れ子）が変わったときだけすべらせる。幅の比だけの変化（境目）は、そのまま追う
@@ -168,6 +173,7 @@ function Overlay({
   onBlockStyle,
   onSlotPick,
   onAsk,
+  onEditText,
 }: {
   ctrl: Controller;
   store: RoomStore;
@@ -175,6 +181,7 @@ function Overlay({
   onBlockStyle?: (b: BlockId) => void;
   onSlotPick?: (slot: SlotId) => void;
   onAsk?: PosterEditorProps['onAsk'];
+  onEditText?: PosterEditorProps['onEditText'];
 }) {
   const v = ctrl.shown.value;
   ctrl.marksCaughtUp(v);
@@ -184,6 +191,7 @@ function Overlay({
   const sheet = ctrl.sheet.value;
   const sheetS = { left: v.tx, top: v.ty, width: sheet.w * v.s, height: sheet.h * v.s };
   const cm = ctrl.overflowCm(m);
+  const guide = ctrl.affordances.value && tool !== 'view';
   return (
     <div class={s.overlay} data-ed-overlay="">
       <div class={s.marks} data-ed-part-of="marks">
@@ -192,13 +200,14 @@ function Overlay({
         <div class={s.spillLine} data-ed-spill={String(cm)} style={{ left: px(sheetS.left), top: px(sheetS.top + sheetS.height), width: px(sheetS.width) }} />
       ) : null}
       {tool === 'layout' && editable ? <LayoutLayer ctrl={ctrl} store={store} v={v} /> : null}
-      {tool === 'style' ? <StyleLayer ctrl={ctrl} v={v} /> : null}
-      {ctrl.isFree(tool) && editable ? <BlockLayer ctrl={ctrl} v={v} onBlockStyle={onBlockStyle} onAsk={onAsk} /> : null}
+      {/* 〔使い方〕を開いているあいだは、選んだものの枠・帯を出さない（札と重なって読めなくなる。閉じれば元どおり） */}
+      {tool === 'style' && !guide ? <StyleLayer ctrl={ctrl} v={v} /> : null}
+      {ctrl.isFree(tool) && editable && !guide ? <BlockLayer ctrl={ctrl} v={v} onBlockStyle={onBlockStyle} onAsk={onAsk} onEditText={onEditText} /> : null}
       {(ctrl.slotHints.value || ctrl.affordances.value || ctrl.dragging.value) && editable && tool !== 'view' ? (
-        <SlotHintLayer ctrl={ctrl} v={v} onSlotPick={onSlotPick} label={ctrl.affordances.value} />
+        <SlotHintLayer ctrl={ctrl} v={v} onSlotPick={onSlotPick} />
       ) : null}
-      <StickerLayer ctrl={ctrl} store={store} v={v} active={(tool === 'stickers' || ctrl.isFree(tool)) && editable} extraTools={extraTools} onAsk={onAsk} />
-      {ctrl.affordances.value && tool !== 'view' ? <AffordLayer ctrl={ctrl} store={store} v={v} /> : null}
+      <StickerLayer ctrl={ctrl} store={store} v={v} active={(tool === 'stickers' || ctrl.isFree(tool)) && editable && !guide} extraTools={extraTools} onAsk={onAsk} />
+      {guide || (editable && tool !== 'view' && (ctrl.slotHints.value || ctrl.dragging.value)) ? <GuideLayer ctrl={ctrl} store={store} v={v} /> : null}
       <DemoLayer ctrl={ctrl} v={v} />
       </div>
       <DropGhostView ctrl={ctrl} />
@@ -341,7 +350,19 @@ function dragMarks(drag: NonNullable<Controller['blockDrag']['value']>, v: View)
  * 'free' / 'style' のブロックの印。のせたブロックに、うすい枠・左上の札「⠿ 方法」・左右のふちのつまみ（となりがある側だけ）・
  * 右下の角のつまみ。クリックで選んだブロックは枠が濃くなり、上に道具の帯（− 文字 10.6mm ＋・スタイル）。
  */
-function BlockLayer({ ctrl, v, onBlockStyle, onAsk }: { ctrl: Controller; v: View; onBlockStyle?: (b: BlockId) => void; onAsk?: PosterEditorProps['onAsk'] }) {
+function BlockLayer({
+  ctrl,
+  v,
+  onBlockStyle,
+  onAsk,
+  onEditText,
+}: {
+  ctrl: Controller;
+  v: View;
+  onBlockStyle?: (b: BlockId) => void;
+  onAsk?: PosterEditorProps['onAsk'];
+  onEditText?: PosterEditorProps['onEditText'];
+}) {
   const m = ctrl.metrics.value;
   const hover = ctrl.hover.value;
   const hb = ctrl.hoverBlock.value;
@@ -354,6 +375,8 @@ function BlockLayer({ ctrl, v, onBlockStyle, onAsk }: { ctrl: Controller; v: Vie
   if (!m) return null;
   const out: preact.ComponentChildren[] = [];
   if (drag) return <>{dragMarks(drag, v)}</>;
+  // イラストを引いているあいだは、下のブロックの枠と札を出さない（＋の枠と重なる）
+  if (ctrl.dragging.value) return null;
 
   // 引いている境目（幅を変えている途中）
   if (dv) {
@@ -366,6 +389,14 @@ function BlockLayer({ ctrl, v, onBlockStyle, onAsk }: { ctrl: Controller; v: Vie
       const h = sp.rect.h * v.s;
       out.push(<div key="dl" class={`${s.dividerLine} ${dv.atLimit ? s.dividerLineLimit : ''}`} style={{ left: px(cx), top: px(top), height: px(h) }} />);
       out.push(<div key="dp" class={`${s.divider} ${s.dividerOn} ${s.edgeGrip} ${dv.atLimit ? s.dividerLimit : ''}`} data-ed-divider={`${dv.split}:${dv.gap}`} style={{ left: px(cx), top: px(top + h / 2), height: px(Math.max(24, Math.min(48, h * 0.3))) }} />);
+      // 止まった理由を言う（色が変わるだけでは分からない）
+      if (dv.atLimit) {
+        out.push(
+          <div key="dn" class={`${s.tag} ${s.sizeTagLimit}`} data-ed-width-limit="" style={{ left: px(cx), top: px(top + h / 2 + 32), transform: 'translate(-50%, 0)' }}>
+            これ以上は狭くできません
+          </div>,
+        );
+      }
     }
     return <>{out}</>;
   }
@@ -460,10 +491,16 @@ function BlockLayer({ ctrl, v, onBlockStyle, onAsk }: { ctrl: Controller; v: Vie
   }
 
   // 選んだブロックの道具の帯
-  if (sb && m.blocks[sb] && !sz) {
+  // 部分ごとの窓（スタイルのタブ）が開いているあいだは出さない（窓が帯の半分を隠す）
+  if (sb && m.blocks[sb] && !sz && !ctrl.picked.value) {
     const r = scr(v, m.blocks[sb]!);
     const vp = ctrl.vp.value;
-    const top = r.top - 46 >= 6 ? r.top - 46 : Math.min(vp.h - 48, r.top + 22);
+    // 左上の札（つかむ所）にかぶらないように、札の上へ。横に広いブロック（タイトル・図）は帯と札が並ばないので、すぐ上でよい。
+    // 上に入らなければ、ブロックのすぐ下。下にも入らなければ、札の下（ブロックの中）
+    const clear = r.width / 2 - (onEditText ? 285 : 225) > (ctrl.tagRect(sb, v)?.w ?? 90) + 8;
+    const up = r.top - (clear ? 46 : 60);
+    const down = r.top + r.height + 10;
+    const top = up >= 2 ? up : down + 44 <= vp.h - 8 ? down : Math.min(vp.h - 48, r.top + 22);
     out.push(
       <div key="bt" class={`${s.tools} ${s.blockTools}`} data-ed-ui="" data-ed-blocktools={sb} style={{ left: px(r.left + r.width / 2), top: px(top) }} ref={(el) => keepToolsInside(el)}>
         <button type="button" class={s.toolBtn} data-ed-size="-" onClick={() => ctrl.stepBlockScale(sb, -1)} title={sb === 'kekka' ? '図を小さく' : '文字を小さく'} aria-label={sb === 'kekka' ? '図を小さく' : '文字を小さく'}>
@@ -473,6 +510,15 @@ function BlockLayer({ ctrl, v, onBlockStyle, onAsk }: { ctrl: Controller; v: Vie
         <button type="button" class={s.toolBtn} data-ed-size="+" onClick={() => ctrl.stepBlockScale(sb, 1)} title={sb === 'kekka' ? '図を大きく' : '文字を大きく'} aria-label={sb === 'kekka' ? '図を大きく' : '文字を大きく'}>
           <Icon name="plus" size={16} />
         </button>
+        {onEditText ? (
+          <>
+            <span class={s.toolSep} aria-hidden="true" />
+            <button type="button" class={s.toolBtn} data-ed-edittext={sb} onClick={() => onEditText(sb)}>
+              <Icon name="pencil" size={16} />
+              文を直す
+            </button>
+          </>
+        ) : null}
         {onBlockStyle ? (
           <>
             <span class={s.toolSep} aria-hidden="true" />
@@ -551,6 +597,12 @@ function StickerLayer({
     const src = st ? (store.assetSrc(st.assetId).value ?? null) : null;
     if (st && src && lifted.mode !== 'nudge') {
       const b = lifted.box;
+      // 線の絵・スタンプは、ポスターの上と同じ塗り方で（つかんだとたんに色が変わらないように）
+      const meta = store.assets.value.find((x) => x.id === st.assetId);
+      const tint = stampTint(meta?.reqId);
+      const pal = ctrl.renderDesign.value.theme.palette;
+      const paint = tint === 'accent' ? pal.accent : tint === 'white' ? '#fff' : meta?.lineArt ? pal.ink : null;
+      const mask = `url("${src.replace(/"/g, '%22')}")`;
       out.push(
         <div
           key="lifted"
@@ -558,7 +610,7 @@ function StickerLayer({
           data-ed-lifted={lifted.sid}
           style={{ ...boxStyle({ left: v.tx + (b.cx - b.w / 2) * v.s, top: v.ty + (b.cy - b.h / 2) * v.s, width: b.w * v.s, height: b.h * v.s }), transform: `rotate(${b.rot}deg)` }}
         >
-          <img src={src} alt="" draggable={false} />
+          {paint ? <span class={s.liftedLine} style={{ backgroundColor: paint, maskImage: mask, WebkitMaskImage: mask }} /> : <img src={src} alt="" draggable={false} />}
         </div>,
       );
     }
@@ -610,13 +662,15 @@ function StickerLayer({
       out.push(
         <div key="tools" class={s.tools} data-ed-ui="" style={{ left: px(cx), top: px(by) }} ref={(el) => keepToolsInside(el)}>
           {safeTools(extraTools, sel).map((t) => (
-            <button type="button" key={t.id} class={s.toolBtn} data-ed-tool={t.id} onClick={() => t.onClick()}>
+            <button type="button" key={t.id} class={s.toolBtn} data-ed-tool={t.id} title={t.id.startsWith('color-') ? `色を「${t.label}」に変更` : undefined} onClick={() => t.onClick()}>
               {t.icon ? <Icon name={t.icon} size={16} /> : null}
+              {t.id.startsWith('color-') ? <span class={s.swatch} style={{ background: swatchOf(ctrl, t.id) }} aria-hidden="true" /> : null}
               {t.label}
             </button>
           ))}
           {safeTools(extraTools, sel).length > 0 ? <span class={s.toolSep} aria-hidden="true" /> : null}
-          {onAsk ? (
+          {/* スタンプは、言葉でリクエストすると部屋の画風のイラストになってしまうので、出さない */}
+          {onAsk && !isStamp(store, st.assetId) ? (
             <>
               <button type="button" class={s.toolBtn} data-ed-ask-art={st.assetId} onClick={() => onAsk({ assetId: st.assetId, label: 'このイラストについて' })}>
                 <Icon name="ask" size={16} />
@@ -646,51 +700,66 @@ const SLOT_NAMES: Record<SlotId, string> = {
   'place:self': '図の中のイラスト',
   'place:screen': '図の中のイラスト',
   'place:beyond': '図の中のイラスト',
-  'participant:A': '協力者Aのマーク',
-  'participant:B': '協力者Bのマーク',
-  'participant:C': '協力者Cのマーク',
+  'participant:A': '協力者のマーク',
+  'participant:B': '協力者のマーク',
+  'participant:C': '協力者のマーク',
 };
+/** 場所の呼び名。協力者は、いまの呼び名で「まぐろさんのマーク」 */
+function slotName(ctrl: Controller, slot: SlotId): string {
+  const k = slot.startsWith('participant:') ? (slot.slice(12) as 'A' | 'B' | 'C') : null;
+  const who = k ? ctrl.whoName(k) : '';
+  return who ? `${who}のマーク` : SLOT_NAMES[slot];
+}
 
-/** 空いている「絵を置ける場所」: 点線の枠と「＋」。押すと onSlotPick（その場所の〔選ぶ〕と同じ窓） */
-function SlotHintLayer({ ctrl, v, onSlotPick, label }: { ctrl: Controller; v: View; onSlotPick?: (slot: SlotId) => void; label: boolean }) {
-  const list = ctrl.slotTargets.value;
+/** 大きい枠の中に文（3 行）が入る、いちばん小さい幅。これより小さければ、外の札で説明する */
+const HERO_TEXT_MIN = 108;
+type HintSlot = { slot: SlotId; box: { left: number; top: number; width: number; height: number } };
+/**
+ * 点線の枠を出す場所。
+ *  - イラストを引いているあいだ: 的なので、小さい場所も 26px まで広げて、ぜんぶ出す
+ *  - 〔使い方〕: 本当の大きさで。文字の上にしか描けない所・小さすぎて見えない所は描かない
+ */
+function hintSlots(ctrl: Controller, v: View): HintSlot[] {
+  const guide = ctrl.affordances.value;
+  const out: HintSlot[] = [];
+  for (const t of ctrl.slotTargets.value) {
+    const r = scr(v, t.rect);
+    const min = Math.min(r.width, r.height);
+    if (guide && (t.tight || min < 9)) continue;
+    out.push({ slot: t.slot, box: !guide && min < 26 ? { left: r.left + r.width / 2 - 13, top: r.top + r.height / 2 - 13, width: 26, height: 26 } : r });
+  }
+  return out;
+}
+
+/** 空いている、イラストを入れられる場所: 点線の枠と「＋」。押すと onSlotPick（その場所の〔選ぶ〕と同じ窓） */
+function SlotHintLayer({ ctrl, v, onSlotPick }: { ctrl: Controller; v: View; onSlotPick?: (slot: SlotId) => void }) {
   const over = ctrl.dragSlot.value;
-  if (!list.length) return null;
-  // 札（「＋ 絵を置けます」）は 1 つだけ（いちばん大きい枠）
-  let big = 0;
-  list.forEach((t, i) => {
-    if (t.rect.w * t.rect.h > list[big].rect.w * list[big].rect.h) big = i;
-  });
+  const guide = ctrl.affordances.value;
   return (
     <>
-      {list.map((t, i) => {
-        const r = scr(v, t.rect);
-        const small = Math.min(r.width, r.height) < 26;
-        const b = small ? { left: r.left + r.width / 2 - 13, top: r.top + r.height / 2 - 13, width: 26, height: 26 } : r;
+      {hintSlots(ctrl, v).map(({ slot, box: b }) => {
+        const min = Math.min(b.width, b.height);
+        const big = slot === 'hero' && b.width >= 44;
         return (
           <button
             type="button"
-            key={t.slot}
-            class={`${s.slotHint} ${s.ui} ${over === t.slot ? s.slotHintOver : ''}`}
+            key={slot}
+            class={`${s.slotHint} ${s.ui} ${big ? '' : s.slotHintSmall} ${guide && !big ? s.slotHintSoft : ''} ${over === slot ? s.slotHintOver : ''}`}
             data-ed-ui=""
-            data-ed-slot={t.slot}
-            data-drop-slot={t.slot}
-            title={`${SLOT_NAMES[t.slot]}を選ぶ`}
-            aria-label={`${SLOT_NAMES[t.slot]}を選ぶ`}
+            data-ed-slot={slot}
+            data-drop-slot={slot}
+            title={`${slotName(ctrl, slot)}を選ぶ`}
+            aria-label={`${slotName(ctrl, slot)}を選ぶ`}
             style={boxStyle(b)}
-            onClick={() => onSlotPick?.(t.slot)}
+            onClick={() => onSlotPick?.(slot)}
           >
-            <Icon name="plus" size={Math.max(12, Math.min(22, Math.round(Math.min(b.width, b.height) * 0.45)))} stroke={2.6} />
-            {over === t.slot ? (
+            <Icon name="plus" size={Math.max(8, Math.min(22, Math.round(min * 0.5)))} stroke={2.6} />
+            {over === slot ? (
               <span class={s.callout} style={{ left: '50%', top: '100%', transform: 'translate(-50%, 8px)' }}>
-                ここに置く
+                「{slotName(ctrl, slot)}」に入れる
               </span>
-            ) : t.slot === 'hero' && b.width >= 64 ? (
-              <span class={s.slotHintText}>ここに大きい絵を置けます</span>
-            ) : label && i === big ? (
-              <span class={s.callout} style={{ left: '50%', top: '100%', transform: 'translate(-50%, 8px)' }}>
-                ＋ 絵を置けます
-              </span>
+            ) : big && b.width >= HERO_TEXT_MIN ? (
+              <span class={s.slotHintText}>ここに大きいイラストを置けます</span>
             ) : null}
           </button>
         );
@@ -699,69 +768,118 @@ function SlotHintLayer({ ctrl, v, onSlotPick, label }: { ctrl: Controller; v: Vi
   );
 }
 
+/** 札をよけさせる、舞台に浮いている部品（〔詳しい説明〕・お知らせ）。画面の四角を、舞台の中の座標で */
+function useFloating(ctrl: Controller, ref: { current: HTMLElement | null }): Box[] {
+  const [list, setList] = useState<Box[]>([]);
+  const vp = ctrl.vp.value;
+  useLayoutEffect(() => {
+    const read = () => {
+      const o = ref.current?.getBoundingClientRect();
+      if (!o) return;
+      const next = [...document.querySelectorAll('[data-testid=help-more], [data-testid=toasts] > *')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0).map((r) => ({ x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height }));
+      setList((p) => (JSON.stringify(p) === JSON.stringify(next) ? p : next));
+    };
+    read();
+    // お知らせは出たり消えたりする
+    const iv = setInterval(read, 300);
+    return () => clearInterval(iv);
+  }, [vp]);
+  return list;
+}
+
 /**
- * 「できること」の札。さわれる所に、いっぺんに重ねる（代表のブロック 1 つにだけ。全部に付けて見えなくしない）
+ * 〔使い方〕の札（と、イラストを引いているあいだの枠の説明）。
+ * この画面に描くものは、どれも説明つき。札・枠・つまみは、たがいに重ならない（置き場所は callouts.ts）。
  */
-function AffordLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v: View }) {
+function GuideLayer({ ctrl, store, v }: { ctrl: Controller; store: RoomStore; v: View }) {
   const m = ctrl.metrics.value;
+  const vp = ctrl.vp.value;
+  const guide = ctrl.affordances.value;
+  const ref = useRef<HTMLDivElement>(null);
+  const floating = useFloating(ctrl, ref);
   void ctrl.renderDesign.value;
   if (!m) return null;
-  const out: preact.ComponentChildren[] = [];
-  const b = ctrl.repBlock('width') ?? ctrl.repBlock('move');
-  const call = (key: string, text: string, x: number, y: number, dir: 'up' | 'down' | 'left' | 'right') => {
-    const tr = { up: 'translate(-50%, -100%) translateY(-12px)', down: 'translate(-50%, 12px)', left: 'translate(-100%, -50%) translateX(-14px)', right: 'translate(14px, -50%)' }[dir];
-    out.push(<span key={`d-${key}`} class={s.calloutDot} style={{ left: px(x), top: px(y) }} />);
-    out.push(
-      <span key={key} class={`${s.callout} ${s.calloutAbs}`} data-ed-afford={key} style={{ left: px(x), top: px(y), transform: tr }}>
-        {text}
-      </span>,
-    );
-  };
+  const marks: preact.ComponentChildren[] = [];
+  const items: CalloutIn[] = [];
+  const hard: Box[] = [...floating];
+  const box = (r: { left: number; top: number; width: number; height: number }): Box => ({ x: r.left, y: r.top, w: r.width, h: r.height });
+  const around = (x: number, y: number, r: number): Box => ({ x: x - r, y: y - r, w: r * 2, h: r * 2 });
+  const slots = hintSlots(ctrl, v);
+  for (const h of slots) hard.push(box(h.box));
+
+  const b = guide ? (ctrl.repBlock('width') ?? ctrl.repBlock('move')) : null;
   if (b && m.blocks[b]) {
     const r = scr(v, m.blocks[b]!);
-    out.push(<div key="f" class={s.blockHover} style={boxStyle(r)} />);
+    marks.push(<div key="f" class={s.blockHover} style={boxStyle(r)} />);
     const t = ctrl.tagRect(b, v);
     if (t) {
-      out.push(
-        <div key="tag" class={`${s.blockTag} ${s.blockTagSel}`} style={{ left: px(t.x), top: px(t.y), width: px(t.w), height: px(t.h) }}>
+      marks.push(
+        <div key="tag" class={`${s.blockTag} ${s.blockTagSel}`} data-ed-guide-tag="" style={{ left: px(t.x), top: px(t.y), width: px(t.w), height: px(t.h) }}>
           <Icon name="grip" size={14} />
           {ctrl.blockName(b)}
         </div>,
       );
-      call('move', 'ドラッグで移動', t.x + t.w / 2, t.y, 'up');
+      items.push({ key: 'move', text: 'ドラッグで移動', target: t });
     }
     const e = ctrl.edgesOf(b).right ?? ctrl.edgesOf(b).left;
-    if (e) {
-      const sp = m.splits[e.split];
-      if (sp && sp.children[e.gap + 1]) {
-        const a = sp.children[e.gap];
-        const c = sp.children[e.gap + 1];
-        const cx = v.tx + ((a.x + a.w + c.x) / 2) * v.s;
-        const cy = r.top + r.height / 2;
-        out.push(<div key="edge" class={`${s.divider} ${s.edgeGrip} ${s.dividerOn}`} style={{ left: px(cx), top: px(cy), height: px(Math.max(24, Math.min(48, r.height * 0.3))) }} />);
-        call('width', '左右にドラッグで幅を変更', cx, cy, cx > v.tx + (ctrl.sheet.value.w * v.s) / 2 ? 'left' : 'right');
-      }
+    const sp = e ? m.splits[e.split] : null;
+    if (e && sp && sp.children[e.gap + 1]) {
+      const a = sp.children[e.gap];
+      const c = sp.children[e.gap + 1];
+      const cx = v.tx + ((a.x + a.w + c.x) / 2) * v.s;
+      const cy = r.top + r.height / 2;
+      const hh = Math.max(24, Math.min(48, r.height * 0.3));
+      marks.push(<div key="edge" class={`${s.divider} ${s.edgeGrip} ${s.dividerOn}`} style={{ left: px(cx), top: px(cy), height: px(hh) }} />);
+      items.push({ key: 'width', text: '左右にドラッグで幅を変更', target: { x: cx - 5, y: cy - hh / 2, w: 10, h: hh } });
     }
     const cp = ctrl.cornerPt(b, v);
     if (cp) {
-      out.push(<div key="corner" class={`${s.corner} ${s.cornerOn}`} style={{ left: px(cp.x), top: px(cp.y) }} />);
-      call('size', '角をドラッグで大きさを変更', cp.x, cp.y, 'down');
+      marks.push(<div key="corner" class={`${s.corner} ${s.cornerOn}`} style={{ left: px(cp.x), top: px(cp.y) }} />);
+      items.push({ key: 'size', text: '角をドラッグで大きさを変更', target: around(cp.x, cp.y, 11) });
     }
   }
-  const hd = ctrl.headingTarget.value;
+  const hd = guide ? ctrl.headingTarget.value : null;
   if (hd) {
     const r = scr(v, hd);
-    out.push(<div key="hd" class={s.part} style={boxStyle(r)} />);
-    call('style', 'スタイルのタブでクリックすると、この部分だけ変えられます', r.left + Math.min(r.width / 2, 120), r.top + r.height, 'down');
+    marks.push(<div key="hd" class={s.part} style={boxStyle(r)} />);
+    items.push({ key: 'style', text: 'スタイルのタブでクリックすると、この部分だけ変えられます', target: box(r) });
   }
+  // 小さい＋の枠は、1 つの札でまとめて説明する（図の行の枠から。無ければほかの小さい枠から）
+  const hero = slots.find((x) => x.slot === 'hero');
+  const small = slots.filter((x) => x.slot !== 'hero');
+  const one = small.find((x) => x.slot === 'place:beyond') ?? small.find((x) => x.slot.startsWith('place:')) ?? small[0];
+  if (one) items.push({ key: 'slots', text: '＋の枠には、イラストを入れられます', target: box(one.box) });
+  // 大きい枠が小さく見えていて、中に文が入らないときは、外の札で
+  if (hero && hero.box.width < HERO_TEXT_MIN) items.push({ key: 'hero', text: 'ここに大きいイラストを置けます', target: box(hero.box) });
   // 置いてあるイラスト（いちばん手前の 1 つ）
-  const d = store.design.value;
-  const st = Object.values(d.stickers).sort((x, y) => y.z - x.z)[0];
+  const st = guide ? Object.values(store.design.value.stickers).sort((x, y) => y.z - x.z)[0] : null;
   if (st) {
     const bx = ctrl.boxOf(st);
-    call('art', 'イラストは、移動・拡大縮小・回転ができます', v.tx + bx.cx * v.s, v.ty + (bx.cy - bx.h / 2) * v.s, 'up');
+    items.push({ key: 'art', text: 'イラストは、移動・拡大縮小・回転ができます', target: { x: v.tx + (bx.cx - bx.w / 2) * v.s, y: v.ty + (bx.cy - bx.h / 2) * v.s, w: bx.w * v.s, h: bx.h * v.s } });
   }
-  return <>{out}</>;
+  const top = ctrl.stageReserve('top') + 8;
+  const bounds = { x: 8, y: top, w: Math.max(0, vp.w - 16), h: Math.max(0, vp.h - top - ctrl.stageReserve('bottom') - 8) };
+  const title = m.blocks.title ? box(scr(v, m.blocks.title)) : null;
+  const placed = placeCallouts(items, bounds, hard, title ? [title] : []);
+  return (
+    <div ref={ref} class={s.guide}>
+      {marks}
+      <svg class={s.guideLines} width={vp.w} height={vp.h} aria-hidden="true">
+        {placed.map((c) => (
+          <g key={c.key}>
+            <line x1={c.from.x} y1={c.from.y} x2={c.to.x} y2={c.to.y} class={s.guideLineHalo} />
+            <line x1={c.from.x} y1={c.from.y} x2={c.to.x} y2={c.to.y} class={s.guideLine} />
+            <circle cx={c.from.x} cy={c.from.y} r="4.5" class={s.guideDot} />
+          </g>
+        ))}
+      </svg>
+      {placed.map((c) => (
+        <span key={c.key} class={`${s.callout} ${s.calloutAbs}`} data-ed-afford={c.key} style={{ left: px(c.box.x), top: px(c.box.y), width: px(c.box.w), height: px(c.box.h) }}>
+          {c.text}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 /** 手の形（見本の動き） */
@@ -823,6 +941,17 @@ function DemoLayer({ ctrl, v }: { ctrl: Controller; v: View }) {
   );
 }
 
+/** 帯の色のボタンに出す、小さな色見本 */
+function swatchOf(ctrl: Controller, id: string): string {
+  const pal = ctrl.renderDesign.value.theme.palette;
+  return id === 'color-accent' ? pal.accent : id === 'color-ink' ? pal.ink : '#fff';
+}
+
+/** スタンプ（できあいのもの・作ったもの）の素材か */
+function isStamp(store: RoomStore, assetId: string): boolean {
+  return !!store.assets.value.find((x) => x.id === assetId)?.reqId?.startsWith('stamp:');
+}
+
 /** 足しのボタンを読む（外の関数がこけても、帯は出す） */
 function safeTools(fn: PosterEditorAllProps['stickerTools'], id: string): readonly StickerToolItem[] {
   if (!fn) return [];
@@ -856,7 +985,8 @@ function StyleLayer({ ctrl, v }: { ctrl: Controller; v: View }) {
     const r = scr(v, hov.rect);
     out.push(<div key="h" class={s.part} data-ed-part={hov.part} style={boxStyle(r)} />);
     out.push(
-      <div key="t" class={s.partTag} style={{ left: px(Math.max(4, r.left)), top: px(Math.max(28, r.top - 4)) }}>
+      // 部分のすぐ下に（上は、ブロックの札「⠿ 問い」と重なる）
+      <div key="t" class={`${s.partTag} ${s.partTagBelow}`} style={{ left: px(Math.max(4, r.left)), top: px(Math.min(ctrl.vp.value.h - 32, r.top + r.height + 4)) }}>
         {PART_NAMES[hov.part]}
       </div>,
     );

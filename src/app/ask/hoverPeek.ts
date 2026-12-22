@@ -37,6 +37,15 @@ function quiet(key: string): boolean {
 }
 
 /**
+ * 一覧をこちらで動かすとき（〔ここにないスタイルも作れます〕）に、いまのポインタの場所を渡す。
+ * ポインタが止まったままなら、下に流れてきたカードはプレビューしない（本人は何ものせていない）。
+ */
+let still: { x: number; y: number } | null = null;
+export function holdPeekAt(x: number, y: number): void {
+  still = { x, y };
+}
+
+/**
  * のぞき見できるもの（見た目の案 LookPick のほか、配置の案など）。
  * run = のぞき見を始める（ctx.tryOut を peek: true で呼ぶ）。
  */
@@ -77,6 +86,9 @@ export function peekHandlers(ctx: AppContextX, pick: () => LookPick | Peekable |
     onPointerEnter: (e) => {
       if (e.pointerType === 'touch') return;
       if (timer) clearTimeout(timer);
+      timer = null;
+      if (still && Math.abs(e.clientX - still.x) < 2 && Math.abs(e.clientY - still.y) < 2) return;
+      still = null;
       timer = setTimeout(() => {
         timer = null;
         const p = pick();

@@ -13,7 +13,7 @@ import { useSignalEffect } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { Button, Dialog } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
-import { writeHostKey } from '../shared/hostlink.ts';
+import { markHostLinkCopied, writeHostKey } from '../shared/hostlink.ts';
 import h from './host.module.css';
 
 /** 部屋が読めてから、いる人の一覧が届くのを待つ時間（ms）。届く前に「いない」と決めて、いる進行役を外さないため */
@@ -43,6 +43,8 @@ export function HostClaim({ ctx, claim }: { ctx: AppContextX; claim: string | nu
     }
     if (ok) {
       writeHostKey(store.roomId, claim);
+      // ホスト用リンクで入った人は、もうそのリンクを持っている（準備の「ホスト用リンク」を済みにする）
+      markHostLinkCopied(store.roomId);
       ctx.toast({ text: 'ホストを引き継ぎました', tone: 'good', ttl: 6000 });
     } else {
       ctx.toast({ text: 'このリンクではホストになれませんでした', tone: 'warn', ttl: 8000 });

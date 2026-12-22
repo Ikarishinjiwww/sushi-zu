@@ -1,6 +1,7 @@
 /**
  * もらさないことの確かめ。
- *  (a) 送る中身に、内容包の文字が入らない（このモジュールには内容包への道が無い）
+ *  (a) 送る中身に、内容包の文字が入らない。内容包への道は 1 本（HelperDeps.pack → work.ts の packNow）だけで、
+ *      外へ出るのは、マスクした絵・数字・決まった名前だけ（どの頼み方でも出ないことは edits.test.ts）
  *  (b) 部屋への書きこみに、鍵が入らない
  *  (c) console に鍵が出ない
  */
@@ -70,7 +71,7 @@ describe('もらさない', () => {
     });
     const storage = memoryStorage();
     storage.setItem(SETTINGS_KEY, JSON.stringify({ anthropicKey: AK, openaiKey: OK }));
-    const h = createHelperHost({ store: p.host, cutout: fakeCutout(), probe: fakeProbe(), storage, fetch: f.fn, tuning: { backoffMs: 1, mockSpeed: 0.01, pointedWaitMs: 30 } });
+    const h = createHelperHost({ store: p.host, cutout: fakeCutout(), probe: fakeProbe(), pack: () => loadedElsewhere.pack, storage, fetch: f.fn, tuning: { backoffMs: 1, mockSpeed: 0.01, pointedWaitMs: 30 } });
     open.push({ p, h });
     // 絵・場所・ステッカー・ふんいきの入ったデザイン
     const a1 = await p.host.addAsset({ kind: 'drawing', label: 'まぐろ', mock: false }, tinyImages());
@@ -97,15 +98,30 @@ describe('もらさない', () => {
     expect(loadedElsewhere.pack).toBeTruthy();
   });
 
-  it('(a) このフォルダのコードは、内容包の置き場を読まない', () => {
+  it('(a) 内容包の置き場を読まない。内容包にさわるのは 3 つのファイルだけで、入口は 1 つ', () => {
     const dir = new URL('.', import.meta.url).pathname;
+    /** 内容包にさわってよいファイルと、content から読みこんでよいもの（どちらも純粋な処理。置き場ではない） */
+    const allowed: Record<string, string[]> = { 'index.ts': [], 'mask.ts': ['validate.ts'], 'work.ts': ['orientation.ts'] };
     for (const name of readdirSync(dir)) {
       if (!/\.(ts|tsx)$/.test(name) || /\.test\.ts$/.test(name) || name === 'testing.ts' || name === 'demo.tsx') continue;
-      const src = readFileSync(join(dir, name), 'utf8');
-      expect(src, name).not.toMatch(/from ['"]\.\.\/content\//);
-      expect(src, name).not.toMatch(/packs\/dummy\.json/);
-      expect(src, name).not.toMatch(/PackStore|ContentPack/);
+      // 説明の文（コメント）は除いて、コードだけを見る
+      const src = readFileSync(join(dir, name), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      // 置き場（この端末に保存した本物）・ダミーのファイルへは、どこからも届かない
+      expect(src, name).not.toMatch(/packs\/dummy\.json|PackStore|packStore|basePack|textEdits/);
+      expect([...src.matchAll(/from ['"]\.\.\/content\/([^'"]*)['"]/g)].map((m) => m[1]), name).toEqual(allowed[name] ?? []);
+      if (!(name in allowed)) expect(src, name).not.toMatch(/ContentPack/);
     }
+    const work = readFileSync(join(dir, 'work.ts'), 'utf8');
+    // 渡された内容包を読むのは packNow の 1 か所だけ
+    expect(work.match(/\.pack\?\.\(\)/g)).toHaveLength(1);
+    // 送る形を組む・送るファイルは、内容包を知らない（上の確かめ）。本物（packs.real・real）で絵を作る描き方が無い
+    const renders = [...work.matchAll(/await render\(ctx, .*, (true|false|wantPng), ([\w.]+)\)/g)].map((m) => `${m[1]}:${m[2]}`);
+    expect(renders.length).toBe(work.match(/await render\(/g)!.length);
+    for (const r of renders) if (!r.startsWith('false:')) expect(['true:packs.out', 'wantPng:pack']).toContain(r);
+    // wantPng:pack は shapeLook。呼ぶ側は、いつも packs.out（マスクしたもの）を渡す
+    const looks = [...work.matchAll(/await shapeLook\((.*)\)/g)].map((m) => m[1]!);
+    expect(looks.length).toBeGreaterThan(0);
+    for (const l of looks) expect(l).toMatch(/, packs\.out\)*$/);
   });
 
   it('(b)(c) 部屋への書きこみにも、console にも、鍵が出ない（失敗のときも）', async () => {

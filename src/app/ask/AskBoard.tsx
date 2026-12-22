@@ -25,7 +25,7 @@ import { Avatar, Button, DRAG_ASSET, DRAG_OPTION, Icon, LikeButton, MiniSheet, S
 import { drawingProgress } from '../../ai/work.ts';
 import type { AppContextX } from '../context.ts';
 import { sameTokens } from '../parts/draft.ts';
-import { applyArrange, arrangeFromCard, arrangePatch, peekArrange } from './arrange.ts';
+import { applyArrange, arrangeFromCard, arrangePatch, isArrangeApplied, peekArrange } from './arrange.ts';
 import { applyPick, confirmOverflow, markClicked, peekHandlers, peekKeyOf } from './hoverPeek.ts';
 import { cardCount, friendlyError, lookFromCard, optionLikeId, viewOf, WORDS, type RequestView } from './logic.ts';
 import type { LookPick } from './look.ts';
@@ -70,11 +70,15 @@ export function ago(now: number, at: number): string {
 
 export const isAdvice = (req: AiRequest): boolean => !req.text && req.target === 'auto' && !req.follow;
 
+/** スタンプを作るリクエスト（イラストのタブの「ここにないスタンプ」から） */
+export const isStampRequest = (req: AiRequest): boolean => (req.target as string) === 'stamp';
+
 /**
  * 見出しに出す、リクエストの内容。
  * 絵についての空のリクエストは「清書」（もとが写真・手描き・自分の画像）か「描き直し」（言葉で描いた絵）。
  */
 export function words(req: AiRequest, assets: readonly AssetMeta[]): string {
+  if (isStampRequest(req)) return `スタンプ「${req.text}」`;
   const from = req.about?.assetId;
   const other = req.text === OTHER_STYLES;
   if (from && (!req.text || other)) {
@@ -168,14 +172,27 @@ export function AskBoard({ ctx, backLabel, onBack }: { ctx: AppContextX; backLab
   );
 }
 
+/** リクエストした人が、もうルームにいないとき */
+const GONE = '退室した人';
+function Gone() {
+  return (
+    <span class={s.dot} aria-hidden="true">
+      <Icon name="people" size={13} />
+    </span>
+  );
+}
+
 function HistoryRow({ ctx, req }: { ctx: AppContextX; req: AiRequest }) {
   const { store } = ctx;
   const m = store.members.value.find((x) => x.uid === req.by);
   const view = viewOf(req, store.options.value[req.id], store.helperAlive.value);
   return (
     <button type="button" class={s.histRow} onClick={() => (ctx.board.value = { reqId: req.id })} data-testid="board-history-row">
-      {m ? <Avatar kind={m.avatar} name={m.name} size={22} ring={false} /> : <span class={s.dot} />}
-      <span class={s.histWords}>{words(req, store.assets.value)}</span>
+      {m ? <Avatar kind={m.avatar} name={m.name} size={22} ring={false} /> : <Gone />}
+      <span class={s.histWords}>
+        {!m && <span class={s.histGone}>{GONE}</span>}
+        {words(req, store.assets.value)}
+      </span>
       <span class={s.histState}>{summaryOf(view)}</span>
       <span class={s.histAgo}>{ago(store.now(), req.at)}</span>
     </button>
@@ -188,11 +205,13 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
   const alive = store.helperAlive.value;
   const view = viewOf(req, options, alive);
   const m = store.members.value.find((x) => x.uid === req.by) ?? null;
-  const name = req.by === store.uid ? 'あなた' : m?.name ?? 'ほかのメンバー';
+  const name = req.by === store.uid ? 'あなた' : m?.name ?? GONE;
   const about = aboutText(req);
   const canAsk = !!store.me.value && alive;
   const working = view.state === 'working';
-  const notes = notesOf(req.id, working ? view.note : null);
+  const seen = notesOf(req.id, working ? view.note : null);
+  // 止まっているあいだは、途中の言葉ではなく「止まっている」と言う（動く印も出さない）
+  const notes = view.state === 'paused' ? [] : seen;
   const finished = view.state === 'done' || view.state === 'refused';
   // 届いたら、進みぐあいはたたむ（この画面で動いているのを見ていたときだけ、0.2 秒で縮める。前のリクエストでは出さない）
   const sawWorking = useRef(!finished);
@@ -215,7 +234,7 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
   return (
     <section class={s.req} data-req={req.id} data-state={view.state} data-testid="ask-request">
       <p class={s.who}>
-        {m ? <Avatar kind={m.avatar} name={m.name} size={24} ring={false} /> : <span class={s.dot} />}
+        {m ? <Avatar kind={m.avatar} name={m.name} size={24} ring={false} /> : <Gone />}
         <span>{name}</span>
         <span class={s.ago}>{ago(store.now(), req.at)}</span>
       </p>
@@ -236,7 +255,7 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
           })}
           {notes.length === 0 && !finished && (
             <li class={cx(s.step, s.stepNow)}>
-              <span class={s.pulse} aria-hidden="true" />
+              <span class={view.state === 'paused' ? s.still : s.pulse} aria-hidden="true" />
               <span>{view.state === 'paused' ? WORDS.paused : view.state === 'arriving' ? WORDS.arriving : WORDS.working}</span>
             </li>
           )}
@@ -244,7 +263,16 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
       )}
       {view.state === 'error' && (
         <div class={s.error} data-testid="ask-error">
-          <p>{friendlyError(view.message)}</p>
+          <p>
+            {friendlyError(view.message)}
+            <span class={s.errorNext}>
+              {canAsk
+                ? '言い方を変えると、うまくいくことがあります'
+                : store.isHost.value
+                  ? 'APIキーを入力すると、もう一度リクエストできます'
+                  : 'ホストがルームを開くと、もう一度リクエストできます'}
+            </span>
+          </p>
           {canAsk && (
             <Button size="sm" variant="plain" icon="retry" onClick={again} data-testid="ask-again">
               もう一度リクエスト
@@ -265,7 +293,7 @@ function Done({ ctx, req, options, refused, hint }: { ctx: AppContextX; req: AiR
   const swap = images.length > 0 && !!swapTarget(ctx, req, options);
   const { store } = ctx;
   // 部屋の画風が決まっていると 3 つとも同じ画風で届くので、ほかの画風でも見られるように
-  const canOther = images.length > 0 && !!store.artStyle.value && !!store.me.value && store.helperAlive.value;
+  const canOther = images.length > 0 && !isStampRequest(req) && !!store.artStyle.value && !!store.me.value && store.helperAlive.value;
   const others = () => {
     const base = req.text.split(OTHER_STYLES).join('').trim();
     const room = REQUEST_TEXT_MAX - Array.from(OTHER_STYLES).length;
@@ -335,10 +363,10 @@ function Extras({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest; c
     );
   return (
     <span class={s.extras}>
-      <button type="button" class={s.base} onClick={base} data-no-peek data-testid="ask-base">
+      {!isStampRequest(req) && <button type="button" class={s.base} onClick={base} data-no-peek data-testid="ask-base">
         <span class={s.phrase}>これをもとに</span>
         <span class={s.phrase}>リクエスト</span>
-      </button>
+      </button>}
       <LikeButton liked={likers.includes(store.uid)} count={likers.length} onToggle={() => store.toggleLike(likeId)} of={card.label} />
     </span>
   );
@@ -475,7 +503,12 @@ function ArrangeCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiReque
   const design = useMemo(() => (a ? thumbDesign(d, arrangePatch(d, a)) : null), [a, d]);
   const key = `arr:${req.id}:${index}`;
   const label = card.label || '配置の案';
-  const hover = peekHandlers(ctx, () => (a ? { key, run: () => peekArrange(ctx, label, a) } : null));
+  const applied = useMemo(() => !!a && isArrangeApplied(d, a), [a, d]);
+  const hover = peekHandlers(
+    ctx,
+    () => (a ? { key, run: () => peekArrange(ctx, label, a) } : null),
+    () => applied,
+  );
   return (
     <Row
       ctx={ctx}
@@ -485,11 +518,11 @@ function ArrangeCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiReque
       design={design}
       peeking={peekKeyOf(ctx).value === key}
       busy={false}
-      applied={false}
+      applied={applied}
       tag="配置"
       disabled={!a}
       onClick={() => {
-        if (!a) return;
+        if (!a || applied) return;
         markClicked(ctx, key);
         applyArrange(ctx, label, a);
       }}
@@ -535,7 +568,14 @@ function ImageCard({ ctx, req, options, card, index }: { ctx: AppContextX; req: 
         aria-label={`${card.label}をポスターに置く`}
       >
         <span class={s.pic} style={{ background: paper }}>
-          {src ? <img src={src} alt="" draggable={false} /> : <Spinner size={16} />}
+          {!src ? (
+            <Spinner size={16} />
+          ) : isStampRequest(req) ? (
+            // スタンプの素材は黒い線。ポスターと同じように、スタイルの強調の色で見せる
+            <span class={s.stamp} style={{ background: store.design.value.theme.palette.accent, maskImage: `url("${src}")`, WebkitMaskImage: `url("${src}")` }} />
+          ) : (
+            <img src={src} alt="" draggable={false} />
+          )}
         </span>
         <span class={s.picName}>{card.label}</span>
       </button>

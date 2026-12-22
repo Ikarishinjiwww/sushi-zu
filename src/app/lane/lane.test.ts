@@ -4,7 +4,7 @@ import type { AiOptions } from '../../contracts/ai.ts';
 import type { ContentPack } from '../../contracts/content.ts';
 import type { DesignState, Sticker } from '../../contracts/design.ts';
 import { GESTURE, decide, resolveDrop, type ElementLike } from './gesture.ts';
-import { centreSticker, describeUses, findStyleCard, rotateBy, scaleAboutCentre, slotLabels, usesOf } from './model.ts';
+import { centreSticker, describeUses, findStyleCard, participantNames, rotateBy, scaleAboutCentre, slotLabels, usesOf } from './model.ts';
 
 const DUMMY: ContentPack = JSON.parse(readFileSync(new URL('../../../public/packs/dummy.json', import.meta.url), 'utf8'));
 
@@ -77,23 +77,32 @@ describe('落とす先', () => {
 });
 
 describe('場所の名前', () => {
-  it('人はすしの名前、図の行は行の名前、グループの印', () => {
+  const rowName = (id: string) => DUMMY.blocks.kekka!.places.find((p) => p.id === id)!.name.join('');
+  it('協力者はすしの呼び名、図の行は行の名前、グループとタイトルの横', () => {
     const l = slotLabels(DUMMY);
-    expect(l['participant:A'].label).toBe(DUMMY.participants.A.sushi);
-    expect(l['participant:A'].sub).toContain('A');
-    expect(l['place:self'].label).toBe(DUMMY.blocks.kekka!.places.find((p) => p.id === 'self')!.name.join(''));
-    expect(l['place:beyond'].label).toBe(DUMMY.blocks.kekka!.places.find((p) => p.id === 'beyond')!.name.join(''));
-    expect(l.group.label).toBe('グループのアイコン');
+    expect(l['participant:A'].label).toBe(`${DUMMY.participants.A.sushi}さんのマーク`);
+    expect(l['participant:A'].sub).toBe('協力者');
+    expect(l['place:self'].label).toBe(`図の「${rowName('self')}」`);
+    expect(l['place:beyond'].label).toBe(`図の「${rowName('beyond')}」`);
+    expect(l.group.label).toBe('グループのマーク');
+    expect(l.hero.label).toBe('タイトルの横');
   });
-  it('図が無い・名前が無いときは「図の行 1〜3」、すし名が無ければ「A さん」', () => {
+  it('道具の中で呼び名を替えると、場所の名前も替わる（替えていない人はそのまま）', () => {
+    const l = slotLabels(DUMMY, { sushiNames: { A: 'salmon' } });
+    expect(l['participant:A'].label).toBe('サーモンさんのマーク');
+    expect(l['participant:B'].label).toBe(`${DUMMY.participants.B.sushi}さんのマーク`);
+  });
+  it('図が無い・名前が無いときは「図の行 1〜3」、すし名が無ければ初めの 3 つ（まぐろ・えび・たまご）', () => {
     const pack = { ...DUMMY, participants: { A: { letter: 'A', sushi: '' }, B: { letter: '', sushi: '' }, C: DUMMY.participants.C }, blocks: { title: DUMMY.blocks.title } } as ContentPack;
     const l = slotLabels(pack);
     expect(l['place:self'].label).toBe('図の行1');
     expect(l['place:screen'].label).toBe('図の行2');
     expect(l['place:beyond'].label).toBe('図の行3');
-    expect(l['participant:A'].label).toBe('Aさん');
-    expect(l['participant:B'].label).toBe('Bさん');
-    expect(slotLabels(null).group.label).toBe('グループのアイコン');
+    expect(l['participant:A'].label).toBe('まぐろさんのマーク');
+    expect(l['participant:B'].label).toBe('えびさんのマーク');
+    // 印（A・B・C）は、空でも出せる
+    expect(participantNames(pack, null).map((n) => n.letter)).toEqual(['A', 'B', DUMMY.participants.C.letter]);
+    expect(slotLabels(null).group.label).toBe('グループのマーク');
   });
 });
 
@@ -109,12 +118,9 @@ describe('使っているところ', () => {
   });
   it('けす前の文は、場所を名ざす', () => {
     const t = describeUses(usesOf(d, 'a1'), slotLabels(DUMMY))!;
-    expect(t).toContain('ポスター上の2か所');
-    expect(t).toContain(DUMMY.participants.A.sushi);
-    expect(t).toContain('グループのアイコン');
-    expect(t).not.toContain('「グループのアイコン」のアイコン');
+    expect(t).toBe(`ポスター上の2か所、${DUMMY.participants.A.sushi}さんのマーク、グループのマークで使用中です。削除すると、そこからも消えます`);
     expect(describeUses(usesOf(d, 'zz'), slotLabels(DUMMY))).toBeNull();
-    expect(describeUses(usesOf(d, 'a2'), slotLabels(DUMMY))).toContain('のアイコン');
+    expect(describeUses(usesOf(d, 'a2'), slotLabels(DUMMY))).toContain(slotLabels(DUMMY)['place:self'].label);
   });
 });
 

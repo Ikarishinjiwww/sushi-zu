@@ -82,6 +82,33 @@ export async function sealPack(pack: ContentPack, key: string): Promise<SealedPa
   return { v: 1, iv: bytesToB64url(iv), data: bytesToB64url(ct), at: Date.now() };
 }
 
+/** 小さい JSON（文の直し）の封。内容包と同じ鍵・同じやり方（印 0 + UTF-8）。鍵がおかしければ null */
+export async function sealJson(value: unknown, key: string): Promise<{ iv: string; data: string } | null> {
+  const k = await importKey(key);
+  if (!k) return null;
+  const plain = utf8(JSON.stringify(value));
+  const framed = new Uint8Array(plain.length + 1);
+  framed.set(plain, 1);
+  const iv = randomBytes(12);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv as BufferSource }, k, framed as BufferSource));
+  return { iv: bytesToB64url(iv), data: bytesToB64url(ct) };
+}
+
+/** 開けなければ undefined */
+export async function openJson(sealed: { iv: string; data: string }, key: string): Promise<unknown> {
+  try {
+    const k = await importKey(key);
+    const iv = b64urlToBytes(sealed.iv);
+    const data = b64urlToBytes(sealed.data);
+    if (!k || !iv || iv.length !== 12 || !data) return undefined;
+    const framed = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv as BufferSource }, k, data as BufferSource));
+    const text = framed[0] === 0 ? fromUtf8(framed.subarray(1)) : null;
+    return text === null ? undefined : (JSON.parse(text) as unknown);
+  } catch {
+    return undefined;
+  }
+}
+
 /** 封を開く。鍵がちがう・こわれている・形がおかしい → null */
 export async function openPack(sealed: SealedPack, key: string): Promise<ContentPack | null> {
   try {

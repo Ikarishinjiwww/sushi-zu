@@ -50,7 +50,7 @@ export const WORDS = {
   queued: '受け付けました。順番を待っています',
   working: '案を考えています…',
   paused: 'ホストがルームを開くと、続きから再開します',
-  error: 'うまくいきませんでした。もう一度リクエストできます',
+  error: 'うまくいきませんでした',
   arriving: '案を受け取っています…',
   refusedLead: 'その操作はここではできません。代わりに、次のことができます',
   omakase: 'おまかせ',
@@ -139,7 +139,7 @@ export const PART_SHORT: Record<keyof typeof PART_NAMES, string> = {
   heading: '見出し',
   label: '番号ラベル',
   body: '本文',
-  voice: '語り',
+  voice: '協力者の言葉',
   // 「ブロックの枠について」では欄の札に入りきらない
   panel: 'ブロック',
   card: 'カード',

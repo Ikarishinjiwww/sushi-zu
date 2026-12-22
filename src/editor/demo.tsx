@@ -324,6 +324,7 @@ function App() {
               onSlotPick={(slot) => console.log('slot', slot)}
               onBlockStyle={(b) => console.log('blockStyle', b)}
               onAsk={(a) => console.log('ask', JSON.stringify(a))}
+              onEditText={(b) => console.log('editText', b)}
             />
           ) : null}
         </Stage>

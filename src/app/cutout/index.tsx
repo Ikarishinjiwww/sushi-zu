@@ -17,6 +17,9 @@ import type { CutoutMode } from '../../contracts/assets.ts';
 import { createCutoutSession, GENERIC_FAILURE, type CutoutSession } from '../../cutout/session.ts';
 import { Button, Confetti, Dialog, Icon, IconButton, ProgressDots, Segmented, Sheet, Slider, Spinner, TextField, countChars } from '../../ui/index.ts';
 import { CornerEditor } from './CornerEditor.tsx';
+import { askOffReason } from '../ask/offReason.ts';
+import { StylePick } from '../ask/StylePick.tsx';
+import type { AppContextX } from '../context.ts';
 import { finishAsset, placeOnSheet } from '../lane/index.ts';
 import { CAMERA_LOST_TEXT, CAMERA_TIP_SHORT, MODE_TEXT, SENDING_TEXT, SEND_SLOW_TEXT, doneTitle, sendState, cameraLostOnReload, clearCameraOpen, markCameraOpen, cleanLabel, friendly, fullFrame, nextDrawingName, rotateCorners, shrinkPixels, type Corners } from './logic.ts';
 import { PreviewPane, type PreviewBg } from './PreviewPane.tsx';
@@ -472,7 +475,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
           MODE_TEXT[mode].text
         )}
       </p>
-      <Slider
+      {mode !== 'none' && <Slider
         label="線の濃さ"
         value={Math.round(session.strength.value * 100)}
         min={0}
@@ -481,8 +484,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
         onChange={(v) => session.setStrength(v / 100)}
         format={(v) => (v < 34 ? 'くっきり' : v > 66 ? '薄い線も' : '標準')}
         ends={['濃い線だけ', '薄い線も残す']}
-        disabled={mode === 'none'}
-      />
+      />}
     </div>
   );
 
@@ -524,7 +526,11 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
       <div class={s.resultView}>
         {previewPane}
         <div class={s.resultTools}>
-          {bgSwitch}
+          {/* 見くらべるための背景。イラストには入らない（種類の選びものと並ぶので、名前を付ける） */}
+          <span class={s.bgPick}>
+            <span class={s.bgLabel}>背景で見え方を確認</span>
+            {bgSwitch}
+          </span>
           <Button size="sm" variant="quiet" icon="crop" onClick={() => {
               setSkipCorners(false);
               setStep('corners');
@@ -553,23 +559,19 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
     </div>
   );
 
-  // 届いたら、そのまま次の 1 手（ポスターに配置・清書する）を押せるようにする（パソコンだけ。スマホでは配置しない）
+  // 届いたら、そのまま次の 1 手を押せるようにする（パソコンだけ。スマホでは配置しない）。
+  // 入口が「紙に描いた絵を清書する」なので、清書がいちばん目立つ。清書しないで、そのまま使うこともできる
+  const finishOff = done && !phone ? askOffReason(ctx as AppContextX) : null;
   const nextMoves =
     done && send === 'arrived' && !phone ? (
+      <>
+      <p class={s.doneText}>{finishOff ? `清書：${finishOff.text}` : '清書すると、きれいに描き直した案が届きます'}</p>
       <div class={s.doneMoves}>
+        {!finishOff && <StylePick ctx={ctx as AppContextX} />}
         <Button
-          variant="plain"
-          icon="image"
-          onClick={() => {
-            if (placeOnSheet(ctx, done.id)) close();
-          }}
-          data-testid="cutout-place"
-        >
-          ポスターに配置
-        </Button>
-        <Button
-          variant="plain"
+          variant={finishOff ? 'plain' : 'primary'}
           icon="pencil"
+          disabled={!!finishOff}
           onClick={() => {
             finishAsset(ctx, done.id);
             close();
@@ -578,7 +580,18 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
         >
           清書する
         </Button>
+        <Button
+          variant="plain"
+          icon="image"
+          onClick={() => {
+            if (placeOnSheet(ctx, done.id)) close();
+          }}
+          data-testid="cutout-place"
+        >
+          このままポスターに置く
+        </Button>
       </div>
+      </>
     ) : null;
 
   const doneBody = done ? (
@@ -660,7 +673,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
         <Button variant="plain" onClick={() => !tooSoon() && close()} data-testid="cutout-finish">
           終了
         </Button>
-        <Button variant="primary" size="lg" icon={source === 'camera' ? 'camera' : 'image'} onClick={again} class={s.grow} data-testid="cutout-again">
+        <Button variant={nextMoves ? 'plain' : 'primary'} size="lg" icon={source === 'camera' ? 'camera' : 'image'} onClick={again} class={s.grow} data-testid="cutout-again">
           もう1枚
         </Button>
       </div>

@@ -135,7 +135,7 @@ export function ProjectControls({
         open={pending !== null}
         onClose={() => setPending(null)}
         title="ファイルから読み込みますか？"
-        text="ポスターがファイルの内容に置き換わります。今のデザインは「読み込む前のデザイン」として保存されるので、仕上げの「保存」から復元できます"
+        text="ポスターがファイルの内容に置き換わります。今のデザインは「読み込む前のデザイン」として保存されるので、仕上げの「保存したデザイン」から戻せます"
         actions={
           <>
             <Button variant="quiet" onClick={() => setPending(null)}>

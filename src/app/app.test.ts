@@ -140,13 +140,14 @@ describe('AppContext', () => {
     expect(guest.cvd.value).toBe('d');
   });
 
-  it('ステップが変わったお知らせは、スマホだけ（パソコンはカードで伝える）。全員に反映の合図が増える', async () => {
+  it('ホストの「全員をこのタブに呼ぶ」: パソコンは〔開く〕つき、スマホは文だけ。全員に反映の合図が増える', async () => {
     const { host, guest } = await room();
     stops.push(watchRoomEvents(guest));
-    await host.store.setMission('daimoku');
+    await host.store.setMission('funiki');
     await sleep(30);
-    const t = guest.toastsX.value.find((x) => x.text.includes('に進みました'));
-    expect(t?.phoneOnly).toBe(true);
+    const calls = guest.toastsX.value.filter((x) => x.text === 'ホストが「スタイル」を開いています');
+    expect(calls.length).toBe(2);
+    expect(calls.map((x) => [!!x.phoneOnly, x.action?.label])).toEqual(expect.arrayContaining([[true, undefined], [false, '開く']]));
     const before = sweepTick.peek();
     host.store.applyTheme(THEMES[2]!, THEMES[2]!.name);
     await sleep(30);
@@ -188,7 +189,7 @@ describe('AppContext', () => {
     host.store.decide('title', 'katari');
     await sleep(1100);
     expect(host.toasts.value.some((t) => /^タイトルを「.+」に決定しました$/.test(t.text))).toBe(true);
-    expect(host.toasts.value.some((t) => t.text === '全員に反映しました')).toBe(false);
+    expect(host.toasts.value.some((t) => /変更しました$/.test(t.text))).toBe(false);
     expect(guest.toasts.value.some((t) => t.text.includes('に変更しました'))).toBe(false);
     host.store.decide('orientation', 'landscape');
     await sleep(60);
@@ -231,7 +232,7 @@ describe('AppContext', () => {
     expect(seatOf({ tone: 'good' })).toBe('info');
   });
 
-  it('お知らせ: 履歴に結びついた知らせは、次の履歴が来たら消える。押しても古いものはもどさない', async () => {
+  it('お知らせ: 〔元に戻す〕つきの知らせは、ほかの人が変えても残り、自分が次に変えたら消える。押しても古いものは戻さない', async () => {
     const { host, guest, p } = await room();
     p.host.applyTheme(THEMES[1]!);
     await sleep(20);
@@ -243,16 +244,25 @@ describe('AppContext', () => {
     p.guests[0]!.applyTheme(THEMES[2]!);
     await sleep(30);
     expect(p.host.history.peek()[0]!.id).not.toBe(top.id);
+    // 戻るのは自分の最後の変更なので、ほかの人の変更では消えず、押せる
+    expect(p.host.undoTarget.peek()?.id).toBe(top.id);
+    expect(host.toasts.value.length).toBe(1);
+    run();
+    expect(ran).toBe(1);
+    // 自分が次に変えたら消える。覚えていたボタンを押しても、何も起きない
+    p.host.setTypeScale(1.1);
+    await sleep(30);
+    expect(p.host.undoTarget.peek()?.id).not.toBe(top.id);
     expect(host.toasts.value.length).toBe(0);
     run();
-    expect(ran).toBe(0);
-    // もういちばん新しくない履歴の知らせは、はじめから出さない
+    expect(ran).toBe(1);
+    // もう自分の最後の変更でない履歴の知らせは、はじめから出さない
     host.toast({ text: 'みんなに当てた', undoOf: top.id });
     expect(host.toasts.value.length).toBe(0);
     void guest;
   });
 
-  it('部屋の知らせ: 自分の小さい手直しは出ない。みんなに当てたら〔もどす〕。ほかの人の変更は〔もどす〕なしで、だれかつき', async () => {
+  it('部屋の知らせ: 自分の小さい手直しは出ない。全員に反映したら〔元に戻す〕。ほかの人の変更は〔元に戻す〕なしで、だれかつき', async () => {
     const { host, guest, p } = await room();
     stops.push(watchRoomEvents(host), watchRoomEvents(guest));
     await sleep(20);
@@ -271,14 +281,15 @@ describe('AppContext', () => {
     guest.tryOut({ label: 'スタイル', patch: { theme: THEMES[3]! }, apply: () => p.guests[0]!.applyTheme(THEMES[3]!) });
     guest.applyTrying();
     await sleep(30);
-    const mine = guest.toastsX.value.find((t) => t.text === '全員に反映しました');
+    const mineText = /^スタイルを.*変更しました$/;
+    const mine = guest.toastsX.value.find((t) => mineText.test(t.text));
     expect(mine?.action?.label).toBe('元に戻す');
     expect(mine?.undoOf).toBe(p.guests[0]!.history.peek()[0]!.id);
-    // ほかの人が次に変えたら、消える
+    // ほかの人が次に変えたら、その知らせに入れかわる（知らせの席は 1 つ）
     p.host.setTitleVariant('katari');
     // ホストのタイトル・向きの変更は、決定にともなうものか少し待って見てから知らせる（決定なら、決定の言い方 1 つ）
     await sleep(1000);
-    expect(guest.toasts.value.some((t) => t.text === '全員に反映しました')).toBe(false);
+    expect(guest.toasts.value.some((t) => mineText.test(t.text))).toBe(false);
     expect(guest.toasts.value.some((t) => t.text.startsWith('人0さんが'))).toBe(true);
   });
 
@@ -323,27 +334,39 @@ describe('AppContext', () => {
     expect(guest.trying.value).toBeNull();
   });
 
-  it('パネル: ミッションが変わると切りかわり、自分で開いたものは次の変化まで残る', async () => {
+  it('タブ: ホストが呼んでも勝手に切りかわらず、〔開く〕で開く。もう開いている人には出ない', async () => {
     const { host, guest, p } = await room();
-    expect(guest.panel.value).toBe('lobby');
-    await p.host.setMission('daimoku');
-    await p.settle(20);
+    // 古い「集合」は「タイトル」と読む
     expect(guest.panel.value).toBe('daimoku');
     expect(host.panel.value).toBe('daimoku');
     guest.panel.value = 'funiki';
-    guest.tool.value = 'style';
     await p.settle(20);
-    expect(guest.panel.value).toBe('funiki');
+    expect(guest.tool.value).toBe('style');
     await p.host.setMission('narabe');
     await p.settle(20);
+    // 作業中の画面は、そのまま
+    expect(guest.panel.value).toBe('funiki');
+    const call = guest.toasts.value.find((t) => t.action?.label === '開く');
+    expect(call?.text).toBe('ホストが「レイアウト」を開いています');
+    call!.action!.run();
     expect(guest.panel.value).toBe('narabe');
-    expect(guest.tool.value).toBe('view');
+    // タブが変わったら、前のタブの道具は残らない
+    expect(guest.tool.value).toBe('free');
+    // もう開いているタブに呼ばれても、知らせない。ほかのタブにいれば、同じタブの呼び直しも届く
+    guest.dismissToast(call!.id);
+    await p.host.setMission('narabe', 0, { call: true });
+    await p.settle(20);
+    expect(guest.toasts.value.some((t) => t.action?.label === '開く')).toBe(false);
+    guest.panel.value = 'sushi';
+    await p.host.setMission('narabe', 0, { call: true });
+    await p.settle(20);
+    expect(guest.toasts.value.some((t) => t.action?.label === '開く')).toBe(true);
   });
 
   it('ためし中は、パネルが変わる・鍵がかかると終わる', async () => {
     const { guest, p } = await room();
     guest.tryOut({ label: 'x', patch: { titleVariant: 'katari' }, apply: () => undefined });
-    guest.panel.value = 'daimoku';
+    guest.panel.value = 'funiki';
     expect(guest.trying.value).toBeNull();
     guest.tryOut({ label: 'x', patch: { titleVariant: 'katari' }, apply: () => undefined });
     p.host.setLocked(true);

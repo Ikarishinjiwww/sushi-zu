@@ -10,8 +10,9 @@
  *   テーマで文字の形が変わっても、ブロックを動かしても、全体が流れ直す。
  *   絵（ステッカー）だけは自由に置ける。
  */
-import { BLOCK_IDS } from './content.ts';
-import type { BlockId, ParticipantKey, TitleVariantId } from './content.ts';
+import { BLOCK_IDS, PARTICIPANT_KEYS } from './content.ts';
+import { SUSHI_AVATARS, SUSHI_LABEL } from './room.ts';
+import type { BlockId, ContentPack, ParticipantKey, TitleVariantId } from './content.ts';
 
 export type Orientation = 'landscape' | 'portrait';
 
@@ -315,8 +316,57 @@ export interface DesignState {
   stickers: Record<string, Sticker>;
   /** ブロックごとの文字の倍率（無ければ 1。kekka は持たない）。BLOCK_SCALE の範囲・きざみ */
   blockScale?: Partial<Record<BlockId, number>>;
+  /**
+   * 協力者 3 人の呼び名（すし）。選び直した人だけが入る。無い人は内容包の初めの値。
+   * 読むときは、直接見ずに participantSushi(design, pack) を使う（初めの値と、重なりを直す所が 1 つになる）
+   */
+  sushiNames?: Partial<Record<ParticipantKey, ParticipantSushi>>;
   /** 「やること」の印: 最初にやった人の uid（1 回書いたら変えない。元に戻す・保存から戻すで消えてもよい） */
   jobs?: Partial<Record<JobId, string>>;
+}
+
+/** 協力者の呼び名に使えるすし（メンバーのアイコンと同じ 8 種類。ホストだけのシャリは入れない） */
+export type ParticipantSushi = (typeof SUSHI_AVATARS)[number];
+const SUSHI_DEFAULT: Record<ParticipantKey, ParticipantSushi> = { A: 'maguro', B: 'ebi', C: 'tamago' };
+
+export function isParticipantSushi(v: unknown): v is ParticipantSushi {
+  return typeof v === 'string' && (SUSHI_AVATARS as readonly string[]).includes(v);
+}
+
+/** 知らない人・8 種類でない値・先の人と同じすしを落とす。空なら undefined */
+export function normalizeSushiNames(v: unknown): Partial<Record<ParticipantKey, ParticipantSushi>> | undefined {
+  const r = rec(v);
+  const out: Partial<Record<ParticipantKey, ParticipantSushi>> = {};
+  for (const k of PARTICIPANT_KEYS) {
+    const x = r[k];
+    if (isParticipantSushi(x) && !Object.values(out).includes(x)) out[k] = x;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
+ * 協力者 3 人の、いまの呼び名（画面に出す名前は SUSHI_LABEL[kind]）。3 人は必ずちがうすしになる。
+ * 選んだもの → 内容包の participants.X.sushi（8 種類の名前のとき）→ まぐろ・えび・たまご の順で決める。
+ * 初めの値が、ほかの人の選んだものと重なったら、空いているものにする（2 人が同時に選んだときなど）。
+ */
+export function participantSushi(
+  design: Pick<DesignState, 'sushiNames'> | null | undefined,
+  pack?: { participants?: Partial<Record<ParticipantKey, { sushi?: string }>> } | Pick<ContentPack, 'participants'> | null,
+): Record<ParticipantKey, ParticipantSushi> {
+  const chosen = normalizeSushiNames(design?.sushiNames) ?? {};
+  const used = new Set<ParticipantSushi>(Object.values(chosen));
+  const out = {} as Record<ParticipantKey, ParticipantSushi>;
+  for (const k of PARTICIPANT_KEYS) {
+    let v = chosen[k];
+    if (!v) {
+      const word = pack?.participants?.[k]?.sushi;
+      const byPack = SUSHI_AVATARS.find((s) => SUSHI_LABEL[s] === word);
+      v = [byPack, SUSHI_DEFAULT[k], ...SUSHI_AVATARS].find((s): s is ParticipantSushi => !!s && !used.has(s))!;
+      used.add(v);
+    }
+    out[k] = v;
+  }
+  return out;
 }
 
 /** 「やること」のうち、店の印で終わりを見るもの（タイトル・向きは決定で見る） */
@@ -613,7 +663,7 @@ export function layoutLeaves(node: LayoutNode): BlockId[] {
   return isLeaf(node) ? [node.block] : node.children.flatMap(layoutLeaves);
 }
 
-const TITLE_VARIANTS: TitleVariantId[] = ['toi', 'ketsuron', 'katari'];
+const TITLE_VARIANTS: TitleVariantId[] = ['toi', 'ketsuron', 'katari', 'jibun'];
 const ANCHORS = new Set<string>(['page', ...BLOCK_IDS]);
 
 /**
@@ -662,14 +712,18 @@ export function normalizeDesign(input: unknown, fallback: DesignState): DesignSt
     figure: { maxScale: clampNum(rec(d.figure).maxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, fallback.figure.maxScale) },
     flags: {
       anata: typeof flags.anata === 'boolean' ? flags.anata : fallback.flags.anata,
-      // 協力者は、いつも A・B・C で出す（切りかえの欄はやめた）。前に「すしの名前」にしたルームや保存を開いても、A・B・C になる
-      participantNames: 'letter',
+      // 協力者は、いつもすしの名前で出す（どのすしかは sushiNames）。前に 'letter' だったルームや保存も、すしの名前で開く
+      participantNames: 'sushi',
     },
     slots,
     stickers,
     ...(() => {
       const bs = normalizeBlockScale(d.blockScale);
       return bs ? { blockScale: bs } : {};
+    })(),
+    ...(() => {
+      const sushiNames = normalizeSushiNames(d.sushiNames);
+      return sushiNames ? { sushiNames } : {};
     })(),
     ...(() => {
       const jobs = normalizeJobs(d.jobs);
@@ -720,7 +774,7 @@ export function makeDesign(preset: LayoutPreset, theme: ThemeTokens): DesignStat
     theme,
     type: { scale: preset.type?.scale ?? 1 },
     figure: { maxScale: preset.figure?.maxScale ?? FIGURE_SCALE.max },
-    flags: { anata: true, participantNames: 'letter' },
+    flags: { anata: true, participantNames: 'sushi' },
     slots: {},
     stickers: {},
   };

@@ -33,7 +33,7 @@ const HIRA_CHARS = [...new Set(HIRA.join(''))];
 const KATA_CHARS = [...new Set(KATA.join(''))].filter((c) => c !== 'ー');
 const LATIN_CHARS = [...new Set(LATIN.join(''))];
 
-type Cls = 'h' | 'k' | 'j' | 'l' | 'd' | 'D' | 'L' | 'x';
+type Cls = 'h' | 'k' | 'j' | 'l' | 'd' | 'D' | 'L' | 'n' | 'x';
 
 function classOf(c: string): Cls {
   if (/[\u3041-\u3096\u309d\u309e]/.test(c)) return 'h';
@@ -45,6 +45,8 @@ function classOf(c: string): Cls {
   if (/[\uff21-\uff3a\uff41-\uff5a]/.test(c)) return 'L';
   // ほかの国の字（アクセントつきの英字・ハングルなど）も、読める文字なので入れかえる
   if (/\p{L}/u.test(c)) return 'l';
+  // 丸つき・ローマ数字など
+  if (/\p{N}/u.test(c)) return 'n';
   return 'x';
 }
 
@@ -110,6 +112,8 @@ function makeMasker() {
         return chars.map((c, i) => digit(c, i === 0 && chars.length > 1, false)).join('');
       case 'D':
         return chars.map((c) => digit(c, false, true)).join('');
+      case 'n':
+        return chars.map((c) => (c === '①' ? '②' : '①')).join('');
       default:
         return chars.join('');
     }

@@ -161,7 +161,7 @@ describe('練習用の役（mock）で、メンバー → 進行役 → メン�
 });
 
 describe('受けつけ', () => {
-  it('古い順に、同時に 2 つまで。外を呼ぶ前に working にしている', async () => {
+  it('古い順に、同時に 3 つまで（待っているものには「順番を待っています」）。外を呼ぶ前に working にしている', async () => {
     const order: string[] = [];
     let release: () => void = () => undefined;
     const gate = new Promise<void>((r) => (release = r));
@@ -189,15 +189,16 @@ describe('受けつけ', () => {
     }
     await p.settle();
     helper.start();
-    await until(() => order.length >= 2);
+    await until(() => order.length >= 3);
     await sleep(30);
-    expect(order).toEqual(['いち', 'に']);
-    expect(reqOf(p, ids[2])?.status).toBe('queued');
+    expect(order).toEqual(['いち', 'に', 'さん']);
+    expect(reqOf(p, ids[3])?.status).toBe('queued');
+    expect(reqOf(p, ids[3])?.note).toBe(NOTE.waiting);
     release();
     expect(await until(() => ids.every((id) => ended(p, id)), 4000)).toBe(true);
     expect(order).toEqual(['いち', 'に', 'さん', 'よん']);
     expect(statusAtCall.every((x) => x === 'working')).toBe(true);
-    expect(f.maxLive.reader).toBeLessThanOrEqual(2);
+    expect(f.maxLive.reader).toBeLessThanOrEqual(3);
     statusAtCall = [];
   });
 
@@ -608,7 +609,7 @@ describe('絵', () => {
     const notes = watchNotes(p);
     const id = p.guests[0].request('まぐろ', 'participant:A');
     expect(await until(() => ended(p, id))).toBe(true);
-    expect(notes).toEqual([NOTE.reading, '描いています（0/3）', '描いています（1/3）', '描いています（2/3）', '描いています（3/3）']);
+    expect(notes).toEqual([NOTE.reading, NOTE.thinking, '描いています（0/3）', '描いています（1/3）', '描いています（2/3）', '描いています（3/3）']);
   });
 
   it('一部だけかけたら、かけた分だけ出して、やさしいひとこと', async () => {

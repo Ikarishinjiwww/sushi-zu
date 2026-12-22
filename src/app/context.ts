@@ -7,13 +7,16 @@ import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { AiTarget, HelperHost } from '../contracts/ai.ts';
 import type { AppContext, AskAbout, PreviewPatch, Toast, TryState } from '../contracts/app.ts';
 import type { CutoutApi } from '../contracts/assets.ts';
-import type { BlockId, ContentPack } from '../contracts/content.ts';
+import type { BlockId, ContentPack, TitleVariantId } from '../contracts/content.ts';
+import { OWN_TITLE_PATH, type OwnTitle, type TextValue } from '../contracts/edits.ts';
+import { mergeTextEdits } from '../content/index.ts';
 import type { SlotId } from '../contracts/design.ts';
 import type { EditorTool, PickedPart, PosterEditorHandle, PosterMetrics, PosterProbe, ViewDistance } from '../contracts/poster.ts';
 import { MISSIONS } from '../contracts/room.ts';
 import type { MissionId, SealedPack, SushiAvatar } from '../contracts/room.ts';
 import type { PackSource, PackStore, RoomLink, RoomStore } from '../contracts/store.ts';
 import { inviteUrl as makeInviteUrl, openPack, sealPack } from '../store/index.ts';
+import { blockedText, targetKey, type TextTarget } from './text/open.ts';
 import { loadHelperFactory, loadProbe } from './seams.ts';
 import type { StickerTool } from './seams.ts';
 
@@ -67,10 +70,22 @@ export interface AppContextX extends AppContext {
    * 舞台が、そのまま編集の舞台の stickerTools に渡す。null なら足さない。
    */
   readonly stickerTools: Signal<((stickerId: string) => readonly StickerTool[]) | null>;
+  /** もとの内容包（直しを重ねる前）。封をして配る・直しを保存するときは、必ずこちら。packs.pack は重ねたあと */
+  readonly basePack: ReadonlySignal<ContentPack>;
+  /** 「文を直す」で開いているもの（null = 閉じている）。右のパネルに出る */
+  readonly textEdit: ReadonlySignal<TextTarget | null>;
+  /** 入力中の文（path → 値。変えた欄だけ）。自分の画面のポスターにだけ映る */
+  readonly textDraft: Signal<Record<string, TextValue>>;
+  /** 「文を直す」を開く。タイトルは案を指定できる（なければ、いまポスターに出ている案） */
+  openText(block: BlockId, variant?: TitleVariantId): void;
+  closeText(): void;
   /** 舞台の測りものを受けとる（編集の舞台の onMetrics） */
   setMetrics(m: PosterMetrics | null): void;
   dispose(): void;
 }
+
+/** 入力してからポスターに映すまで（ms） */
+const TEXT_PREVIEW_MS = 160;
 
 /** 同時に見える知らせの数（席の数） */
 export const TOAST_CAP = 2;
@@ -91,7 +106,8 @@ export function placeToast(cur: readonly ToastX[], t: ToastX): { next: ToastX[];
   const next: ToastX[] = [];
   let placed = false;
   for (const x of cur) {
-    if (seatOf(x) !== seat) {
+    // スマホだけのお知らせは、別の席（パソコンでは描かないので、パソコンのお知らせを押しのけない）
+    if (seatOf(x) !== seat || !!x.phoneOnly !== !!t.phoneOnly) {
       next.push(x);
       continue;
     }
@@ -106,15 +122,21 @@ export function placeToast(cur: readonly ToastX[], t: ToastX): { next: ToastX[];
   }
   if (!placed) next.push({ ...t, id });
   // 席は 2 つだけ（念のため、古いものから落とす）
-  while (next.length > TOAST_CAP) removed.push(next.shift()!.id);
+  while (next.filter((x) => !x.phoneOnly).length > TOAST_CAP) removed.push(...next.splice(next.findIndex((x) => !x.phoneOnly), 1).map((x) => x.id));
   return { next, removed, id };
 }
 
 let toastSeq = 0;
 
 export function createAppContext(opts: { store: RoomStore; packs: PackStore; link: RoomLink; cutout: CutoutApi }): AppContextX {
-  const { store, packs, link, cutout } = opts;
+  const { store, link, cutout } = opts;
+  /** もとの内容包の入れもの。直しを重ねたものは packs（画面・描く側・測る係は、ぜんぶこちらを読む） */
+  const basePacks = opts.packs;
+  const mergedPack = computed(() => mergeTextEdits(basePacks.pack.value, store.textEdits.value));
+  const packs: PackStore = { ...basePacks, pack: mergedPack };
   const disposers: (() => void)[] = [];
+  // 文章ファイルに、はじめから「自分たちの案」が入っているとき（道具で直した版を読み込み直したとき）も、投票・決定できるように
+  disposers.push(effect(() => store.setPackHasOwnTitle(basePacks.pack.value.blocks.title.variants.some((v) => v.id === 'jibun'))));
   let disposed = false;
 
   // ───── 舞台 ─────
@@ -125,6 +147,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   const styleBlock = signal<BlockId | null>(null);
   const askFocus = signal(0);
   const sketchOpen = signal(0);
+  const styleShelfOpen = signal(0);
   const board = signal<{ reqId: string } | 'list' | null>(null);
   /** 舞台の見本の動き。舞台の口（役 E の handle.demo）がまだ無ければ何もしない */
   const demo = (kind: 'move' | 'width' | 'size'): void => {
@@ -146,7 +169,46 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   const comparing = signal(false);
   const cvd = signal<'p' | 'd' | null>(null);
   const stickerTools = signal<((stickerId: string) => readonly StickerTool[]) | null>(null);
-  const preview = computed<PreviewPatch | null>(() => (comparing.value ? null : (trying.value?.patch ?? null)));
+  // 「文を直す」: 入力中の文は、少し待ってから自分の画面のポスターに映す（1 字ごとに測り直すと重い）
+  const textEdit = signal<TextTarget | null>(null);
+  const textDraft = signal<Record<string, TextValue>>({});
+  const textShown = signal<Record<string, TextValue>>({});
+  let textTimer: ReturnType<typeof setTimeout> | null = null;
+  disposers.push(
+    effect(() => {
+      const d = textDraft.value;
+      if (textTimer) clearTimeout(textTimer);
+      if (Object.keys(d).length === 0) textShown.value = d;
+      else textTimer = setTimeout(() => (textShown.value = d), TEXT_PREVIEW_MS);
+    }),
+    () => {
+      if (textTimer) clearTimeout(textTimer);
+    },
+  );
+  const textPatch = computed<PreviewPatch | null>(() => {
+    const t = textEdit.value;
+    if (!t) return null;
+    const d = textShown.value;
+    const at = t.variant ? { titleVariant: t.variant } : {};
+    if (t.variant === 'jibun') {
+      // 自分たちの案は、まるごと 1 件。タイトルが空のあいだは、まだ映さない
+      const cur = store.textEdits.value[OWN_TITLE_PATH]?.value as OwnTitle | undefined;
+      const own: OwnTitle = {
+        h1: ((d[`${OWN_TITLE_PATH}/h1`] as string[] | undefined) ?? cur?.h1 ?? []).filter((x) => x.trim()),
+        sub: (d[`${OWN_TITLE_PATH}/sub`] as string | undefined) ?? cur?.sub ?? '',
+        lead: ((d[`${OWN_TITLE_PATH}/lead`] as string[] | undefined) ?? cur?.lead ?? []).filter((x) => x.trim()),
+      };
+      return own.h1.length ? { ...at, texts: [{ path: OWN_TITLE_PATH, value: own as never }] } : null;
+    }
+    const texts = Object.entries(d).map(([path, value]) => ({ path, value }));
+    return texts.length || t.variant ? { ...at, ...(texts.length ? { texts } : {}) } : null;
+  });
+  const preview = computed<PreviewPatch | null>(() => {
+    if (comparing.value) return null;
+    const a = trying.value?.patch ?? null;
+    const b = textPatch.value;
+    return a && b ? { ...b, ...a } : (a ?? b);
+  });
   // プレビューが終わったら、比べるのもやめる（押したまま反映・やめたとき、次のプレビューが反映前の形で始まらないように）
   disposers.push(
     effect(() => {
@@ -174,14 +236,14 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
 
   const toast = (t: Omit<ToastX, 'id'>): void => {
     if (disposed || !t || typeof t.text !== 'string' || !t.text) return;
-    // 結びついた履歴が、もういちばん新しくなければ出さない
-    if (t.undoOf && store.history.peek()[0]?.id !== t.undoOf) return;
+    // 結びついた履歴が、もう自分のいちばん新しい変更でなければ出さない
+    if (t.undoOf && store.undoTarget.peek()?.id !== t.undoOf) return;
     toastSeq += 1;
     const fresh = `t${Date.now().toString(36)}${toastSeq}`;
     const ttl = typeof t.ttl === 'number' && t.ttl >= 0 ? t.ttl : t.action ? TOAST_TTL + 4000 : TOAST_TTL;
     let item: ToastX = { ...t, ttl, id: fresh };
     if (t.undoOf && t.action) {
-      // 〔もどす〕は、押したときにも、いちばん新しい履歴がその 1 件のときだけ動く
+      // 〔元に戻す〕は、押したときにも、自分のいちばん新しい変更がその 1 件のときだけ動く
       const undoOf = t.undoOf;
       const run = t.action.run;
       item = {
@@ -189,7 +251,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
         action: {
           label: t.action.label,
           run: () => {
-            if (store.history.peek()[0]?.id !== undoOf) return;
+            if (store.undoTarget.peek()?.id !== undoOf) return;
             run();
           },
         },
@@ -210,11 +272,79 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     if (ttl > 0) timers.set(id, setTimeout(() => dismissToast(id), ttl * 2 + 1000));
   };
 
-  // 履歴に結びついた知らせは、その履歴がいちばん新しくなくなったら消す（だれかが次に変えた・もどした）
+  // 履歴に結びついた知らせは、その履歴が自分のいちばん新しい変更でなくなったら消す（自分が次に変えた・元に戻した）
   disposers.push(
     effect(() => {
-      const top = store.history.value[0]?.id;
+      const top = store.undoTarget.value?.id;
       for (const t of toasts.peek()) if (t.undoOf && t.undoOf !== top) dismissToast(t.id);
+    }),
+  );
+
+  // ───── 文を直す ─────
+  const openText = (block: BlockId, variant?: TitleVariantId): void => {
+    const no = blockedText(store.textBlocked.peek());
+    if (no) {
+      toast({ text: no, tone: 'info' });
+      return;
+    }
+    const title = block === 'title';
+    const next: TextTarget = title
+      ? { block, variant: variant ?? store.design.peek().titleVariant, ...(variant ? {} : { whole: true }), panel: 'daimoku' }
+      : { block, panel: panel.peek() };
+    const cur = textEdit.peek();
+    // 同じ所をもう一度: 直しかけを消さない
+    if (cur && targetKey(cur) === targetKey(next)) {
+      board.value = null;
+      return;
+    }
+    if (cur && Object.keys(textDraft.peek()).length > 0) {
+      toast({ text: '先に、入力中の文を保存するか、キャンセルしてください', tone: 'info' });
+      return;
+    }
+    batch(() => {
+      if (title) panel.value = 'daimoku';
+      board.value = null;
+      trying.value = null;
+      textDraft.value = {};
+      textEdit.value = next;
+    });
+  };
+  // 〔保存〕を押した所に、閉じたあとのカード（スタイルなど）が来ると、のせたことになってプレビューが始まってしまう。
+  // カーソルを動かすまで、のぞき見を始めない
+  let hush: { x: number; y: number } | null = null;
+  let pointer = { x: 0, y: 0 };
+  const onPointer = (e: PointerEvent): void => {
+    pointer = { x: e.clientX, y: e.clientY };
+    if (hush && Math.hypot(pointer.x - hush.x, pointer.y - hush.y) > 6) hush = null;
+  };
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pointermove', onPointer, true);
+    window.addEventListener('pointerdown', onPointer, true);
+    disposers.push(() => {
+      window.removeEventListener('pointermove', onPointer, true);
+      window.removeEventListener('pointerdown', onPointer, true);
+    });
+  }
+  const closeText = (): void => {
+    if (textEdit.peek()) hush = { ...pointer };
+    batch(() => {
+      textEdit.value = null;
+      textDraft.value = {};
+    });
+  };
+  // どこを直しているかを、ほかの人に知らせる（「◯◯さんが、このブロックの文を直しています」）
+  let textTold = false;
+  disposers.push(
+    effect(() => {
+      const t = textEdit.value;
+      if (!store.me.value || store.status.value !== 'online') return;
+      if (!t && !textTold) return;
+      textTold = !!t;
+      try {
+        store.setPresence({ text: t ? targetKey(t) : null });
+      } catch {
+        /* 知らせられなくてよい */
+      }
     }),
   );
 
@@ -236,20 +366,22 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   const hostDrawer = signal(false);
   // meta がまだ読めていないうちに決めたタブは、読めたときに 1 回だけ決め直す（覚えているタブがあれば、それのまま）
   let metaSeen = !!store.meta.peek();
-  let lastMission: MissionId | null = store.meta.peek()?.mission ?? null;
+  // 呼ばれたかは「どのタブを・いつ」で見る（同じタブをもう一度呼んだときも届くように）
+  const callKey = (m: { mission: MissionId; missionAt?: number }) => `${m.mission}:${m.missionAt ?? 0}`;
+  let lastCall: string | null = store.meta.peek() ? callKey(store.meta.peek()!) : null;
   disposers.push(
     effect(() => {
       const meta = store.meta.value;
       if (!meta) return;
       if (!metaSeen) {
         metaSeen = true;
-        lastMission = meta.mission;
+        lastCall = callKey(meta);
         if (!savedTab) panel.value = firstTab();
         return;
       }
       const m = meta.mission;
-      if (m === lastMission) return;
-      lastMission = m;
+      if (callKey(meta) === lastCall) return;
+      lastCall = callKey(meta);
       // ホストの「全員をこのタブに呼ぶ」: 切りかえずに、お知らせで誘う（何かをつかんでいる人をじゃましない）
       if (m === 'lobby' || store.isHost.peek() || panel.peek() === m) return;
       const name = MISSIONS.find((x) => x.id === m)?.name ?? '';
@@ -258,7 +390,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
         tone: 'info',
         ttl: 10000,
         key: 'host-tab',
-        action: { label: '開く', run: () => (panel.value = m) },
+        action: { label: '開く', run: () => batch(() => ((board.value = null), (panel.value = m))) },
       });
     }),
   );
@@ -354,20 +486,21 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
           console.warn('[app] 受けつけを止められなかった', e);
         }
         hostDrawer.value = false;
-        toast({ text: 'ホストが別の端末に切り替わりました', tone: 'info', ttl: 8000, phone: true });
+        toast({ text: 'ホストが別のパソコンに切り替わりました', tone: 'info', ttl: 8000, phone: true });
       }
       wasHost = h;
     }),
   );
   // 入ったときに、もうポスターを見てある（AI-FIRST 7-3）: ホストの画面で、受けつけが始まり（ready）、
-  // 部屋にリクエストが 1 件も無いとき、1 回だけアドバイスを自動で送り、右のパネルをそのボードにする。
+  // 部屋にリクエストが 1 件も無いとき、1 回だけアドバイスを自動で送る。
+  // ホストメニューが開いている間は送らない（キーのあとに本番の文章を読み込むので、閉じてから、その文章で書いてもらう）。
   // 最初の同期の直後は、まだ届いていないリクエストがあるかもしれないので、少し待ってからもう一度見る（読みこみ直しで 2 回送らない）
   let autoAdviceTimer: ReturnType<typeof setTimeout> | null = null;
   const autoKey = `sushi:auto-advice:${store.roomId}`;
   disposers.push(
     effect(() => {
       const h = helperSig.value;
-      const ready = !!h && h.state.value === 'ready' && store.phase.value === 'ready' && store.isHost.value && !!store.me.value;
+      const ready = !!h && h.state.value === 'ready' && store.phase.value === 'ready' && store.isHost.value && !!store.me.value && !hostDrawer.value;
       if (!ready || autoAdviceTimer) return;
       try {
         if (localStorage.getItem(autoKey)) return;
@@ -377,14 +510,20 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
       if (store.requests.peek().length > 0) return;
       autoAdviceTimer = setTimeout(() => {
         if (disposed || store.requests.peek().length > 0 || !store.isHost.peek()) return;
+        // 待っているあいだにメニューが開いたり、使えなくなっていたら（キーのまちがいなど）、1 回きりの機会を使わず、次に使えるようになるのを待つ
+        if (hostDrawer.peek() || helperSig.peek()?.state.peek() !== 'ready') {
+          autoAdviceTimer = null;
+          return;
+        }
         try {
           localStorage.setItem(autoKey, '1');
         } catch {
           /* なくてよい */
         }
         try {
-          const id = store.request('', 'auto');
-          if (id) board.value = { reqId: id };
+          // 送るだけ。ボードは自動で開かない（ホストが入力しているパネルを、だまって取りかえない）。
+          // 届いたら、カウンターの上の吹き出し〔見る〕で知らせる
+          store.request('', 'auto');
         } catch (e) {
           console.warn('[app] アドバイスを送れなかった', e);
         }
@@ -472,7 +611,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
           shared.value = { state: 'cannot', at: sealed.at };
           return;
         }
-        if (packs.source.peek() !== 'shared') before = { pack: packs.pack.peek(), source: packs.source.peek() };
+        if (packs.source.peek() !== 'shared') before = { pack: basePacks.pack.peek(), source: packs.source.peek() };
         packs.useShared(pack);
         shared.value = { state: 'using', at: sealed.at };
       })();
@@ -481,11 +620,11 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   // 進行役: 配っている途中で別のファイルを読んだら配りなおす。ためし用にもどしたら配るのをやめる
   void initDone.then(() => {
     if (disposed) return;
-    let prevPack = packs.pack.peek();
+    let prevPack = basePacks.pack.peek();
     let resealSeq = 0;
     disposers.push(
       effect(() => {
-        const p = packs.pack.value;
+        const p = basePacks.pack.value;
         const src = packs.source.value;
         if (p === prevPack) return;
         prevPack = p;
@@ -519,6 +658,11 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   const ctx: AppContextX = {
     store,
     packs,
+    basePack: basePacks.pack,
+    textEdit,
+    textDraft,
+    openText,
+    closeText,
     link,
     inviteUrl: safeInvite(link),
     cutout,
@@ -538,6 +682,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     preview,
     tryOut(state: TryState) {
       if (!state || typeof state.apply !== 'function' || !state.patch) return;
+      if (state.peek && hush) return;
       trying.value = { label: String(state.label ?? ''), patch: { ...state.patch }, apply: state.apply, ...(cleanStep(state.step) ? { step: cleanStep(state.step) } : {}), ...(state.peek ? { peek: true } : {}) };
     },
     stopTrying,
@@ -569,6 +714,10 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
       askFocus.value += 1;
     },
     board,
+    styleShelfOpen,
+    openStyleShelf() {
+      styleShelfOpen.value += 1;
+    },
     sketchOpen,
     openSketch() {
       // 案のボードが開いていると、イラストのタブ（写真の窓を持っている）が出ていないので、先に閉じる

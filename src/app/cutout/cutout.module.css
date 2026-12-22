@@ -414,7 +414,7 @@
 }
 .resultTools {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
@@ -444,6 +444,17 @@
 }
 .bgSeg {
   flex: none;
+}
+.bgPick {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+.bgLabel {
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-3);
 }
 .preview {
   position: relative;
@@ -684,4 +695,9 @@
   .doneArtWrap {
     height: 110px;
   }
+}
+
+/* 清書の窓の中で開いた画風の棚が、窓のうしろに隠れないように（ふつうの吹き出しは、窓より下の層） */
+:global([data-ui-popover]:has([data-testid='style-pick-shelf'])) {
+  z-index: 55;
 }

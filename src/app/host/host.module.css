@@ -378,7 +378,7 @@
 
 /* 「メンバーにも表示する」（任意）: 準備の表のすぐ下に、細い線で区切って */
 .share {
-  padding: 10px 0 12px 36px;
+  padding: 4px 0 12px;
   border-bottom: 1px solid var(--ui-hair);
 }
 
@@ -489,8 +489,21 @@
   margin-top: 2px;
   color: var(--ui-ink-3);
 }
-.helperMock {
+.texts {
+  display: flex;
+  padding-top: 8px;
+  flex-direction: column;
+  gap: 8px;
+}
+.textsCount {
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+}
+
+.helperBad {
   margin: 0;
-  font-size: var(--ui-fs-11);
-  color: var(--ui-ink-3);
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ui-danger);
 }

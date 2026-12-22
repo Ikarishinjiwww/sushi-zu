@@ -7,7 +7,7 @@ import s from './panel.module.css';
 
 /** タブの名前の下の 1 行（〔使い方〕の「詳しい説明」も、同じ文を使う） */
 export const TAB_LINES: Partial<Record<MissionId, string>> = {
-  daimoku: '3つの案から、投票で決めます',
+  daimoku: '投票で決めます。文は、だれでも直せます',
   narabe: '用紙の向きと、ブロックの並べ方を決めます',
   funiki: '色・フォント・形を決めます',
   sushi: 'イラストやスタンプを追加します',
@@ -67,7 +67,8 @@ export function PanelShell({ mission, title, goal, peek, children, primary, prim
   // 作り直し 2: タブはどれからでも開けるので、「ステップ4/6」の番号は出さない（kicker を渡されたときだけ出す）
   const label = kicker;
   // タブの説明は、この 1 行だけ（AI-FIRST 8-4）。5 つのタブの文は、ここに 1 か所
-  const line = (mission && TAB_LINES[mission]) || goal;
+  // パネルが goal を渡したとき（仕上げは、ホストとメンバーで文が違う）は、そちらを出す
+  const line = goal || (mission && TAB_LINES[mission]);
   return (
     <aside class={cx(s.panel, cls)} aria-label={title} {...rest}>
       <div class={s.head} data-guide="panel-head">

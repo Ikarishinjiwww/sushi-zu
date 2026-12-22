@@ -492,12 +492,20 @@ const THUMB_MAX = 40;
 const thumbs = new Map<string, string>();
 const thumbPending = new Map<string, Promise<string | null>>();
 
+/** 内容包の中身の要約（同じ参照なら計算し直さない）。名前だけでは、道具の中で文を直しても古い絵のままになる */
+const packHashes = new WeakMap<object, string>();
+function packHash(pack: ContentPack): string {
+  let h = packHashes.get(pack);
+  if (h === undefined) packHashes.set(pack, (h = stableHash(pack)));
+  return h;
+}
+
 /**
- * デザインの小さな絵（object URL）。同じ (design, 内容包の名前, 幅) には同じ URL を返す。
+ * デザインの小さな絵（object URL）。同じ (design, 内容包の中身, 幅) には同じ URL を返す。
  * 最近使った 40 枚まで覚え、あふれた分は URL を破棄する。作れなければ null（覚えない）。
  */
 export function thumbUrl(design: DesignState, pack: ContentPack, width = 480): Promise<string | null> {
-  const key = stableHash({ d: design, p: pack?.name ?? '', k: pack?.kind ?? '', w: Math.round(width) });
+  const key = stableHash({ d: design, p: pack ? packHash(pack) : '', w: Math.round(width) });
   const hit = thumbs.get(key);
   if (hit) {
     thumbs.delete(key);

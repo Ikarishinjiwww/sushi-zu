@@ -7,12 +7,15 @@ import type { AiTarget, HelperHost } from './ai.ts';
 import type { CutoutApi } from './assets.ts';
 import type { BlockId } from './content.ts';
 import type { DesignState, SlotId } from './design.ts';
-import type { EditorTool, PickedPart, PosterEditorHandle, PosterMetrics, PosterPart, ViewDistance } from './poster.ts';
+import type { EditorTool, PickedPart, PosterEditorHandle, PosterMetrics, PosterPart, TextPreview, ViewDistance } from './poster.ts';
 import type { MissionId } from './room.ts';
 import type { PackStore, RoomLink, RoomStore } from './store.ts';
 
 /** 手元だけで試す変更（同期しない） */
-export type PreviewPatch = Partial<Pick<DesignState, 'theme' | 'titleVariant' | 'layout' | 'orientation' | 'type' | 'figure' | 'blockScale'>>;
+export type PreviewPatch = Partial<Pick<DesignState, 'theme' | 'titleVariant' | 'layout' | 'orientation' | 'type' | 'figure' | 'blockScale'>> & {
+  /** 入力中の文（「文を直す」。自分の画面だけ） */
+  texts?: readonly TextPreview[];
+};
 
 /** 「ためし中」の状態。バナーに label を出し、「みんなに当てる」で apply を呼ぶ */
 export interface TryState {
@@ -118,6 +121,9 @@ export interface AppContext {
   /** 〔手がきを清書〕: イラストのタブを開いて、写真で入れる窓を開く（A のパネルが sketchOpen を見て開く） */
   sketchOpen: Signal<number>;
   openSketch(): void;
+  /** 画風の棚を開いてほしい（数が変わるたびに、S のカウンターが見て棚を開く） */
+  styleShelfOpen: Signal<number>;
+  openStyleShelf(): void;
   /** 右のパネルに出すボード。null = タブの中身。'list' = これまでのリクエストだけ。{ reqId } = そのリクエスト。タブを切りかえたら null */
   board: Signal<{ reqId: string } | 'list' | null>;
 }

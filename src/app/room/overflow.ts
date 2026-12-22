@@ -27,7 +27,8 @@ export const NUDGE_WINDOW_MS = 8000;
 
 /** 履歴の説明（「スタイルを「のれん」に変更」の形）→「〜したため」。古いルームの説明は legacy.ts で読みかえる */
 export function actionPhrase(label: string): string {
-  return `${historyLabel(label)}したため`;
+  const t = historyLabel(label);
+  return /戻す$/.test(t) ? t.replace(/戻す$/, '戻したため') : `${t}したため`;
 }
 
 export function nudgeText(label: string, overflowY: number): string {
@@ -68,25 +69,44 @@ export function watchOverflow(ctx: AppContextX): () => void {
   const { store } = ctx;
   let fitting: boolean | null = null;
   const told = new Set<string>();
-  return effect(() => {
+  let retry: ReturnType<typeof setTimeout> | null = null;
+  const stop = effect(() => {
     const m: PosterMetrics | null = ctx.metrics.value;
     const trying = ctx.trying.value;
-    if (!m || trying || !m.fontsReady || !Number.isFinite(m.overflowY)) return;
+    // 「文を直す」の入力中も見ない（自分の画面だけの測りもの。保存して閉じたあとに見る）
+    const typing = ctx.textEdit.value;
+    if (!m || trying || typing || !m.fontsReady || !Number.isFinite(m.overflowY)) return;
     const over = m.overflowY > 0;
     const was = fitting;
     fitting = !over;
     if (was !== true || !over) return;
-    let h: HistoryEntry | null = null;
-    try {
-      h = blameEntry(store.history.peek(), store.uid, store.now(), told);
-    } catch {
-      h = null;
-    }
-    if (!h) return;
+    const find = (): HistoryEntry | null => {
+      try {
+        return blameEntry(store.history.peek(), store.uid, store.now(), told);
+      } catch {
+        return null;
+      }
+    };
+    const h = find();
+    if (h) return tell(h, m.overflowY);
+    // 保存した文のように、測りものが先で、履歴があとから届くことがある: 少し待って、もう 1 回だけ見る
+    if (retry) clearTimeout(retry);
+    retry = setTimeout(() => {
+      const late = find();
+      const now = ctx.metrics.peek();
+      if (late && now && now.overflowY > 0 && !ctx.trying.peek() && !ctx.textEdit.peek()) tell(late, now.overflowY);
+    }, 400);
+  });
+  return () => {
+    if (retry) clearTimeout(retry);
+    stop();
+  };
+
+  function tell(h: HistoryEntry, overflowY: number): void {
     told.add(`${h.id}:${h.label}`);
     if (ctx.panel.peek() === 'narabe') return;
     const canFix = store.canEdit.peek();
-    const text = nudgeText(h.label, m.overflowY);
+    const text = nudgeText(h.label, overflowY);
     const key = `overflow:${h.id}`;
     const entry = h;
     ctx.toast({
@@ -112,11 +132,11 @@ export function watchOverflow(ctx: AppContextX): () => void {
           action: {
             label: '元に戻す',
             run: () => {
-              if (store.history.peek()[0]?.id !== entry.id || !undoMine(store)) ctx.panel.value = 'narabe';
+              if (!undoMine(store, entry.id)) ctx.panel.value = 'narabe';
             },
           },
         });
       });
     }
-  });
+  }
 }

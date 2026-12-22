@@ -48,6 +48,17 @@ export function liveCtx(ctx: AppContextX): AppContextX {
   return live;
 }
 
+const COLOR_WORD: Record<keyof ThemeTokens['palette'], string> = {
+  paper: '紙',
+  ground: 'ブロックの外側',
+  accent: '強調',
+  mark: 'マーカー',
+  soft: '塗り',
+  line: '線',
+  ground2: 'グラデーション',
+  ink: '文字',
+};
+
 /**
  * 何を変えたかの説明（「見出しの色を変更」「本文のフォントを変更」）。
  * 部分の名前 + 変わった中身（色・フォント・文字サイズ・かたち）。
@@ -55,13 +66,16 @@ export function liveCtx(ctx: AppContextX): AppContextX {
 export function partChangeLabel(partName: string | null, before: ThemeTokens, after: ThemeTokens, sizeChanged: boolean): string {
   const what: string[] = [];
   const diff = (k: keyof ThemeTokens) => stable(before[k]) !== stable(after[k]);
+  // 色はポスター全体で共通なので、部分の名前ではなく、どの色かで言う（「強調の色を変更」）
+  const roles = (Object.keys(COLOR_WORD) as (keyof ThemeTokens['palette'])[]).filter((k) => before.palette[k].toLowerCase() !== after.palette[k].toLowerCase());
+  if (roles.length > 0 && !sizeChanged && !diff('fonts') && !diff('background')) return `${COLOR_WORD[roles.find((r) => r !== 'ink') ?? 'ink']}の色を変更`;
   if (diff('palette') || diff('participants')) what.push('色');
   if (diff('fonts') || diff('titleWeight')) what.push('フォント');
   if (sizeChanged) what.push('文字サイズ');
   const rest = (Object.keys(after) as (keyof ThemeTokens)[]).some(
     (k) => !['id', 'name', 'palette', 'participants', 'fonts', 'titleWeight', 'density'].includes(k as string) && diff(k),
   );
-  if (rest || what.length === 0) what.push('かたち');
+  if (rest || what.length === 0) what.push('形');
   return `${partName ? `${partName}の` : ''}${what.join('と')}を変更`;
 }
 

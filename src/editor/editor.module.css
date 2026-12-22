@@ -13,6 +13,8 @@
   -webkit-touch-callout: none;
   outline: none;
   contain: strict;
+  /* 舞台の上の 2 本指で、ブラウザの「戻る」やページの引っぱりを起こさない */
+  overscroll-behavior: none;
   /* 選んだもの・つまみ・並べ替えの印はミント（いちご色は「いま」と♡だけ）。白い文字を載せる所は濃いミント */
   --ed-ink: var(--ui-primary, #0c866c);
   --ed-ink-soft: rgba(25, 179, 148, 0.55);
@@ -547,7 +549,8 @@
 .caption {
   position: absolute;
   left: 16px;
-  bottom: 14px;
+  /* 舞台の下に浮いている札（「用紙に収まっています」など）の、すぐ上 */
+  bottom: calc(max(0px, var(--ui-stage-reserve-bottom, 0px)) + 10px);
   max-width: calc(100% - 32px);
   padding: 4px 10px;
   border-radius: var(--ui-r-sm, 10px);
@@ -747,19 +750,39 @@
   animation: tagIn var(--ui-d, 220ms) var(--ui-ease, ease-out) both;
 }
 .calloutAbs {
-  max-width: 260px;
+  box-sizing: border-box;
   white-space: normal;
-  width: max-content;
+  line-height: 18px;
 }
-.calloutDot {
+.guide {
   position: absolute;
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0 -5px;
-  border-radius: 50%;
-  background: var(--ui-ink, #2a2f45);
-  box-shadow: 0 0 0 3px var(--ed-halo);
+  inset: 0;
   pointer-events: none;
+  z-index: 3;
+}
+.guideLines {
+  position: absolute;
+  inset: 0;
+}
+.guideLine {
+  stroke: var(--ui-ink, #2a2f45);
+  stroke-width: 2;
+}
+.guideLineHalo {
+  stroke: var(--ed-halo);
+  stroke-width: 5;
+}
+.guideDot {
+  fill: var(--ui-ink, #2a2f45);
+  stroke: var(--ed-halo);
+  stroke-width: 2.5;
+}
+.slotHintSmall {
+  border-width: 1.5px;
+  border-radius: 6px;
+}
+.slotHintSoft {
+  opacity: 0.75;
 }
 /* ───── 見本の動き ───── */
 .demo {
@@ -888,15 +911,19 @@
   position: absolute;
   inset: 0;
   pointer-events: none;
-  transition: opacity 140ms var(--ui-ease, ease-out);
+  transform-origin: 0 0;
+  transition: opacity 110ms var(--ui-ease, ease-out);
 }
 .marks[data-mode='shift'] {
   will-change: transform;
 }
+/* すっかり消えてから、見えなくする（描く仕事を無くす） */
 .marks[data-mode='away'] {
   opacity: 0;
   visibility: hidden;
-  transition: none;
+  transition:
+    opacity 90ms linear,
+    visibility 0s linear 90ms;
 }
 .marks[data-mode='away'] * {
   pointer-events: none;
@@ -906,13 +933,19 @@
   position: absolute;
   left: 0;
   top: 0;
+  opacity: 0;
   visibility: hidden;
+  transition:
+    opacity 110ms linear,
+    visibility 0s linear 110ms;
   border-radius: 6px;
   box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 3px var(--ed-ink);
   pointer-events: none;
 }
 .live[data-on='1'] {
+  opacity: 1;
   visibility: visible;
+  transition: opacity 60ms linear;
 }
 /* cam の外の箱（controller の holdRoll） */
 .roll {
@@ -920,4 +953,23 @@
   left: 0;
   top: 0;
   pointer-events: none;
+}
+/* 引いているあいだの線の絵・スタンプ（Art.tsx と同じく、色の面を絵の形で切り抜く） */
+.liftedLine {
+  display: block;
+  width: 100%;
+  height: 100%;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+}
+.partTagBelow {
+  transform: none;
+  border-radius: 2px 6px 6px 6px;
+  z-index: 3;
+}
+.swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(30, 32, 40, 0.28);
 }

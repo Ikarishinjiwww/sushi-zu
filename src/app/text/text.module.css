@@ -1,0 +1,199 @@
+/* 「文を直す」の編集（右のパネル） */
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.others {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.fieldHead {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  min-height: 22px;
+  padding: 0 2px;
+}
+.fieldName {
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+}
+.input {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: var(--ui-fs-14);
+  line-height: 1.6;
+  resize: none;
+  field-sizing: content;
+  overflow-wrap: anywhere;
+}
+.input::placeholder {
+  color: var(--ui-ink-3);
+}
+.input:focus {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.input[aria-invalid='true'] {
+  box-shadow: inset 0 0 0 1.5px var(--ui-danger);
+}
+.input:disabled {
+  background: var(--ui-mist);
+}
+.field[data-edited='true'] .input {
+  background: var(--ui-mint-pale);
+}
+.locked {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1 1 auto;
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
+  font-size: var(--ui-fs-14);
+  line-height: 1.6;
+  color: var(--ui-ink-3);
+}
+.lockedLine {
+  display: block;
+}
+.locked svg {
+  flex: none;
+  margin-top: 5px;
+}
+.del {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-r-md);
+  background: none;
+  color: var(--ui-ink-3);
+  cursor: pointer;
+}
+.del:hover {
+  background: var(--ui-mist);
+  color: var(--ui-ink);
+}
+.link {
+  align-self: flex-start;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-primary-ink);
+  cursor: pointer;
+}
+.link:hover {
+  text-decoration: underline;
+}
+.del:focus-visible,
+.link:focus-visible,
+.groupHead:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.hint,
+.tight,
+.problem {
+  margin: 0 2px;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+  color: var(--ui-ink-3);
+}
+.tight {
+  color: var(--ui-warn);
+}
+.problem,
+.error {
+  color: var(--ui-danger);
+}
+.group {
+  margin-top: 12px;
+  border-top: 1px solid var(--ui-line);
+}
+.groupHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  color: var(--ui-ink);
+  cursor: pointer;
+  list-style: none;
+}
+.groupHead::-webkit-details-marker {
+  display: none;
+}
+.groupChevron {
+  margin-left: auto;
+  color: var(--ui-ink-3);
+  transition: transform var(--ui-d-fast) ease;
+}
+.group[open] .groupChevron {
+  transform: rotate(180deg);
+}
+.group > .fields {
+  padding: 2px 0 12px;
+}
+.revertAll {
+  margin-top: 16px;
+}
+.foot {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.footRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.save {
+  flex: 1 1 auto;
+}
+.error {
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.5;
+}

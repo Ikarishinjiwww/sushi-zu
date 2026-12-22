@@ -111,7 +111,7 @@ function pt(v: unknown, path: string): Pt2 {
 }
 
 const PKEYS: ParticipantKey[] = ['A', 'B', 'C'];
-const TITLE_IDS: TitleVariantId[] = ['toi', 'ketsuron', 'katari'];
+const TITLE_IDS: TitleVariantId[] = ['toi', 'ketsuron', 'katari', 'jibun'];
 const PLACE_IDS: PlaceId[] = ['self', 'screen', 'beyond'];
 
 function titleVariant(v: unknown, path: string): TitleVariant {
@@ -130,7 +130,7 @@ function titleBlock(v: unknown, path: string): TitleBlock {
   const o = obj(v, path);
   if (o.kind !== 'title') bad(`${path}.kind`, 'が title になっていません');
   if (o.id !== 'title') bad(`${path}.id`, 'が title になっていません');
-  const variants = arr(o.variants, `${path}.variants`, 1, 3).map((x, i) => titleVariant(x, `${path}.variants[${i}]`));
+  const variants = arr(o.variants, `${path}.variants`, 1, TITLE_IDS.length).map((x, i) => titleVariant(x, `${path}.variants[${i}]`));
   const ids = new Set(variants.map((x) => x.id));
   if (ids.size !== variants.length) bad(`${path}.variants`, 'の id が重複しています');
   return { kind: 'title', id: 'title', variants, identity: strs(o.identity, `${path}.identity`, 0, 12) };

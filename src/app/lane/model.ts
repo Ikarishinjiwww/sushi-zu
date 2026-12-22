@@ -5,7 +5,8 @@ import type { AiCard, AiOptions } from '../../contracts/ai.ts';
 import type { AssetMeta } from '../../contracts/assets.ts';
 import type { ContentPack, ParticipantKey } from '../../contracts/content.ts';
 import type { DesignState, Orientation, SlotId, Sticker } from '../../contracts/design.ts';
-import { POSTER_SIZE, SLOT_IDS, STICKER_LIMITS } from '../../contracts/design.ts';
+import { POSTER_SIZE, SLOT_IDS, STICKER_LIMITS, participantSushi, type ParticipantSushi } from '../../contracts/design.ts';
+import { SUSHI_LABEL } from '../../contracts/room.ts';
 import type { StickerInput } from '../../contracts/store.ts';
 
 // ───── 場所の名前 ─────
@@ -25,27 +26,40 @@ function cleanLine(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
 }
 
-/**
- * 7 つの「絵を置ける場所」の名前（ポスターに決まった枠がある所）。
- * 協力者は「Aさんのマーク」、図の行はその行の名前（無ければ「図の行 1〜3」）、グループは「グループのマーク」。
- * すしの名前は使わない（すしのポスターでなくても通じるように）
- */
-export function slotLabels(pack: ContentPack | null | undefined): Record<SlotId, SlotLabel> {
-  const out = {} as Record<SlotId, SlotLabel>;
-  const parts = pack?.participants;
-  (['A', 'B', 'C'] as ParticipantKey[]).forEach((k) => {
-    const p = parts?.[k];
-    const letter = typeof p?.letter === 'string' && p.letter.trim() ? p.letter.trim() : k;
-    out[`participant:${k}`] = { label: `${letter}さんのマーク`, sub: '協力者', group: 'people' };
+export interface ParticipantName {
+  key: ParticipantKey;
+  /** 原稿の中の印（A・B・C） */
+  letter: string;
+  /** いまのすし */
+  kind: ParticipantSushi;
+  /** ポスターに出る呼び名（まぐろ） */
+  label: string;
+}
+
+/** 協力者 3 人の、いまの呼び名（決め方は contracts/design.ts の participantSushi。3 人は必ずちがうすし） */
+export function participantNames(pack: ContentPack | null | undefined, design: Pick<DesignState, 'sushiNames'> | null | undefined): ParticipantName[] {
+  const kinds = participantSushi(design, pack);
+  return (['A', 'B', 'C'] as ParticipantKey[]).map((key) => {
+    const l = pack?.participants?.[key]?.letter;
+    return { key, letter: typeof l === 'string' && l.trim() ? l.trim() : key, kind: kinds[key], label: SUSHI_LABEL[kinds[key]] };
   });
+}
+
+/**
+ * 「イラストを置ける場所」の名前（ポスターに決まった枠がある所）。
+ * 協力者はいまの呼び名で「まぐろさんのマーク」、図の行はその行の名前（無ければ「図の行 1〜3」）、グループは「グループのマーク」
+ */
+export function slotLabels(pack: ContentPack | null | undefined, design?: Pick<DesignState, 'sushiNames'> | null): Record<SlotId, SlotLabel> {
+  const out = {} as Record<SlotId, SlotLabel>;
+  for (const p of participantNames(pack, design)) out[`participant:${p.key}`] = { label: `${p.label}さんのマーク`, sub: '協力者', group: 'people' };
   const places = Array.isArray(pack?.blocks?.kekka?.places) ? pack!.blocks.kekka!.places : [];
   (['place:self', 'place:screen', 'place:beyond'] as SlotId[]).forEach((id, i) => {
     const pl = places.find((x) => x && x.id === PLACE_OF[id]);
     const name = cleanLine(pl?.name);
     out[id] = { label: name ? `図の「${name}」` : `図の行${i + 1}`, sub: `図の行${i + 1}のマーク`, group: 'rows' };
   });
-  out.group = { label: 'グループのマーク', sub: 'タイトルの横', group: 'group' };
-  out.hero = { label: 'タイトルの横の大きい絵', sub: '一番目立つ場所', group: 'group' };
+  out.group = { label: 'グループのマーク', sub: 'グループ名の横', group: 'group' };
+  out.hero = { label: 'タイトルの横', sub: '大きいイラスト', group: 'group' };
   return out;
 }
 

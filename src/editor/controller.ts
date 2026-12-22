@@ -9,10 +9,11 @@
  */
 import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import type { ReadonlySignal } from '@preact/signals';
-import type { BlockId, Rect } from '../contracts/content.ts';
+import type { BlockId, ContentPack, Rect } from '../contracts/content.ts';
 import { BLOCK_SCALE, FIGURE_SCALE, POSTER_SIZE, TYPE_SCALE } from '../contracts/design.ts';
 import { BLOCK_NAMES } from '../contracts/content.ts';
-import { plainRich } from '../poster/rich.ts';
+import { packWithSushi, plainRich, whoText } from '../poster/rich.ts';
+import { applyTextPreview } from './textPreview.ts';
 import { markBusy } from '../poster/calm.ts';
 import type { DesignState, LayoutNode, SlotId, Sticker } from '../contracts/design.ts';
 import { POSTER_PARTS, TYPE } from '../contracts/poster.ts';
@@ -55,6 +56,8 @@ import {
 } from './view.ts';
 import type { Size, View } from './view.ts';
 import { createAutoFit, fitExtra } from './autofit.ts';
+import { undoMine } from '../app/room/undoMark.ts';
+import { dropWidth } from '../app/lane/actions.ts';
 
 export type PreviewPatch = NonNullable<NonNullable<PosterEditorProps['preview']>['value']>;
 
@@ -159,6 +162,8 @@ type Press =
   | { kind: 'divider'; split: string; gap: number }
   | { kind: 'sticker'; sid: string; handle: Corner | 'rotate' | 'body' }
   | { kind: 'empty' }
+  /** 押した物を、いまは動かせない（ほかの人が操作中・ロック中・プレビュー中）。引いても、用紙の移動にはしない */
+  | { kind: 'blocked'; why?: string }
   | { kind: 'pick' };
 
 type Gesture =
@@ -199,7 +204,7 @@ type Gesture =
       s0: number;
       last: number;
       /** 図（kekka）で、となりとの境目を動かして幅を変えるとき */
-      fig: { split: string; gap: number; sign: 1 | -1; startTree: LayoutNode; last: LayoutNode | null; grew: number } | null;
+      fig: { split: string; gap: number; sign: 1 | -1; startTree: LayoutNode; last: LayoutNode | null; grew: number; raised: boolean } | null;
     };
 
 const PX_CM = 0.02646;
@@ -269,7 +274,8 @@ export function createController(getProps: () => PosterEditorProps) {
   const affordSig = signal(!!props().affordances);
   const slotHintSig = signal(!!props().slotHints);
   /** 空いている「絵を置ける場所」（ポスター座標）と、札を付ける見出しの四角 */
-  const slotTargets = signal<{ slot: SlotId; rect: Rect }[]>([]);
+  /** tight = 文字の上にしか置けない（引いているときの的にはするが、〔使い方〕では描かない） */
+  const slotTargets = signal<{ slot: SlotId; rect: Rect; tight?: boolean }[]>([]);
   const headingTarget = signal<Rect | null>(null);
   const notice = signal<Notice | null>(null);
   const partHover = signal<PartHL | null>(null);
@@ -307,7 +313,7 @@ export function createController(getProps: () => PosterEditorProps) {
   let stableKey = '';
   const previewOn = computed(() => {
     const p = previewRef.value;
-    return !!(p && p.value && Object.keys(p.value).length > 0);
+    return !!(p && p.value && Object.keys(p.value).some((k) => k !== 'texts'));
   });
   const renderDesign = computed<DesignState>(() => {
     const base = store().design.value;
@@ -327,10 +333,21 @@ export function createController(getProps: () => PosterEditorProps) {
   });
   const sheet = computed<Size>(() => POSTER_SIZE[renderDesign.value.orientation] ?? POSTER_SIZE.landscape);
 
+  /**
+   * 舞台が描く・名前を読む内容包（文の直しは ctx.packs.pack の手前で重なっている。ここでは、入力中の文だけを重ねる）。
+   * 入力中の文は自分の画面だけで、並べ替えなどの操作は止めない（previewOn に数えない）
+   */
+  const packRef = signal(props().pack);
+  const shownPack = computed<ContentPack>(() => {
+    const base = packRef.value.value;
+    const texts = previewRef.value?.value?.texts;
+    return texts && texts.length > 0 ? applyTextPreview(base, texts, renderDesign.value.orientation) : base;
+  });
   const canEdit = computed(() => store().canEdit.value);
   /** ならべかえ・絵の操作ができるか（ためし中・鍵がかかっているときはできない） */
   const editable = computed(() => canEdit.value && !previewOn.value);
-  const tool = computed(() => (canEdit.value ? toolSig.value : 'view'));
+  // 離れて見ているあいだは、見るだけ（枠・札・帯を出さない）
+  const tool = computed(() => (canEdit.value && (distanceSig.value ?? 'fit') === 'fit' ? toolSig.value : 'view'));
   /** ブロックの操作（動かす・幅・大きさ）を受ける道具か。'free' と 'style' は、ブロックもイラストも同時に受ける */
   const blocksOn = (t: EditorTool) => t === 'layout' || t === 'free' || t === 'style';
   /** イラストの操作（選ぶ・動かす・大きさ・回す）を受ける道具か */
@@ -362,7 +379,7 @@ export function createController(getProps: () => PosterEditorProps) {
     // 図の幅の下限は、その向きで描く内容包で決まる（読めなければ決め打ちの値のまま）
     let pack: TreeEnv['pack'] = null;
     try {
-      const p = props().pack?.peek();
+      const p = shownPack.peek();
       pack = p ? packFor(p, d.orientation) : null;
     } catch {
       pack = null;
@@ -516,6 +533,11 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     // 拡大: 札や帯は引っこめて、選んでいるものの枠だけを紙に合わせて動かす
     setMarks('away');
+    // 消えていくあいだも、紙に付いて動く（その場に置いていかれて見えないように）
+    if (dom?.marks) {
+      const k = v.s / at.s;
+      dom.marks.style.transform = `translate(${v.tx - k * at.tx}px, ${v.ty - k * at.ty}px) scale(${k})`;
+    }
     if (dom?.live && liveBox) {
       const b = liveBox;
       dom.live.style.transform = `translate(${v.tx + (b.cx - b.w / 2) * v.s}px, ${v.ty + (b.cy - b.h / 2) * v.s}px) rotate(${b.rot}deg)`;
@@ -531,7 +553,7 @@ export function createController(getProps: () => PosterEditorProps) {
   }
 
   // 入ってくる量をためて、コマの頭で 1 回だけ当てる（wheel は 1 コマに何回も来る）
-  /** 指の動き（そのまま全部、次のコマで当てる） */
+  /** 指の動き（まだ当てていない残り） */
   let wheelZ = 0;
   let wheelX = 0;
   let wheelY = 0;
@@ -545,7 +567,13 @@ export function createController(getProps: () => PosterEditorProps) {
   let viewRaf = 0;
   let lastStep = 0;
   const GLIDE_MS = 180;
-  const CHASE_TAU = 45;
+  const CHASE_TAU = 50;
+  /**
+   * 指の動きをならす、ごく短い追従（時定数 ms）。信号は 1 秒に 60 回ほどしか、しかも不ぞろいに届くので、
+   * そのまま当てると 3 コマに 1 コマは紙が止まって、かくついて見える（12/22 に測った）。長くすると指から遅れる。
+   */
+  const PINCH_TAU = 28;
+  const PAN_TAU = 18;
   const glideBusy = () => !!glide || chaseZ !== 0 || chaseX !== 0 || chaseY !== 0 || wheelZ !== 0 || wheelX !== 0 || wheelY !== 0;
   function stopGlide() {
     glide = null;
@@ -571,18 +599,22 @@ export function createController(getProps: () => PosterEditorProps) {
         g.done?.();
       } else putLive(mixView(g.from, g.to, 1 - Math.pow(1 - t, 3)));
     } else {
-      const a = 1 - Math.exp(-dt / CHASE_TAU);
-      const take = (rest: number, end: number) => (Math.abs(rest) < end ? rest : rest * a);
-      const cz = take(chaseZ, 0.002);
-      const cx = take(chaseX, 0.5);
-      const cy = take(chaseY, 0.5);
+      const take = (rest: number, tau: number, end: number) => (Math.abs(rest) < end ? rest : rest * (1 - Math.exp(-dt / tau)));
+      const cz = take(chaseZ, CHASE_TAU, 0.002);
+      const cx = take(chaseX, CHASE_TAU, 0.5);
+      const cy = take(chaseY, CHASE_TAU, 0.5);
+      const wz = take(wheelZ, PINCH_TAU, 0.0008);
+      const wx = take(wheelX, PAN_TAU, 0.3);
+      const wy = take(wheelY, PAN_TAU, 0.3);
       chaseZ -= cz;
       chaseX -= cx;
       chaseY -= cy;
-      const z = wheelZ + cz;
-      const dx = wheelX + cx;
-      const dy = wheelY + cy;
-      wheelZ = wheelX = wheelY = 0;
+      wheelZ -= wz;
+      wheelX -= wx;
+      wheelY -= wy;
+      const z = wz + cz;
+      const dx = wx + cx;
+      const dy = wy + cy;
       let v = view.peek();
       if (z !== 0) v = zoomAt(v, Math.exp(z), zoomPt.x, zoomPt.y, scaleLimits(vp.peek(), sheet.peek()));
       if (dx !== 0 || dy !== 0) v = { s: v.s, tx: v.tx - dx, ty: v.ty - dy };
@@ -590,7 +622,7 @@ export function createController(getProps: () => PosterEditorProps) {
       putLive(v);
       const after = view.peek();
       // はしに当たった: のこりは捨てる
-      if (after.s === before.s && after.tx === before.tx && after.ty === before.ty) chaseZ = chaseX = chaseY = 0;
+      if (after.s === before.s && after.tx === before.tx && after.ty === before.ty) chaseZ = chaseX = chaseY = wheelZ = wheelX = wheelY = 0;
       rebasePan();
       if (gesture.k !== 'none') schedule();
     }
@@ -626,7 +658,8 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     // 向きが変わって、新しい向きの測りものがまだ来ていないときは、古いはみ出しを使わない
     const over = autoFit.stale ? 0 : (metrics.peek()?.overflowY ?? 0);
-    const extra = fitExtra(over, sheet.peek().h);
+    // 〔使い方〕のあいだは、はみ出した先まで全部見せる（説明の線の先が、画面の外に出ないように）
+    const extra = affordSig.peek() && over > 0 ? over + 160 : fitExtra(over, sheet.peek().h);
     autoFit.fitted(extra);
     const to = fitView(size, sheet.peek(), extra, { bottom: stageReserve(), top: stageReserve('top') });
     if (!smooth) {
@@ -722,7 +755,7 @@ export function createController(getProps: () => PosterEditorProps) {
   function busySay(owner: string | null, verb: string, at?: { x: number; y: number }): void {
     const mine = !!owner && owner === store().uid;
     say({
-      text: !owner ? '今は動かせません' : mine ? '別のウィンドウで操作中です。そちらの操作を終えると動かせます' : `${nameOf(owner)}さんが${verb}です`,
+      text: !owner ? '今は動かせません' : mine ? '別のウィンドウで操作中です。そちらの操作を終えると動かせます' : `${memberOf(owner)?.name ? `${nameOf(owner)}さん` : 'ほかのメンバー'}が${verb}です。終わるまでお待ちください`,
       ...(at ?? {}),
       avatarUid: owner && !mine ? owner : undefined,
       tone: 'warn',
@@ -817,14 +850,23 @@ export function createController(getProps: () => PosterEditorProps) {
   function blockName(b: BlockId): string {
     if (b === 'title') return BLOCK_NAMES.title;
     try {
-      const pk = props().pack?.peek();
+      const pk = shownPack.peek();
       const blk = pk ? (packFor(pk, renderDesign.peek().orientation).blocks as Record<string, { label?: unknown } | undefined>)[b] : undefined;
-      const t = blk ? plainRich(blk.label, pk!, 'letter').replace(/\s+/g, '').trim() : '';
+      const t = blk ? plainRich(blk.label, packWithSushi(pk!, renderDesign.peek()), 'sushi').replace(/\s+/g, '').trim() : '';
       if (t) return t.length > 8 ? `${t.slice(0, 7)}…` : t;
     } catch {
       /* 道具の呼び名にする */
     }
     return BLOCK_NAMES[b] ?? b;
+  }
+  /** 協力者のいまの呼び名（「まぐろさん」）。読めなければ空 */
+  function whoName(k: 'A' | 'B' | 'C'): string {
+    try {
+      const pk = shownPack.peek();
+      return pk ? whoText(packWithSushi(pk, renderDesign.peek()), k, true, 'sushi') : '';
+    } catch {
+      return '';
+    }
   }
   /** 左上の札の四角（画面 px）。上のふちにまたがって置く。描く側も同じ値を使う */
   function tagRect(b: BlockId, v?: View): SRect | null {
@@ -927,8 +969,13 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     return Math.round(px * PX_CM * 100) / 10;
   }
+  /** 図の大きさ（もとの大きさを 100% として、いま見えている大きさ） */
+  const figText = () => {
+    const k = metrics.peek()?.figureScale ?? 0;
+    return k > 0 ? `図${Math.round(k * 100)}%` : '図の大きさ';
+  };
   function sizeText(b: BlockId, bs?: number): string {
-    if (b === 'kekka') return '図の大きさ';
+    if (b === 'kekka') return figText();
     return `文字${blockMm(b, bs).toFixed(1)}mm`;
   }
 
@@ -1142,7 +1189,7 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     hover.value = null;
     partHover.value = null;
-    setCursor(t === 'view' ? 'grab' : '');
+    setCursor(t === 'view' && !(overSheet(h.x, h.y) && wholeInView()) ? 'grab' : '');
   }
 
   function setHoverBlock(b: BlockId | null) {
@@ -1262,8 +1309,27 @@ export function createController(getProps: () => PosterEditorProps) {
       if (s) return { kind: 'sticker', sid: s.sid, handle: s.handle };
       return { kind: 'empty' };
     }
+    // さわれないとき（ロック中・プレビュー中・離れて見るなど）: 用紙がぜんぶ見えていれば、引いても動かさない
+    // （見えているものを画面の外へ出してしまうだけなので）。拡大していれば、引いて移動できる
+    if (overSheet(lx, ly) && wholeInView()) {
+      const locked = !canEdit.peek() && !!store().meta.peek()?.locked;
+      const why = locked ? 'ホストが編集をロックしているため、動かせません' : previewOn.peek() && canEdit.peek() ? 'プレビュー中は動かせません' : undefined;
+      if (t !== 'style') return { kind: 'blocked', why: blockAt(toPoster(lx, ly)) ? why : undefined };
+    }
     if (t === 'style') return { kind: 'pick' };
     return { kind: 'empty' };
+  }
+  function overSheet(lx: number, ly: number): boolean {
+    const pp = toPoster(lx, ly);
+    const sz = sheet.peek();
+    return pp.x >= 0 && pp.y >= 0 && pp.x <= sz.w && pp.y <= sz.h;
+  }
+  /** 用紙がぜんぶ画面に入っているか */
+  function wholeInView(): boolean {
+    const v = view.peek();
+    const size = vp.peek();
+    const sz = sheet.peek();
+    return v.tx >= -1 && v.ty >= -1 && v.tx + sz.w * v.s <= size.w + 1 && v.ty + sz.h * v.s <= size.h + 1;
   }
 
   /** つまみの位置（ブロックの上のふちのまんなか。画面 px） */
@@ -1307,6 +1373,15 @@ export function createController(getProps: () => PosterEditorProps) {
       if (dist > 3) startSticker(g, w.sid, w.handle);
       return;
     }
+    if (w.kind === 'blocked') {
+      if (dist > 4 && w.why) {
+        say({ text: w.why, x: g.x0, y: g.y0, tone: 'warn' });
+        g.what = { kind: 'blocked' };
+      }
+      return;
+    }
+    // 部分を選ぶ押し（スタイルのプレビュー中など）も、用紙がぜんぶ見えていれば、引いて動かさない
+    if (w.kind === 'pick' && overSheet(g.x0, g.y0) && wholeInView()) return;
     if (dist > (touch ? 8 : 4)) toPan(g);
   }
 
@@ -1695,7 +1770,7 @@ export function createController(getProps: () => PosterEditorProps) {
         grab: toPoster(g.x0, g.y0),
         s0,
         last: s0,
-        fig: side ? { split: side.split, gap: side.gap, sign: side.sign, startTree: d.layout, last: null, grew: 0 } : null,
+        fig: side ? { split: side.split, gap: side.gap, sign: side.sign, startTree: d.layout, last: null, grew: 0, raised: false } : null,
       };
       if (side) ownDivider = true;
     } else {
@@ -1719,6 +1794,11 @@ export function createController(getProps: () => PosterEditorProps) {
       const grow = Math.abs(dx) >= Math.abs(byY) ? dx : byY;
       if (g.fig) {
         const f = g.fig;
+        // 上限の倍率で止まっている図を広げはじめた: 先に上限を外す（外さないと、幅だけ広がって図が大きくならない）
+        if (grow > 0 && !f.raised && g.s0 < FIGURE_SCALE.max && g.s0 <= (metrics.peek()?.figureScale ?? 0) + 0.005) {
+          f.raised = true;
+          store().setFigureMaxScale(FIGURE_SCALE.max);
+        }
         const res = moveDivider(f.startTree, f.split, f.gap, f.sign * grow, env());
         if (!res) return;
         f.grew = grow;
@@ -1727,15 +1807,12 @@ export function createController(getProps: () => PosterEditorProps) {
           f.last = res.tree;
           store().setLayout(res.tree, { transient: true });
         }
-        // いまの図の幅（測りものは引いているあいだも届く）÷ 始めの幅
-        const nowW = metrics.peek()?.blocks.kekka?.w ?? r.w;
-        const pct = r.w > 0 ? Math.round((nowW / r.w) * 100) : 100;
-        sizing.value = { block: g.block, text: `図の大きさ${Math.max(10, pct)}%`, atLimit: res.atLimit ? (grow > 0 ? 'max' : 'min') : null };
+        sizing.value = { block: g.block, text: figText(), atLimit: res.atLimit ? (grow > 0 ? 'max' : 'min') : null };
         return;
       }
       const ms = Math.min(FIGURE_SCALE.max, Math.max(FIGURE_SCALE.min, Math.round(g.s0 * (1 + grow / Math.max(1, r.w)) * 20) / 20));
       g.last = ms;
-      sizing.value = { block: g.block, text: `図の大きさ${Math.round((ms / g.s0) * 100)}%`, atLimit: ms >= FIGURE_SCALE.max ? 'max' : ms <= FIGURE_SCALE.min ? 'min' : null };
+      sizing.value = { block: g.block, text: figText(), atLimit: ms >= FIGURE_SCALE.max ? 'max' : ms <= FIGURE_SCALE.min ? 'min' : null };
       return;
     }
     // 文字のブロック: 文字が大きくなると、ブロックはおよそ同じ比で下へのびる。下へ引いた量（高さの比）を主に使う
@@ -1764,7 +1841,10 @@ export function createController(getProps: () => PosterEditorProps) {
           st.setLayout(f.last);
           // 広げても、図の上限の倍率で止まっていたら、上限を上げる（「角を引いたのに大きくならない」を避ける）
           if (f.grew > 0 && st.design.peek().figure.maxScale < FIGURE_SCALE.max) st.setFigureMaxScale(FIGURE_SCALE.max);
-        } else if (f.last) st.setLayout(f.startTree);
+        } else {
+          if (f.last) st.setLayout(f.startTree);
+          if (f.raised) st.setFigureMaxScale(g.s0);
+        }
         setTimeout(() => {
           ownDivider = false;
         }, 60);
@@ -1779,6 +1859,47 @@ export function createController(getProps: () => PosterEditorProps) {
     setCursor('');
   }
 
+  /**
+   * 図を 1 段（5%）大きく・小さくする。図の大きさは「ブロックの幅」と「上限の倍率」の小さいほうで決まる。
+   * 上限だけを動かすと、幅で止まっているときに、押しても何も変わらない。いま見えている大きさから動かす。
+   */
+  function stepFigure(dir: 1 | -1) {
+    const st = store();
+    const d = st.design.peek();
+    const m = metrics.peek();
+    const now = m?.figureScale ?? 0;
+    const r = m?.blocks.kekka;
+    if (!m || !r || !(now > 0)) return;
+    const want = now + dir * 0.05;
+    const cannot = dir > 0 ? '図はこれ以上大きくできません' : '図はこれ以上小さくできません';
+    if (dir > 0 && now >= FIGURE_SCALE.max - 1e-3) {
+      say({ text: cannot, tone: 'warn' });
+      return;
+    }
+    // 上限で止まっている（幅にはまだ余りがある。自動調整のあとなど）: 上限を上げる
+    if (dir > 0 && d.figure.maxScale <= now + 0.005) {
+      st.setFigureMaxScale(Math.min(FIGURE_SCALE.max, Math.round(want * 20) / 20));
+      return;
+    }
+    // となりとの境目を動かして、図の幅を変える（角をドラッグするのと同じ）
+    const e = edgesOf('kekka');
+    const side = e.right ? { ...e.right, sign: 1 } : e.left ? { ...e.left, sign: -1 } : null;
+    const res = side ? moveDivider(d.layout, side.split, side.gap, side.sign * r.w * (want / now - 1), env()) : null;
+    if (!res || JSON.stringify(res.tree) === JSON.stringify(d.layout)) {
+      // 幅では変えられない（横いっぱいの図など）: 小さくするときは、上限を下げる
+      const next = Math.round(want * 20) / 20;
+      if (dir < 0 && next >= FIGURE_SCALE.min - 1e-6) st.setFigureMaxScale(next);
+      else say({ text: cannot, tone: 'warn' });
+      return;
+    }
+    if (!take('layout')) {
+      busySay(store().lockOwner('layout'), '並べ替え中');
+      return;
+    }
+    st.setLayout(res.tree);
+    give('layout');
+  }
+
   /** 選んだブロックの大きさを 1 段（5%）変える（道具の帯の −/＋ と、キーボードの + -） */
   function stepBlockScale(b: BlockId, dir: 1 | -1) {
     const st = store();
@@ -1789,13 +1910,7 @@ export function createController(getProps: () => PosterEditorProps) {
       return;
     }
     if (b === 'kekka') {
-      const ms = st.design.peek().figure.maxScale;
-      const next = Math.min(FIGURE_SCALE.max, Math.max(FIGURE_SCALE.min, Math.round((ms + dir * 0.05) * 20) / 20));
-      if (next === ms) {
-        say({ text: dir > 0 ? '図はこれ以上大きくできません。隣のブロックとの境目をドラッグすると広げられます' : '図はこれ以上小さくできません', tone: 'warn' });
-        return;
-      }
-      st.setFigureMaxScale(next);
+      stepFigure(dir);
       return;
     }
     const cur = st.design.peek().blockScale?.[b] ?? 1;
@@ -1943,16 +2058,28 @@ export function createController(getProps: () => PosterEditorProps) {
       nudgeTimer = null;
       nudging = null;
     }
+    const box = boxOf(s);
+    const at = view.peek();
     held.delete(sid);
     st.removeSticker(sid);
     select(null);
     const back = { assetId: s.assetId, anchor: s.anchor, x: s.x, y: s.y, w: s.w, rot: s.rot, layer: s.layer };
     say(
       {
-        text: 'イラストを外しました',
+        // 外した所に出す（下のまんなかは、左下のお知らせとぶつかる）
+        x: at.tx + box.cx * at.s,
+        y: at.ty + box.cy * at.s,
+        text: st.assets.peek().find((a) => a.id === s.assetId)?.reqId?.startsWith('stamp:') ? 'スタンプを外しました' : 'イラストを外しました',
         action: {
           label: '元に戻す',
           run: () => {
+            notice.value = null;
+            if (store().design.peek().stickers[sid]) return;
+            // 履歴のいちばん上がこの「削除」なら、上の〔元に戻す〕と同じ 1 回にする（二重に戻して、消した絵がよみがえらないように）
+            if (store().newestIsSticker(sid) && undoMine(store())) {
+              select(sid);
+              return;
+            }
             const id = store().addSticker(back);
             notice.value = null;
             if (id) select(id);
@@ -2156,7 +2283,7 @@ export function createController(getProps: () => PosterEditorProps) {
       const owner = store().lockOwner(what.sid);
       if (owner) {
         busySay(owner, '移動中', { x: l.x, y: l.y });
-        gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'empty' }, timer: null, armed: false };
+        gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'blocked' }, timer: null, armed: false };
         return;
       }
       select(what.sid);
@@ -2164,8 +2291,8 @@ export function createController(getProps: () => PosterEditorProps) {
     }
     if ((what.kind === 'block' || what.kind === 'grip' || what.kind === 'divider' || what.kind === 'corner') && layoutOwner.peek()) {
       const owner = layoutOwner.peek()!;
-      say({ text: `${nameOf(owner)}さんが並べ替え中です`, x: l.x, y: l.y, avatarUid: owner, tone: 'warn' });
-      gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'empty' }, timer: null, armed: false };
+      busySay(owner, '並べ替え中', { x: l.x, y: l.y });
+      gesture = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what: { kind: 'blocked' }, timer: null, armed: false };
       return;
     }
     const g: Extract<Gesture, { k: 'press' }> = { k: 'press', pid: e.pointerId, type: e.pointerType, x0: l.x, y0: l.y, what, timer: null, armed: false };
@@ -2549,7 +2676,8 @@ export function createController(getProps: () => PosterEditorProps) {
     const meta = store().assets.peek().find((a) => a.id === d.assetId);
     const sz = sheet.peek();
     const aspect = safeAspect(meta && meta.w > 0 && meta.h > 0 ? meta.w / meta.h : 1);
-    const w = defaultStickerW(sz.w, sz.h, aspect) * view.peek().s;
+    // スタンプは、置かれる大きさのまま見せる（離した瞬間に縮まないように）
+    const w = (dropWidth(store(), d.assetId) ?? defaultStickerW(sz.w, sz.h, aspect)) * view.peek().s;
     dropGhost.value = { x: l.x, y: l.y, w, h: w / aspect, src: meta ? store().assetSrc(meta.id).peek() ?? meta.thumb : null };
   }
 
@@ -2838,6 +2966,14 @@ export function createController(getProps: () => PosterEditorProps) {
       measureTimer = setTimeout(run, part ? 30 : 0);
     });
     // 「できること」・絵を置ける場所: 出しているあいだ、形が変わったら測りなおす
+    // 〔使い方〕を開いた・閉じた: 見え方を合わせ直す（自分で動かしていなければ）
+    let wasGuide = affordSig.peek();
+    const stopGuide = effect(() => {
+      const on = affordSig.value;
+      if (on === wasGuide) return;
+      wasGuide = on;
+      if (!userMoved && distanceScale(distanceSig.peek()) === null) untracked(() => fit(true));
+    });
     let targetTimer: ReturnType<typeof setTimeout> | null = null;
     const stopTargets = effect(() => {
       const on = affordSig.value || slotHintSig.value || !!dragRef.value?.value;
@@ -2911,6 +3047,7 @@ export function createController(getProps: () => PosterEditorProps) {
       stopPicked();
       stopDrag();
       stopTargets();
+      stopGuide();
       if (targetTimer) clearTimeout(targetTimer);
       if (demoTimer) clearTimeout(demoTimer);
       el = null;
@@ -2952,10 +3089,10 @@ export function createController(getProps: () => PosterEditorProps) {
     if (!m) return null;
     const skip = new Set<BlockId>(['title', 'kekka', 'refs', 'shaji']);
     const list = (Object.entries(m.blocks) as [BlockId, Rect][]).filter(([id, r]) => r && !skip.has(id)).sort((a, b) => b[1].w * b[1].h - a[1].w * a[1].h);
-    if (kind === 'width') {
-      const withEdge = list.find(([id]) => edgesOf(id).right);
-      if (withEdge) return withEdge[0];
-    }
+    // 3 つの見本と〔使い方〕で、いつも同じブロックを使う（幅の見本ができるもの = 右にとなりがあるもの）
+    void kind;
+    const withEdge = list.find(([id]) => edgesOf(id).right);
+    if (withEdge) return withEdge[0];
     return list[0]?.[0] ?? null;
   }
   let demoTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3000,7 +3137,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (!poster || !el) return;
     refreshRect();
     const d = renderDesign.peek();
-    const out: { slot: SlotId; rect: Rect }[] = [];
+    const out: { slot: SlotId; rect: Rect; tight?: boolean }[] = [];
     const R = (e: Element) => clientRectToPoster(e.getBoundingClientRect());
     try {
       if (!d.slots.group) {
@@ -3016,8 +3153,14 @@ export function createController(getProps: () => PosterEditorProps) {
         const head = poster.querySelector('[data-block="title"] .p-title-head');
         if (head) {
           const r = R(head);
+          // 小見出しの文字にかぶらないように、題字の高さまで
+          const h1 = head.querySelector('.p-h1');
+          if (h1) r.h = Math.min(r.h, R(h1).y + R(h1).h - r.y);
           const side = Math.min(r.h, r.w * 0.3);
-          out.push({ slot: 'hero', rect: { x: r.x + r.w - side, y: r.y + (r.h - side) / 2, w: side, h: side } });
+          // グループのマークの枠と重なるなら、その分だけ左へ
+          const g = out.find((t) => t.slot === 'group')?.rect;
+          const over = g && g.y < r.y + r.h ? Math.max(0, r.x + r.w + 24 - g.x) : 0;
+          out.push({ slot: 'hero', rect: { x: r.x + r.w - side - (over < side ? over : 0), y: r.y + (r.h - side) / 2, w: side, h: side } });
         }
       }
       for (const id of ['self', 'screen', 'beyond'] as const) {
@@ -3035,7 +3178,7 @@ export function createController(getProps: () => PosterEditorProps) {
         const w = Math.min(pr.w * 0.8, Math.max(80, room));
         const h = room >= 70 ? Math.min(room, w) : Math.min(pr.h * 0.5, w);
         const y = room >= 70 ? bottom + 8 : pr.y + pr.h - h;
-        out.push({ slot, rect: { x: pr.x + (pr.w - w) / 2, y, w, h } });
+        out.push({ slot, rect: { x: pr.x + (pr.w - w) / 2, y, w, h }, tight: room < 50 });
       }
       for (const k of ['A', 'B', 'C'] as const) {
         const slot = `participant:${k}` as SlotId;
@@ -3046,7 +3189,7 @@ export function createController(getProps: () => PosterEditorProps) {
         const r = R(mk);
         if (r.w < 1) continue;
         const pad = Math.max(10, r.w * 0.35);
-        out.push({ slot, rect: { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 } });
+        out.push({ slot, rect: { x: r.x - pad, y: r.y - pad, w: r.w + pad * 2, h: r.h + pad * 2 }, tight: true });
       }
     } catch {
       /* 測れないときは出さない */
@@ -3071,6 +3214,7 @@ export function createController(getProps: () => PosterEditorProps) {
       const pk = p.pickedPart ?? null;
       if (pickedSig.peek() !== pk) pickedSig.value = pk;
       if (previewRef.peek() !== p.preview) previewRef.value = p.preview;
+      if (packRef.peek() !== p.pack) packRef.value = p.pack;
       if (dragRef.peek() !== p.dragAsset) dragRef.value = p.dragAsset;
       if (affordSig.peek() !== !!p.affordances) affordSig.value = !!p.affordances;
       if (slotHintSig.peek() !== !!p.slotHints) slotHintSig.value = !!p.slotHints;
@@ -3093,6 +3237,7 @@ export function createController(getProps: () => PosterEditorProps) {
     view,
     /** 重ねている印を描く見え方（動いているあいだは view に遅れる。marksCaughtUp と組で使う） */
     shown,
+    shownPack,
     marksCaughtUp,
     metrics,
     hover,
@@ -3109,6 +3254,7 @@ export function createController(getProps: () => PosterEditorProps) {
     slotHints: slotHintSig,
     slotTargets,
     headingTarget,
+    stageReserve,
     dragSlot,
     dragging: computed(() => !!dragRef.value?.value),
     repBlock,
@@ -3141,6 +3287,7 @@ export function createController(getProps: () => PosterEditorProps) {
     memberOf,
     gripCenter,
     blockName,
+    whoName,
     tagRect,
     cornerPt,
     edgesOf,

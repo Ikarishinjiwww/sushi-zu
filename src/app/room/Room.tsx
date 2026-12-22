@@ -10,6 +10,7 @@ import { HostDrawer } from '../host/HostDrawer.tsx';
 import { PANELS } from '../panels/registry.ts';
 import * as askModule from '../ask/index.ts';
 import { MISSIONS } from '../../contracts/room.ts';
+import { TextEditor } from '../text/TextEditor.tsx';
 import { StageArea } from '../stage/StageArea.tsx';
 import { Bar } from './Bar.tsx';
 import { GuideLayer } from './GuideLayer.tsx';
@@ -28,6 +29,17 @@ function PanelHost({ ctx }: { ctx: AppContextX }) {
       <ErrorBoundary where="board" key="board">
         <div class={s.panelSlot} data-panel="board" data-testid="panel-slot">
           <Board ctx={ctx} backLabel={`${name}に戻る`} onBack={() => (ctx.board.value = null)} />
+        </div>
+      </ErrorBoundary>
+    );
+  }
+  // 「文を直す」（11-4）: 開いているあいだは、タブの中身のかわりに出す
+  const text = ctx.textEdit.value;
+  if (text) {
+    return (
+      <ErrorBoundary where="text" key={`text:${text.block}:${text.variant ?? ''}`}>
+        <div class={s.panelSlot} data-panel="text" data-testid="panel-slot">
+          <TextEditor ctx={ctx} target={text} />
         </div>
       </ErrorBoundary>
     );

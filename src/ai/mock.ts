@@ -76,6 +76,7 @@ interface Geometry {
 interface Situation {
   request?: { text?: string; target?: string; about?: { part?: string; assetId?: string; card?: unknown; block?: string } | null };
   geometry?: Geometry;
+  stampStyle?: string;
   partTokens?: { tokens: string[]; palette: string[] } | null;
   design?: { theme?: Tokens; themeName?: string; artStyle?: { label: string; promptEn: string } | null; assetLabels?: string[] };
 }
@@ -121,7 +122,7 @@ function slightlyOff(hex: string): string {
   return oklchToHex({ ...c, L: Math.min(0.97, c.L + 0.18) });
 }
 
-const HINTS = ['台紙と文字に色味を加えて、やわらかく', '見出しに目がいくように、ほかを控えめに', '語りが目立つように、背景を落ち着かせて'];
+const HINTS = ['紙と文字に色味を加えて、やわらかく', '見出しに目がいくように、ほかを控えめに', '協力者の言葉が目立つように、背景を落ち着かせて'];
 
 function lookPlan(s: Situation): DirectorPlan {
   const text = s.request?.text ?? '';
@@ -132,8 +133,8 @@ function lookPlan(s: Situation): DirectorPlan {
     // おまかせ: いまの見た目を 1 つずつ直す
     const fixes: [string, string, (t: Tokens) => void][] = [
       ['見出し', '見出しに線を引いて、区切りを分かりやすく', (t) => (t.heading = t.heading === 'underline' ? 'tab' : 'underline')],
-      ['語り', '語りにマーカーを引いて、声を目立たせて', (t) => (t.voice = t.voice === 'marker' ? 'tape' : 'marker')],
-      ['和紙', '台紙に和紙の模様を入れて、手ざわりを出して', (t) => (t.background = { kind: 'washi', strength: 0.3 })],
+      ['協力者の言葉', '協力者の言葉にマーカーを引いて目立たせて', (t) => (t.voice = t.voice === 'marker' ? 'tape' : 'marker')],
+      ['和紙', '背景に和紙の模様を入れて、手ざわりを出して', (t) => (t.background = { kind: 'washi', strength: 0.3 })],
     ];
     for (const [label, hint, fix] of fixes) {
       const t = JSON.parse(JSON.stringify(current)) as Tokens;
@@ -257,7 +258,7 @@ function artPlan(s: Situation): DirectorPlan {
     const looks = named ? [named] : roomStyle ? [roomStyle] : ART_REPERTOIRE.slice(0, 3);
     return fullPlan({
       kind: 'art',
-      say: '清書しました',
+      say: text ? '清書しました' : '描き直しました',
       themes: [],
       choices: [],
       art: looks.map((l) => job('清書', 'FINISH', 'the drawing in the first reference, redrawn cleanly', l)),
@@ -292,9 +293,22 @@ function artPlan(s: Situation): DirectorPlan {
   });
 }
 
+/** 練習用のスタンプの形（mockPicture が読む） */
+const STAMP_SHAPES = ['circle', 'star', 'arrow'] as const;
+
 export function mockPlan(s: Situation): DirectorPlan {
   const text = s.request?.text ?? '';
   const target = s.request?.target ?? 'theme';
+  if (target === 'stamp') {
+    const label = Array.from(text.trim() || 'スタンプ').slice(0, 8).join('');
+    return fullPlan({
+      kind: 'art',
+      say: 'スタンプを3つ作りました',
+      themes: [],
+      choices: [],
+      art: STAMP_SHAPES.map((shape) => ({ label, job: 'NEW' as const, subject: `practice stamp shape: ${shape}`, styleLabel: 'スタンプ', style: s.stampStyle ?? '', colors: 'black only', notes: '' })),
+    });
+  }
   if (/文字を|文章を|書きかえ|書き換え|消して|題目を変え|タイトルを変え/.test(text)) {
     return fullPlan({
       kind: 'refuse',
@@ -314,7 +328,7 @@ export function mockPlan(s: Situation): DirectorPlan {
       themes: [],
       art: [],
       choices: [
-        { label: '色を変える', hint: '台紙と文字の色', followText: '色をあたたかく' },
+        { label: '色を変える', hint: '紙と文字の色', followText: '色をあたたかく' },
         { label: 'フォントを変える', hint: 'タイトルと見出しの文字', followText: 'フォントをやわらかく' },
         { label: 'イラストを追加', hint: 'すしのイラスト', followText: 'まぐろのイラストがほしい' },
       ],
@@ -431,6 +445,8 @@ function hexes(s: string): [number, number, number][] {
 
 /** すしらしい形を、透明の上に描く。題材の文字で形と色が決まる（ちがう注文は、ちがう絵になる） */
 export async function mockPicture(brief: string, size = 512): Promise<string> {
+  const stamp = /practice stamp shape: (circle|star|arrow)/.exec(brief)?.[1];
+  if (stamp) return mockStamp(stamp, size);
   const r = new Raster(size, size);
   const h = hash(brief);
   const cols = hexes(brief);
@@ -488,6 +504,39 @@ export async function mockPicture(brief: string, size = 512): Promise<string> {
     r.fill((x, y) => cup(x, y, 0), main);
     r.fill((x, y) => Math.abs(y - (cy - 40 * s)) < 16 * s && cup(x, y, -t), rice);
   }
+  return bytesToBase64(await encodePng(r));
+}
+
+/** スタンプの見本: 透明の上に、黒い線だけの形（星は中を白く塗って返す。本物でもあるので、線だけ残る道を通す） */
+async function mockStamp(shape: string, size: number): Promise<string> {
+  const r = new Raster(size, size);
+  const at = (x: number, y: number): [number, number] => [x * size, y * size];
+  const star = Array.from({ length: 10 }, (_, i) => {
+    const a = (Math.PI * i) / 5 - Math.PI / 2;
+    const q = i % 2 ? 0.16 : 0.35;
+    return at(0.5 + Math.cos(a) * q, 0.52 + Math.sin(a) * q);
+  });
+  const lines: [number, number][][] =
+    shape === 'star' ? [[...star, star[0]!]] : shape === 'arrow' ? [[at(0.17, 0.5), at(0.82, 0.5)], [at(0.6, 0.28), at(0.82, 0.5), at(0.6, 0.72)]] : [];
+  const half = 0.025 * size;
+  const near = (x: number, y: number) =>
+    lines.some((l) =>
+      l.slice(1).some((b, i) => {
+        const a = l[i]!;
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) <= half;
+      }),
+    );
+  if (shape === 'star') {
+    const inside = (x: number, y: number) =>
+      star.reduce((c, a, i) => {
+        const b = star[(i + 9) % 10]!;
+        return a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0] ? !c : c;
+      }, false);
+    r.fill(inside, [255, 255, 255]);
+  }
+  r.fill((x, y) => (shape === 'circle' ? Math.abs(Math.hypot(x - size / 2, y - size / 2) - 0.33 * size) <= half : near(x, y)), [0, 0, 0]);
   return bytesToBase64(await encodePng(r));
 }
 

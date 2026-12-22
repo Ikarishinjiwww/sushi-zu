@@ -38,12 +38,12 @@ export function readerHeaders(key: string): Record<string, string> {
   };
 }
 
-export function readerBody(themes: ThemeTokens[], messages: ReaderMessage[]): Record<string, unknown> {
+export function readerBody(themes: ThemeTokens[], messages: ReaderMessage[], effort: string = READER.effort): Record<string, unknown> {
   return {
     model: READER.model,
     max_tokens: READER.maxTokens,
     thinking: { type: 'adaptive' },
-    output_config: { effort: READER.effort, format: { type: 'json_schema', schema: PLAN_SCHEMA } },
+    output_config: { effort, format: { type: 'json_schema', schema: PLAN_SCHEMA } },
     system: [{ type: 'text', text: readerSystem(themes), cache_control: { type: 'ephemeral' } }],
     messages,
   };
@@ -116,7 +116,7 @@ export function painterHeaders(key: string): Record<string, string> {
   return { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
 }
 
-export function painterBody(job: ArtJob, refs: string[]): Record<string, unknown> {
+export function painterBody(job: ArtJob, refs: string[], quality: string = PAINTER.quality): Record<string, unknown> {
   return {
     model: PAINTER.model,
     store: false,
@@ -128,7 +128,7 @@ export function painterBody(job: ArtJob, refs: string[]): Record<string, unknown
       },
     ],
     reasoning: { effort: PAINTER.effort },
-    tools: [{ type: 'image_generation', background: 'transparent', quality: PAINTER.quality, size: PAINTER.size }],
+    tools: [{ type: 'image_generation', background: 'transparent', quality, size: PAINTER.size }],
     tool_choice: { type: 'image_generation' },
     // 参照つきだと、1 回のたのみで 2〜3 回描くことがある（80 秒かかり、2 枚目が別の物になる例も見た）。1 回で終わらせる
     max_tool_calls: 1,

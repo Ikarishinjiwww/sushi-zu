@@ -4,7 +4,7 @@ import { decideTarget } from '../daimoku/index.tsx';
 import { OUTLOOK_START, orientationTarget, overOrientation, presetForCard } from './index.tsx';
 
 const ok = (steps: number) => ({ text: '', ok: true, steps });
-const over = { text: '文章が入りきりません', ok: false, steps: null };
+const over = { text: '文章が収まりません', ok: false, steps: null };
 
 describe('overOrientation（片方だけが入りきらない向き）', () => {
   it('たてだけが入りきらないなら portrait', () => {

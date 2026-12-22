@@ -4,10 +4,10 @@
  */
 import type { AppContextX } from '../context.ts';
 
-export const OFF_HELPER = 'ホストがルームを開いているときに使えます';
+export const OFF_HELPER = 'ホストが参加すると使えます';
 export const OFF_NOT_JOINED = 'ルームに参加するとリクエストできます';
 /** ホストはいるが、まだ設定していない（メンバーの画面） */
-export const OFF_NOT_SET = 'ホストが設定すると使えるようになります';
+export const OFF_NOT_SET = 'ホストが設定すると使えます';
 /** ホストの画面で、まだ設定していない（すぐ右に〔キーを入力〕。ホストメニューの設定が開く） */
 export const OFF_NOT_SET_HOST = 'まだ設定されていません';
 

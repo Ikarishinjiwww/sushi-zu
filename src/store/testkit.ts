@@ -47,13 +47,27 @@ export interface Party {
   destroy(): void;
 }
 
+/**
+ * fn でした操作の履歴だけを消す（20 件・40 件をこえて押し出された、履歴を残さない版の人がした、と同じ状態）。
+ * 「前の操作を元に戻しても、そのあとの、ほかの人の絵を巻きこまない」を確かめるため。
+ */
+export async function forgetHistory<T>(p: Party, fn: () => T): Promise<T> {
+  await p.settle();
+  const had = new Set(p.host.history.value.map((h) => h.id));
+  const r = fn();
+  await p.settle();
+  for (const h of p.host.history.value) if (!had.has(h.id)) p.hub.poke(p.roomId, `history/${h.id}`, null);
+  await p.settle();
+  return r;
+}
+
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
 /**
  * ホスト 1 人とゲスト n 人の部屋。uid は 'u0…'（ホスト）, 'u1…', 'u2…' の順に小さい。
  * join まで済ませる。
  */
-export async function party(guests = 1, opts: { latency?: number; join?: boolean } = {}): Promise<Party> {
+export async function party(guests = 1, opts: { latency?: number; join?: boolean; textKey?: (i: number) => string | null } = {}): Promise<Party> {
   const hub = new MemoryHub({ latency: opts.latency ?? 0 });
   const roomId = newRoomId();
   const adapters: CountingAdapter[] = [];
@@ -61,7 +75,7 @@ export async function party(guests = 1, opts: { latency?: number; join?: boolean
     const adapter = new CountingAdapter({ hub });
     adapters.push(adapter);
     const uid = `u${i}`.padEnd(16, 'x');
-    return openRoom({ adapter, roomId, uid, create: create ? { design: defaultDesign() } : undefined });
+    return openRoom({ adapter, roomId, uid, create: create ? { design: defaultDesign() } : undefined, textKey: opts.textKey?.(i) ?? null });
   };
   const host = mk(0, true);
   const settle = async (ms?: number) => {
