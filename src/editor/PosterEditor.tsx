@@ -98,7 +98,7 @@ export function PosterEditor(props: PosterEditorAllProps) {
       </div>
       <div class={s.edge} data-ed-part-of="edge" aria-hidden="true" />
       <div class={s.live} data-ed-part-of="live" data-on="0" aria-hidden="true" />
-      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} onBlockStyle={props.onBlockStyle} onSlotPick={props.onSlotPick} onAsk={props.onAsk} onEditText={props.onEditText} />
+      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} onBlockStyle={props.onBlockStyle} onSlotPick={props.onSlotPick} onSlotRemove={props.onSlotRemove} onAsk={props.onAsk} onEditText={props.onEditText} />
       <Cursors ctrl={ctrl} store={props.store} />
     </div>
   );
@@ -172,6 +172,7 @@ function Overlay({
   extraTools,
   onBlockStyle,
   onSlotPick,
+  onSlotRemove,
   onAsk,
   onEditText,
 }: {
@@ -180,6 +181,7 @@ function Overlay({
   extraTools?: PosterEditorAllProps['stickerTools'];
   onBlockStyle?: (b: BlockId) => void;
   onSlotPick?: (slot: SlotId) => void;
+  onSlotRemove?: (slot: SlotId) => void;
   onAsk?: PosterEditorProps['onAsk'];
   onEditText?: PosterEditorProps['onEditText'];
 }) {
@@ -203,6 +205,7 @@ function Overlay({
       {/* 〔使い方〕を開いているあいだは、選んだものの枠・帯を出さない（札と重なって読めなくなる。閉じれば元どおり） */}
       {tool === 'style' && !guide ? <StyleLayer ctrl={ctrl} v={v} /> : null}
       {ctrl.isFree(tool) && editable && !guide ? <BlockLayer ctrl={ctrl} v={v} onBlockStyle={onBlockStyle} onAsk={onAsk} onEditText={onEditText} /> : null}
+      {ctrl.isFree(tool) && editable && !guide ? <PictureLayer ctrl={ctrl} v={v} onSwap={onSlotPick} onRemove={onSlotRemove} /> : null}
       {(ctrl.slotHints.value || ctrl.affordances.value || ctrl.dragging.value) && editable && tool !== 'view' ? (
         <SlotHintLayer ctrl={ctrl} v={v} onSlotPick={onSlotPick} />
       ) : null}
@@ -541,6 +544,41 @@ function BlockLayer({
     );
   }
   return <>{out}</>;
+}
+
+/**
+ * 決まった場所（図の場所・タイトルの横・グループのマーク）に入っているイラストをクリックしたときの、小さい帯〔入れ替え〕〔外す〕。
+ * ブロックは今までどおり選ばれる（動かす・大きさ・文を直すは変わらない）。その上に、イラストのすぐ下へ足すだけ。
+ */
+function PictureLayer({ ctrl, v, onSwap, onRemove }: { ctrl: Controller; v: View; onSwap?: (slot: SlotId) => void; onRemove?: (slot: SlotId) => void }) {
+  const p = ctrl.picSlot.value;
+  if (!p || ctrl.touchBlock.value !== p.block || ctrl.picked.value || ctrl.sizing.value || ctrl.blockDrag.value || ctrl.divider.value || ctrl.dragging.value || ctrl.layoutOwner.value) return null;
+  if (!onSwap && !onRemove) return null;
+  const r = scr(v, p.rect);
+  const vp = ctrl.vp.value;
+  // すぐ下。入らなければ、すぐ上。タイトルのイラストは、すぐ下にタイトルの道具の帯が出るので、イラストの中に
+  const below = r.top + r.height + 8;
+  const top = p.block === 'title' ? Math.max(8, r.top + r.height / 2 - 21) : below + 44 <= vp.h - 8 ? below : Math.max(8, r.top - 50);
+  return (
+    <>
+      <div class={`${s.blockHover} ${s.blockTouch}`} data-ed-picture={p.slot} style={boxStyle(r)} />
+      <div class={`${s.tools} ${s.blockTools}`} data-ed-ui="" data-ed-pictools={p.slot} style={{ left: px(r.left + r.width / 2), top: px(top) }} ref={(el) => keepToolsInside(el)}>
+        {onSwap ? (
+          <button type="button" class={s.toolBtn} data-ed-pic-swap="" onClick={() => onSwap(p.slot)} title="このイラストを、別のイラストに入れ替える">
+            <Icon name="image" size={16} />
+            入れ替え
+          </button>
+        ) : null}
+        {onSwap && onRemove ? <span class={s.toolSep} aria-hidden="true" /> : null}
+        {onRemove ? (
+          <button type="button" class={`${s.toolBtn} ${s.toolDanger}`} data-ed-pic-remove="" onClick={() => onRemove(p.slot)} title="このイラストを外す">
+            <Icon name="close" size={16} />
+            外す
+          </button>
+        ) : null}
+      </div>
+    </>
+  );
 }
 
 function StickerLayer({

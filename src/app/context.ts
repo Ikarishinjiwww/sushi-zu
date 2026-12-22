@@ -18,6 +18,7 @@ import type { MissionId, SealedPack, SushiAvatar } from '../contracts/room.ts';
 import type { PackSource, PackStore, RoomLink, RoomStore } from '../contracts/store.ts';
 import { inviteUrl as makeInviteUrl, openPack, sealPack } from '../store/index.ts';
 import { blockedText, targetKey, type TextTarget } from './text/open.ts';
+import type { PressedSpot } from './text/pressed.ts';
 import { loadHelperFactory, loadProbe } from './seams.ts';
 import type { StickerTool } from './seams.ts';
 
@@ -80,7 +81,7 @@ export interface AppContextX extends AppContext {
   /** 入力中の文（path → 値。変えた欄だけ）。自分の画面のポスターにだけ映る */
   readonly textDraft: Signal<Record<string, TextValue>>;
   /** 「文を直す」を開く。タイトルは案を指定できる（なければ、いまポスターに出ている案） */
-  openText(block: BlockId, variant?: TitleVariantId, spot?: string | null): void;
+  openText(block: BlockId, variant?: TitleVariantId, spot?: Pick<PressedSpot, 'group' | 'text'> | null): void;
   closeText(): void;
   /** 舞台の測りものを受けとる（編集の舞台の onMetrics） */
   setMetrics(m: PosterMetrics | null): void;
@@ -284,7 +285,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   );
 
   // ───── 文を直す ─────
-  const openText = (block: BlockId, variant?: TitleVariantId, spot?: string | null): void => {
+  const openText = (block: BlockId, variant?: TitleVariantId, spot?: Pick<PressedSpot, 'group' | 'text'> | null): void => {
     const no = blockedText(store.textBlocked.peek());
     if (no) {
       toast({ text: no, tone: 'info' });
@@ -292,7 +293,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     }
     const title = block === 'title';
     const next: TextTarget = title
-      ? { block, variant: variant ?? store.design.peek().titleVariant, ...(variant ? {} : { whole: true }), panel: 'daimoku' }
+      ? { block, variant: variant ?? store.design.peek().titleVariant, ...(variant ? {} : { whole: true }), ...(spot ? { spot } : {}), panel: 'daimoku' }
       : { block, ...(spot ? { spot } : {}), panel: panel.peek() };
     const cur = textEdit.peek();
     // 同じ所をもう一度: 直しかけを消さない
@@ -440,6 +441,8 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
         trying.value = null;
         pickedPart.value = null;
         selectedSticker.value = null;
+        // 選んだブロックの道具の帯が、次のタブでもポスター（タイトル）を隠しつづけないように
+        editor.peek()?.clearSelection?.();
         // 作り直し 2: 舞台はどのタブでも全部さわれる（スタイルのタブだけ、文字の部分をクリックで選べる）
         tool.value = p === 'funiki' ? 'style' : 'free';
       });

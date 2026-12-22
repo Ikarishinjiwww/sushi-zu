@@ -81,7 +81,7 @@ export function DaimokuPanel({ isHost, onDecide }: { isHost: boolean; onDecide?:
     <PanelShell
       mission="daimoku"
       title="タイトルを決める"
-      goal="ポスターのタイトルを、3つの案から選びます"
+      goal="ポスターのタイトルを決めます"
       who={STEP_WHO.daimoku}
       guide={<Guide step="daimoku" isHost={isHost} />}
       data-testid="panel-daimoku"

@@ -479,7 +479,7 @@ function ThemeCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiRequest
   const skin = look && look.typeScale === undefined && look.figureMaxScale === undefined ? shapeOnly(d.theme, look.theme) : null;
   // 適用したあとも、名前は同じ言い方のまま
   const shown = skin ?? (applied && card.label === SHAPE_NAMES[figureSkinOf(d.theme)] ? figureSkinOf(d.theme) : null);
-  const pick: LookPick | null = !look ? null : skin ? shapePick(d.theme, skin, key, shapeName(skin, tall), shapeToast(skin, tall)) : { key, name: card.label || look.theme.name, look };
+  const pick: LookPick | null = !look ? null : skin ? shapePick(d.theme, skin, key, shapeName(skin, tall), shapeToast(d.theme, skin, tall)) : { key, name: card.label || look.theme.name, look };
   const hover = peekHandlers(
     ctx,
     () => pick,

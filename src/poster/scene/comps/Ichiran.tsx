@@ -10,7 +10,10 @@
  * data-group は、文を直す画面の欄のまとまりの名前（src/app/text/figure.ts の groupAt が返すものと同じ形）。
  */
 import type { ComponentChildren } from 'preact';
+import { useContext } from 'preact/hooks';
 import type { PlaceId, SceneCell, SceneKind, SceneNote, ScenePlace, SceneSay, SceneVoice } from '../../../contracts/content.ts';
+import type { FontId } from '../../../contracts/design.ts';
+import { Ctx } from '../../ctx.ts';
 import { FitLine, R } from '../../Rich.tsx';
 import { ArtSpot, Lines, SayLine, Tag, Voice } from '../parts.tsx';
 import type { CompProps } from '../parts.tsx';
@@ -46,11 +49,27 @@ function sayFit(says: readonly SceneSay[]): number {
   return Math.max(0.55, Math.min(1, ...says.map(room)));
 }
 
+/**
+ * 数字 1〜9 の、墨の高さ（字の大きさを 1 としたとき、ベースラインから上・下。どの太さでも足りる値）。
+ * 書体によって 0.72〜0.89 とちがうので、字の大きさでそろえると、番号の足が下の文字にかかる。墨の高さでそろえる。
+ */
+const DIGIT: Record<FontId, readonly [number, number]> = {
+  'noto-sans': [0.75, 0.02], 'zen-kaku': [0.72, 0.02], 'zen-maru': [0.72, 0.02], 'biz-udp': [0.83, 0.07], 'mplus-rounded': [0.75, 0.02],
+  shippori: [0.77, 0.02], 'zen-old-mincho': [0.75, 0.02], klee: [0.72, 0.04], yusei: [0.79, 0.02], dela: [0.75, 0.02],
+  'kaisei-decol': [0.8, 0.08], mochiy: [0.83, 0.08], 'line-seed': [0.8, 0.07], 'ibm-plex': [0.75, 0.02], 'noto-serif': [0.74, 0.04],
+  'kaisei-tokumin': [0.8, 0.08], 'zen-antique': [0.75, 0.02], 'shippori-antique': [0.75, 0.02], 'yuji-syuku': [0.69, 0.04], 'kiwi-maru': [0.77, 0.03],
+  'hachi-maru': [0.75, 0.13], potta: [0.8, 0.07], rocknroll: [0.82, 0.04], reggae: [0.82, 0.04], wdxl: [0.72, 0.02],
+  dotgothic: [0.83, 0.02], rampart: [0.8, 0.08],
+};
+/** 番号の墨の高さ（px）と、番号が行の中で取る高さ（上のあき 8・下の文字とのあき 12 を足したもの） */
+const inkOf = (portrait: boolean, tall: number) => (portrait ? 172 + Math.round(40 * tall) : 196);
+const NO_ROOM = 20;
+
 /** 行の数から見つもる高さ（px。ichiran.css の行の高さと同じ値）。見つもりは、行の上下の余白（--i-row）と、縦向きの注の行を決めるためだけに使う */
 const LH = { name: 54, things: 47, tag: 36, head: 48, line: 47, cellHead: 54, cellHeadAccent: 66, cellVoice: 52 };
-const kindH = (k: SceneKind, portrait: boolean) => {
+const kindH = (k: SceneKind, portrait: boolean, ink: number) => {
   const text = k.name.length * LH.name + k.things.length * LH.things;
-  return portrait ? Math.max(192, text + 6, k.voice.lines.length * 72) : text + 14 + k.voice.lines.length * 81;
+  return portrait ? Math.max(ink + NO_ROOM, text + 6, k.voice.lines.length * 72) : Math.max(ink + NO_ROOM, text + 14 + k.voice.lines.length * 81);
 };
 /** 場所の名前と説明の高さ（横向きの、流れの始まる所） */
 const ptextH = (p: ScenePlace) => p.name.length * 60 + p.sub.length * 40;
@@ -197,6 +216,8 @@ export function Ichiran({ block, h, portrait }: CompProps) {
   const zone = zones.find((z) => z.tone === 'accent') ?? zones[0];
   // カンバスが高いときは、番号と言葉と絵も大きくする（0 = 低い、1 = 高い）
   const tall = portrait ? Math.min(1, Math.max(0, (h - 1560) / 440)) : 0;
+  const ink = inkOf(portrait, tall);
+  const [up, down] = DIGIT[useContext(Ctx)!.theme.fonts.title] ?? [0.83, 0.13];
   // 絵: 高さのある行では名前の下に、項目 1 つぶんの低い行では名前の右に（縦向きでは、どれも列の右はしにそろえ、同じ大きさにする）
   const isBelow = (r: Row) => r.accent || r.kinds.length > 1;
   const artTate = 188 + Math.round(Math.min(36, Math.max(0, h - 1540) * 0.225));
@@ -205,7 +226,7 @@ export function Ichiran({ block, h, portrait }: CompProps) {
   const artOf = (r: Row) => (portrait ? (isBelow(r) ? artTate : besideTate(r.place)) : isBelow(r) ? (r.accent ? 248 : 350) : 200);
   // 縦向き: 区画の注は、流れの下に続けて足もとにそろえる。ひとことの行は、注が流れに重ならない高さまで
   const bandCell = band.length ? cellOf(band[band.length - 1]!) : undefined;
-  const bandKindH = Math.max(0, ...(band[band.length - 1]?.kinds ?? []).map((k) => kindH(k, true)));
+  const bandKindH = Math.max(0, ...(band[band.length - 1]?.kinds ?? []).map((k) => kindH(k, true, ink)));
   const noteTop = (pad: number) => pad + cellH(bandCell) + 18 + Math.max(0, ...bandNotes.map((n) => noteH(n, true))) + 18 - (bandKindH + pad * 2 + 3);
   const plainLines = Math.max(1, ...plainSay.map((s) => s.lines.length));
   // ①②③ のひとことは 72px。行がふえたら（1 行に並べて入らないので）、行の数で小さく
@@ -218,7 +239,7 @@ export function Ichiran({ block, h, portrait }: CompProps) {
     const max = portrait ? 18 : 20;
     for (let v = max; v > 7; v -= 1) {
       const kindsH = rows.reduce((a, r, i) => {
-        const own = r.kinds.reduce((b, k) => b + Math.max(kindH(k, portrait), portrait && !isBelow(r) && r.place.art ? artOf(r) : 0) + v * 2 + 3, 0);
+        const own = r.kinds.reduce((b, k) => b + Math.max(kindH(k, portrait, ink), portrait && !isBelow(r) && r.place.art ? artOf(r) : 0) + v * 2 + 3, 0);
         const side = portrait ? 0 : i === 0 && !isBelow(r) ? 166 + LH.tag + cellH(cellOf(r)) + v * 2 : 0;
         return a + Math.max(own, side);
       }, 0);
@@ -232,7 +253,7 @@ export function Ichiran({ block, h, portrait }: CompProps) {
   const flexible = new Set(rows.flatMap((r) => Array.from({ length: r.to - r.from }, (_, i) => r.from + i)));
   const tracks = Array.from({ length: tail - 1 }, (_, i) => (flexible.has(i + 1) ? 'minmax(0, auto)' : portrait && band.length && i + 1 === bandEnd - 1 ? `minmax(${Math.max(0, Math.round(noteTop(pad)))}px, max-content)` : 'max-content')).join(' ');
   return (
-    <div class="p-sc-i" data-o={portrait ? 'tate' : 'yoko'} style={{ gridTemplateRows: `${tracks} max-content max-content`, '--i-tall': String(tall), '--i-row': `${pad}px`, ...(portrait ? { '--i-say1': `${plainSize}px` } : { '--i-sayfit': String(Math.round(sayFit(says) * 1000) / 1000) }) }}>
+    <div class="p-sc-i" data-o={portrait ? 'tate' : 'yoko'} style={{ gridTemplateRows: `${tracks} max-content max-content`, '--i-tall': String(tall), '--i-ink': `${ink}px`, '--i-ink-em': String(Math.round((up + down) * 1000) / 1000), '--i-ink-up': String(Math.round((up / (up + down)) * 1000) / 1000), '--i-row': `${pad}px`, ...(portrait ? { '--i-say1': `${plainSize}px` } : { '--i-sayfit': String(Math.round(sayFit(says) * 1000) / 1000) }) }}>
       {band.length ? (
         <div class="p-sc-i-band" style={span(start(band), bandEnd)} />
       ) : null}

@@ -9,7 +9,7 @@ import { OWN_TITLE_PATH, type OwnTitle, type TextChange, type TextField, type Te
 import { packFor, textFields } from '../../content/index.ts';
 import { Badge, Button, Dialog, Icon, PanelSection, PanelShell } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
-import { EMPTY_OWN, blockedText, markHint, oneLine, problemOf, rowsRange, sameText, saveError, targetKey, tidy, type TextTarget } from './open.ts';
+import { EMPTY_OWN, blockedText, fieldOfText, markHint, oneLine, problemOf, rowsRange, sameText, saveError, targetKey, tidy, type TextTarget } from './open.ts';
 import { groupFields } from './figure.ts';
 import { blockLabel } from './names.ts';
 import { editOrientation } from '../../content/edits.ts';
@@ -57,14 +57,29 @@ export function TextEditor({ ctx, target }: { ctx: AppContextX; target: TextTarg
   }, [base, edits, orientation, own, target]);
   const shape = packFor(base, orientation).blocks[target.block];
   const groups = useMemo(() => groupFields(fields, shape), [fields, shape]);
-  // 図の中の部分を押してから開いたら、そのまとまりを開いて、見える所まで送る
+  // ポスターの文を押してから開いたら、その欄を開いて、見える所まで送り、カーソルを入れる
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!target.spot) return;
-    const el = list.current?.querySelector<HTMLElement>(`[data-group="${target.spot}"]`);
-    if (!el) return;
+    const { group, text } = target.spot;
+    const g = groups.find((x) => x.key === group);
+    const el = group ? list.current?.querySelector<HTMLElement>(`[data-group="${group}"]`) : null;
+    // 押した文字の欄（同じまとまりの中を先に）。見つからなければ、まとまりのはじめまで
+    const hit = fieldOfText(g?.fields ?? fields, text);
+    const box = hit ? [...(list.current?.querySelectorAll<HTMLElement>('[data-path]') ?? [])].find((x) => x.dataset.path === hit.path) : null;
     if (el instanceof HTMLDetailsElement) el.open = true;
-    const t = setTimeout(() => el.scrollIntoView({ block: 'start' }), 30);
+    const fold = box?.closest('details');
+    if (fold) fold.open = true;
+    const t = setTimeout(() => {
+      el?.scrollIntoView({ block: 'start' });
+      if (!box) return;
+      // 押した行の欄に、カーソルを入れる（協力者の言葉は変えられないので、見える所まで送るだけ）
+      const at = Array.isArray(hit!.value) ? Math.max(0, hit!.value.findIndex((l) => fieldOfText([{ value: l }], text))) : 0;
+      const input = [...box.querySelectorAll('textarea')][at] ?? box.querySelector('textarea');
+      input?.focus({ preventScroll: true });
+      box.scrollIntoView({ block: 'nearest' });
+      input?.scrollIntoView({ block: 'nearest' });
+    }, 30);
     return () => clearTimeout(t);
   }, [target]);
   // 横と縦で文がちがう欄は、いま見えている向きにだけ入る

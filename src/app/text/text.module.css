@@ -17,6 +17,8 @@
   color: var(--ui-ink-2);
 }
 .field {
+  /* 押した文字の欄まで送るとき、上の境目と下のボタンにくっつかないように */
+  scroll-margin: 16px 0 24px;
   display: flex;
   flex-direction: column;
   gap: 6px;

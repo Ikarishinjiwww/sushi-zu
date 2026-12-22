@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { TextField } from '../../contracts/edits.ts';
 import { didText } from '../room/events.ts';
 import { groupFields } from './figure.ts';
-import { markHint, oneLine, problemOf, rowsRange, tidy } from './open.ts';
+import { fieldOfText, markHint, oneLine, problemOf, rowsRange, tidy } from './open.ts';
 
 const f = (path: string, label = '', original: string | string[] = 'x'): TextField => ({ path, label, value: original, original, edited: false, maxChars: 10, maxLines: 8, voice: false, voiceLines: [] });
 
@@ -42,5 +42,19 @@ describe('文を直す', () => {
   it('お知らせの文', () => {
     expect(didText('「問い」の文を変更')).toBe('「問い」の文を変更しました');
     expect(didText('「問い」の文をもとに戻す')).toBe('「問い」の文をもとに戻しました');
+  });
+});
+
+describe('押した文字から欄を探す', () => {
+  const list = [f('a/heading', '', ['見出しの一行目', '二行目']), f('a/items/0/text', '', '**強い**ところと{Aさん}の話。二行目もある')];
+  it('同じ行を先に。無ければ、その文字をふくむ欄。印と呼び名は見ない', () => {
+    expect(fieldOfText(list, '二行目')?.path).toBe('a/heading');
+    expect(fieldOfText(list, '強い')?.path).toBe('a/items/0/text');
+    expect(fieldOfText(list, 'ところと')?.path).toBe('a/items/0/text');
+    expect(fieldOfText(list, 'どこにも無い')).toBeNull();
+  });
+  it('1 字だけ・文字なしは決めない', () => {
+    expect(fieldOfText(list, '一')).toBeNull();
+    expect(fieldOfText(list, null)).toBeNull();
   });
 });

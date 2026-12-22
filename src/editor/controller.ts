@@ -269,6 +269,8 @@ export function createController(getProps: () => PosterEditorProps) {
   const selected = signal<string | null>(null);
   /** 選んでいるブロック（クリック・タップで選ぶ。道具の帯が出る） */
   const touchBlock = signal<BlockId | null>(null);
+  /** 選んだブロックの中で、クリックした「決まった場所のイラスト」。ブロックの選択はそのままで、イラストの小さい帯を足すだけ */
+  const picSlot = signal<{ slot: SlotId; block: BlockId; rect: Rect } | null>(null);
   /** ポインタがのっているブロック（うすい枠・札・つまみを出す） */
   const hoverBlock = signal<BlockId | null>(null);
   const sizing = signal<SizingView | null>(null);
@@ -2246,6 +2248,7 @@ export function createController(getProps: () => PosterEditorProps) {
       if (w.kind === 'block' || w.kind === 'grip' || w.kind === 'corner') {
         // クリック（引かない）= ブロックを選ぶ。スタイルのときは、その部分も選ぶ
         touchBlock.value = w.block;
+        picSlot.value = w.kind === 'block' ? picAt(w.block, lx, ly) : null;
         select(null);
         if (w.kind === 'block' && w.pick) pick(lx + rect.left, ly + rect.top);
         return;
@@ -2262,6 +2265,30 @@ export function createController(getProps: () => PosterEditorProps) {
       return;
     }
     if (t === 'stickers' && w.kind === 'empty') select(null);
+  }
+
+  /** 決まった場所に入っているイラストの四角（ポスター座標）。同じブロックの中だけ */
+  function picRect(block: BlockId, slot: SlotId): Rect | null {
+    if (!renderDesign.peek().slots[slot]) return null;
+    const e = posterEl()?.querySelector(`[data-block="${block}"] [data-slot="${slot}"]`);
+    const r = e ? clientRectToPoster(e.getBoundingClientRect()) : null;
+    return r && r.w > 1 && r.h > 1 ? r : null;
+  }
+  /** その点（舞台の中の px）にある、決まった場所のイラスト。協力者のマークは文字の中の小さな印なので、対象にしない */
+  function picAt(block: BlockId, lx: number, ly: number): { slot: SlotId; block: BlockId; rect: Rect } | null {
+    refreshRect();
+    const p = toPoster(lx, ly);
+    for (const slot of ['hero', 'group', 'place:self', 'place:screen', 'place:beyond'] as const) {
+      const r = picRect(block, slot);
+      if (r && p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h) return { slot, block, rect: r };
+    }
+    return null;
+  }
+  function clearSelection() {
+    if (gesture.k !== 'none') return;
+    select(null);
+    touchBlock.value = null;
+    picSlot.value = null;
   }
 
   function pick(clientX: number, clientY: number) {
@@ -3032,6 +3059,28 @@ export function createController(getProps: () => PosterEditorProps) {
         measureTargets();
       }, 60);
     });
+    // イラストの帯: 別のブロックを選んだ・外したら消す。図の大きさやスタイルが変わったら、場所を測り直す
+    let picTimer: ReturnType<typeof setTimeout> | null = null;
+    const stopPic = effect(() => {
+      const sel = touchBlock.value;
+      void metrics.value;
+      void renderDesign.value;
+      const cur = picSlot.peek();
+      if (picTimer) clearTimeout(picTimer);
+      if (!cur) return;
+      if (sel !== cur.block) {
+        picSlot.value = null;
+        return;
+      }
+      picTimer = setTimeout(() => {
+        const now = picSlot.peek();
+        if (destroyed || !now) return;
+        refreshRect();
+        const r = picRect(now.block, now.slot);
+        if (!r) picSlot.value = null;
+        else if (!sameJson(r, now.rect)) picSlot.value = { ...now, rect: r };
+      }, 80);
+    });
     const stopDrag = effect(() => {
       updateDropGhost(dragRef.value?.value ?? null);
     });
@@ -3093,6 +3142,8 @@ export function createController(getProps: () => PosterEditorProps) {
       stopPicked();
       stopDrag();
       stopTargets();
+      stopPic();
+      if (picTimer) clearTimeout(picTimer);
       stopGuide();
       if (targetTimer) clearTimeout(targetTimer);
       if (demoTimer) clearTimeout(demoTimer);
@@ -3117,6 +3168,7 @@ export function createController(getProps: () => PosterEditorProps) {
       const l = local(clientX, clientY);
       return slotAtLocal(l.x, l.y);
     },
+    clearSelection,
     view: () => view.peek(),
     toClient(x: number, y: number) {
       refreshRect();
@@ -3318,6 +3370,7 @@ export function createController(getProps: () => PosterEditorProps) {
     lifted,
     selected,
     touchBlock,
+    picSlot,
     hoverBlock,
     sizing,
     others,

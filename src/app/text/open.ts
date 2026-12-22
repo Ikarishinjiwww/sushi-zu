@@ -12,8 +12,8 @@ export interface TextTarget {
   variant?: TitleVariantId;
   /** タイトルのブロックから開いた（発表者・所属の欄も出す） */
   whole?: boolean;
-  /** 結果の図のとき、押していた部分のまとまり（figure.ts の key）。そこを開いて見せる */
-  spot?: string;
+  /** ポスターで押していた所。group = 結果の図のまとまり（figure.ts の key）、text = 押した文字。その欄を開いて見せる */
+  spot?: { group: string | null; text: string | null };
   /** どのタブから開いたか（タブを移ったら閉じる。直しかけがあれば、たずねる） */
   panel: MissionId;
 }
@@ -22,6 +22,17 @@ export interface TextTarget {
 export const targetKey = (t: Pick<TextTarget, 'block' | 'variant'>): string => (t.block === 'title' && t.variant ? `title/${t.variant}` : t.block);
 
 export const sameText = (a: TextValue | undefined, b: TextValue | undefined): boolean => JSON.stringify(a) === JSON.stringify(b);
+
+/** 描かれた文字と比べるための形（** の印と、呼び名に置きかわる {A} を取る） */
+const plain = (s: string): string => s.replace(/\*\*/g, '').replace(/\{[ABC](?:さん)?\}/g, '\u0000').replace(/_([^_]+)_/g, '$1');
+
+/** ポスターで押した文字が入っている欄（無ければ null）。1 字だけの文字（番号など）は、どの欄か決められない */
+export function fieldOfText<F extends Pick<TextField, 'value'>>(fields: readonly F[], text: string | null): F | null {
+  const t = (text ?? '').trim();
+  if (Array.from(t).length < 2) return null;
+  const has = (f: F, ok: (line: string) => boolean) => (Array.isArray(f.value) ? f.value : [f.value]).some((l) => ok(plain(l)));
+  return fields.find((f) => has(f, (l) => l.trim() === t)) ?? fields.find((f) => has(f, (l) => l.includes(t))) ?? null;
+}
 
 /** 改行を取る（行は、欄を分けて表す） */
 export const oneLine = (s: string): string => s.replace(/\s*[\r\n]+\s*/g, '');

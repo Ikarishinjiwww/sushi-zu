@@ -333,8 +333,10 @@ export interface PosterEditorProps {
   affordances?: boolean;
   /** 空いている「絵を置ける場所」に点線の枠と「＋」を出す */
   slotHints?: boolean;
-  /** 点線の枠（絵を置ける場所）が押された */
+  /** 点線の枠（絵を置ける場所）が押された。イラストが入っている場所の〔入れ替え〕も、同じ窓を開く */
   onSlotPick?: (slot: SlotId) => void;
+  /** 決まった場所に入っているイラストの〔外す〕が押された */
+  onSlotRemove?: (slot: SlotId) => void;
   /** ブロックの道具の帯の〔スタイル〕が押された */
   onBlockStyle?: (block: BlockId) => void;
   /**
@@ -362,4 +364,6 @@ export interface PosterEditorHandle {
    * ここが SlotId を返したら、ステッカーにせずに、その場所に入れる（store.setSlot）。無ければ null
    */
   slotAt?(clientX: number, clientY: number): SlotId | null;
+  /** 選んでいるブロック・イラストを、選んでいない状態に戻す（タブを替えたとき。道具の帯がポスターを隠しつづけないように） */
+  clearSelection?(): void;
 }

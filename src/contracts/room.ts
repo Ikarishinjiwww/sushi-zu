@@ -66,7 +66,7 @@ export type MissionId = 'lobby' | 'daimoku' | 'narabe' | 'funiki' | 'sushi' | 's
 
 export const MISSIONS: { id: MissionId; name: string; minutes: number; goal: string }[] = [
   { id: 'lobby', name: '集合', minutes: 2, goal: 'メンバーがそろうのを待ちます' },
-  { id: 'daimoku', name: 'タイトル', minutes: 4, goal: 'ポスターのタイトルを、3つの案から選びます' },
+  { id: 'daimoku', name: 'タイトル', minutes: 4, goal: 'ポスターのタイトルを決めます' },
   { id: 'narabe', name: 'レイアウト', minutes: 8, goal: '用紙の向きと、ブロックの並びを決めます' },
   { id: 'funiki', name: 'スタイル', minutes: 10, goal: '色やフォントなど、全体のスタイルを決めます' },
   { id: 'sushi', name: 'イラスト', minutes: 10, goal: 'イラストを用意して、ポスターに置きます' },

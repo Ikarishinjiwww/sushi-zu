@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import type { AiRequest, AiTarget } from '../contracts/ai.ts';
 import type { ContentPack } from '../contracts/content.ts';
 import { THEME_ENUMS, figureSkinOf } from '../contracts/design.ts';
-import type { ThemeTokens } from '../contracts/design.ts';
+import type { FigureSkin, ThemeTokens } from '../contracts/design.ts';
 import { LAYOUT_PRESETS } from '../presets/layouts.ts';
 import { THEMES } from '../presets/themes.ts';
 import { party } from '../store/testkit.ts';
@@ -145,6 +145,53 @@ describe('図の形（スキン）', () => {
         }
       }
     }
+  });
+
+  it('練習の部屋で出た言葉: 図の描き方は形の案、大きさ・場所は配置、絵がほしいは絵', () => {
+    const plan = (text: string, id: string, portrait: boolean, block?: string) =>
+      mockPlan({ request: { text, target: 'auto', about: block ? { block } : null }, design: { orientation: portrait ? 'portrait' : 'landscape', theme: THEMES.find((t) => t.id === id)! } });
+    const shapes: [string, FigureSkin][] = [
+      ['図をマンガのコマ割りみたいにしてほしい', 'fukidashi'],
+      ['図をコマ割りに', 'fukidashi'],
+      ['図を手書きっぽく', 'fusen'],
+      ['図の数字を大きく', 'kappan'],
+      ['数字の一覧みたいな図にして', 'kappan'],
+      ['図を付箋みたいに', 'fusen'],
+      ['図をふきだしにして', 'fukidashi'],
+      ['図を手描きっぽく', 'fusen'],
+      ['図をドット絵みたいに', 'mado'],
+      ['図を枠で囲んで', 'waku'],
+    ];
+    for (const portrait of [false, true]) {
+      // プレーンは大きな数字、レモンスカッシュはふきだし、ノートはふせん
+      for (const id of ['shirokuro', 'lemon', 'note']) {
+        const now = THEMES.find((t) => t.id === id)!.figure!.skin;
+        for (const [text, want] of shapes) {
+          const p = plan(text, id, portrait);
+          const got = p.themes.map((t) => t.tokens.figure!.skin);
+          expect(p.kind, text).toBe('themes');
+          expect(got, text).toHaveLength(3);
+          if (want === now) {
+            expect(got, text).not.toContain(want);
+            expect(p.say, text).toBe(`今の図が「${shapeName(want, portrait)}」です`);
+          } else {
+            expect(got[0], text).toBe(want);
+            expect(p.themes[0]!.label).toBe(shapeName(want, portrait));
+          }
+          // 図の形だけが変わる
+          for (const t of p.themes) expect({ ...t.tokens, figure: 0 }).toEqual({ ...plan(text, id, portrait).themes[0]!.tokens, figure: 0 });
+        }
+      }
+      for (const text of ['図を大きく', '図をもっと小さく', '図を大きくして上に', '図を枠いっぱいに大きく']) expect(plan(text, 'shirokuro', portrait).kind, text).toBe('arrange');
+      expect(plan('もっと上に', 'shirokuro', portrait, 'kekka').kind).toBe('arrange');
+      for (const text of ['マンガみたいな絵を描いて', '図の横にイラストを置きたい', 'ドット絵でえび', 'お茶の写真みたいな絵']) expect(plan(text, 'shirokuro', portrait).kind, text).toBe('art');
+    }
+  });
+
+  it('台本も、同じ言葉を同じ形に向ける', () => {
+    const s = readerSystem([]);
+    for (const w of ['図をマンガのコマ割りに', '図を手書きっぽく', '数字の一覧みたいな図に', '"図の数字を大きく" is a wish for the form with giant numerals', '付箋・手書き → "fusen"', 'マンガ・コマ・ふきだし → "fukidashi"', '数字・一覧・リスト → "kappan"']) expect(s).toContain(w);
+    expect(s).not.toContain('may be the current one, unless they named it');
   });
 
   it('形の名前は、画面（図の形の欄）と同じ。横も縦も', () => {

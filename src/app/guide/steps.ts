@@ -29,7 +29,7 @@ export const STEPS: readonly StepInfo[] = [
     no: 2,
     name: 'タイトル',
     heading: 'タイトルを決める',
-    line: 'ポスターのタイトルを、3つの案から選びます',
+    line: 'ポスターのタイトルを決めます',
     who: '投票で選び、ホストが決定します',
     minutes: 4,
   },

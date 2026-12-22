@@ -124,23 +124,37 @@ function slightlyOff(hex: string): string {
 
 const HINTS = ['紙と文字に色味を加えて、やわらかく', '見出しに目がいくように、ほかを控えめに', '協力者の言葉が目立つように、背景を落ち着かせて'];
 
-/** 図の描き方だけのたのみなら、当てる形 3 つ（練習用。本物は読みとり役が読む）。構図のちがうもの（横は列・一覧・コマ、縦は一覧・コマ）が、いまの形と合わせてそろうように組む */
-function skinWish(s: Situation): FigureSkin[] | null {
+/** 図の描き方だけのたのみなら、言葉が指している形（練習用。本物は読みとり役が読む）。無ければ null */
+function pointedSkin(s: Situation): FigureSkin | null {
   const text = s.request?.text ?? '';
   if (!/図/.test(text) && s.request?.about?.block !== 'kekka') return null;
-  const near: [RegExp, FigureSkin[]][] = [
-    [/ふせん|付箋|手づくり|手作り/, ['fusen', 'kappan', 'fukidashi']],
-    [/ふきだし|吹き出し|まんが|マンガ|漫画|やわらか|かわい|ポップ/, ['fukidashi', 'fusen', 'kappan']],
-    [/大きな数字|活字|新聞|しんぶん|一覧/, ['kappan', 'waku', 'fukidashi']],
-    [/ウィンドウ|窓|ゲーム/, ['mado', 'kappan', 'fukidashi']],
-    [/ひかり|ネオン|光/, ['akari', 'kappan', 'fukidashi']],
-    [/静か|しずか|わく|枠|落ち着|かたい|四角/, ['kappan', 'waku', 'fukidashi']],
+  // 絵や写真がほしい（「図の横にイラスト」「マンガみたいな絵を描いて」）は、図の描き方ではない。「ドット絵みたいに」の絵は、描き方の名前
+  if (/イラスト|写真|絵|描いて|画風/.test(text.replace(/(ドット|切り|ちぎり)絵/g, ''))) return null;
+  const words: [RegExp, FigureSkin][] = [
+    [/ふせん|付箋|手書き|手がき|手描き|手づくり|手作り|メモ/, 'fusen'],
+    [/ふきだし|吹き出し|コマ|まんが|マンガ|漫画|やわらか|かわい|ポップ/, 'fukidashi'],
+    [/数字|番号|一覧|リスト|活字|新聞|しんぶん/, 'kappan'],
+    [/ウィンドウ|ウインドウ|窓|ゲーム|ドット/, 'mado'],
+    [/ひかり|ひかる|ネオン|光/, 'akari'],
   ];
-  const trio = near.find(([re]) => re.test(text))?.[1];
-  if (!trio) return null;
-  // いまと同じ形は、押しても変わらないので出さない
-  const now = s.design?.theme?.figure?.skin;
-  return [...new Set<FigureSkin>([...trio, 'waku', 'fusen'])].filter((k) => k !== now).slice(0, 3);
+  const hit = words.find(([re]) => re.test(text))?.[1];
+  if (hit) return hit;
+  // 大きさ・場所のことを言っていれば配置（「枠いっぱいに大きく」など）
+  if (/大き|小さ|上に|下に|左|右|となり|隣|並べ|収ま|目立/.test(text)) return null;
+  if (/わく|枠/.test(text)) return 'waku';
+  return /静か|しずか|落ち着|かたい|四角/.test(text) ? 'kappan' : null;
+}
+
+const nowSkin = (s: Situation): FigureSkin | undefined => s.design?.theme?.figure?.skin;
+
+/**
+ * 当てる形 3 つ: 言葉が指した形が先頭。あとは、構図のちがうもの（横は列・一覧・コマ、縦は一覧・コマ）が、いまの形と合わせてそろう順。
+ * いまと同じ形は、押しても変わらないので出さない。
+ */
+function skinWish(s: Situation): FigureSkin[] | null {
+  const hit = pointedSkin(s);
+  if (!hit) return null;
+  return [...new Set<FigureSkin>([hit, 'kappan', 'fukidashi', 'waku', 'fusen'])].filter((k) => k !== nowSkin(s)).slice(0, 3);
 }
 
 /** 形ごとの、見て分かるちがい（練習用の説明の文）。縦向きは、ふきだしだけがコマで、ほかは一覧（線と飾りだけが変わる） */
@@ -165,7 +179,7 @@ function lookPlan(s: Situation): DirectorPlan {
       typeScale: 0,
       figureMaxScale: 0,
     }));
-    return fullPlan({ kind: 'themes', say: '図の描き方を3通りに変えました', themes, art: [], choices: [] });
+    return fullPlan({ kind: 'themes', say: pointedSkin(s) === nowSkin(s) ? `今の図が「${skinName(nowSkin(s)!, tate)}」です` : '図の描き方を3通りに変えました', themes, art: [], choices: [] });
   }
   const text = s.request?.text ?? '';
   const current = (s.design?.theme ?? strip(THEMES[0])) as Tokens;
@@ -378,9 +392,10 @@ export function mockPlan(s: Situation): DirectorPlan {
   }
   if (target === 'auto') {
     // 鍵が無くても画面を動かせるように、言葉で振り分ける（本物は読みとり役が決める）
-    if (/イラスト|絵|描|画風/.test(text) || namedStyle(text) || s.request?.about?.assetId) return artPlan(s);
-    if (/アドバイス/.test(text)) return advicePlan(s);
+    // 図の描き方の願いは、「マンガ」「ドット」が画風の名前でもあるので、絵より先に見る
     if (skinWish(s)) return lookPlan(s);
+    if (/イラスト|写真|絵|描|画風/.test(text) || namedStyle(text) || s.request?.about?.assetId) return artPlan(s);
+    if (/アドバイス/.test(text)) return advicePlan(s);
     if (/大き|小さ|目立|並|となり|配置|余|はみ|収ま/.test(text) || s.request?.about?.block) return arrangePlan(s);
     if (!text.trim() || /アドバイス|どう|足りない/.test(text)) return advicePlan(s);
     return lookPlan(s);
