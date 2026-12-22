@@ -1,5 +1,5 @@
 /**
- * すしの仲間たち（8 種）。
+ * すしの仲間たち（8 種 + ホストだけのシャリ）。
  * ふだんは、つやのある立体のキャラクターの絵（public/ui/sushi/<kind>.webp、256px・透明つき）を出す。
  * 絵が読めないとき（回線・置き場所のちがい）は、ここに描いてある SVG を代わりに出す（落とさない・空にしない）。
  */
@@ -23,6 +23,8 @@ export const SUSHI_COLORS: Record<SushiAvatar, { bg: string; fg: string }> = {
   salmon: { bg: '#ffc4a8', fg: '#2a2f45' },
   ika: { bg: '#8ec9ff', fg: '#2a2f45' },
   anago: { bg: '#d9b48c', fg: '#2a2f45' },
+  // 白いシャリ。名札は、白いポスターの上でも形が見えるように、ごくうすい灰
+  shari: { bg: '#e2e6ee', fg: '#2a2f45' },
 };
 
 type Face = 'smile' | 'open' | 'happy' | 'sparkle' | 'calm' | 'wink' | 'oh' | 'cool';
@@ -226,6 +228,17 @@ function Art({ kind }: { kind: SushiAvatar }) {
           <path d="M16 27.4l2.6 4.4M26 25.2l2.4 4.6M36 24.8l2.2 4.6M46 26.2l2 4.4" stroke="#5a341b" stroke-width="1.8" stroke-linecap="round" />
           <path d="M13 29.5c6-4 15-6 25-5.6" stroke="#f1c79a" stroke-width="2" fill="none" stroke-linecap="round" opacity=".75" />
         </Nigiri>
+      );
+    case 'shari':
+      // ネタの無い、シャリだけ（ホストだけのアバター）。まんなかがふっくら高い、にぎりの形
+      return (
+        <>
+          <path d="M9 42c0-12 9.5-19 23-19s23 7 23 19c0 9.5-8 13.5-23 13.5S9 51.5 9 42z" fill="#ffffff" stroke={INK} stroke-width="2.4" stroke-linejoin="round" />
+          <path d="M14 49.6c4 2.8 10 3.8 18 3.8s14-1 18-3.8" stroke={RICE_SHADE} stroke-width="2.6" fill="none" stroke-linecap="round" />
+          {/* 米粒 */}
+          <path d="M19 33.5l3-2.4M27.5 29.4l3.6-1.2M37 28.6l3.6 1.2M45 32.6l2.6 2.6M33 34.2l3.4-.6M24.6 36.2l3-1.6M42 37l3 1.4" stroke="#d9d4c8" stroke-width="2.2" fill="none" stroke-linecap="round" />
+          <FaceMarks kind="smile" y={43.5} />
+        </>
       );
   }
 }

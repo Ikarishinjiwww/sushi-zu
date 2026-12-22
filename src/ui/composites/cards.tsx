@@ -67,7 +67,7 @@ export function ThemeCard({ name, hint, preview, orientation = 'landscape', tryi
   return (
     <div class={cx(s.theme, trying && s.themeTrying, compact && s.themeCompact, cls)} data-testid="theme-card">
       <div class={s.themeBox}>
-        <button type="button" class={s.themeThumb} aria-pressed={trying ? 'true' : 'false'} aria-label={`${name}をプレビュー`} onClick={onTry} data-guide={tryGuide}>
+        <button type="button" class={s.themeThumb} aria-pressed={trying ? 'true' : 'false'} aria-label={applied ? `${name}（今のスタイル）` : `${name}に変更`} onClick={onTry} data-guide={tryGuide}>
           <MiniSheet orientation={orientation}>{preview}</MiniSheet>
           {busy && (
             <span class={s.themeBusy} aria-hidden="true" data-testid="theme-busy">
@@ -168,10 +168,12 @@ export interface VoteCardProps {
   voteGuide?: string;
   /** 小さな形（低い画面で 3 枚が見えるように）: 票の数とボタンを 1 段にまとめる */
   compact?: boolean;
+  /** 投票を閉じる（決まっているあいだ）。投票のボタンを出さない（票の数は残す） */
+  voteClosed?: boolean;
   class?: string;
 }
 
-export function VoteCard({ kind, preview, voters, total, voted, onVote, onTry, trying, onDecide, decided, compact, decideGuide = 'decide-title', voteGuide = 'vote', class: cls }: VoteCardProps) {
+export function VoteCard({ kind, preview, voters, total, voted, onVote, onTry, trying, onDecide, decided, compact, voteClosed, decideGuide = 'decide-title', voteGuide = 'vote', class: cls }: VoteCardProps) {
   const count = voters.length > 0 ? `${voters.length}票（${total}人中）` : 'まだ投票がありません';
   return (
     <Card
@@ -207,7 +209,7 @@ export function VoteCard({ kind, preview, voters, total, voted, onVote, onTry, t
               これに決定
             </Button>
           )}
-          <Button
+          {!voteClosed && <Button
             size="sm"
             variant="plain"
             icon={voted ? 'check' : 'vote'}
@@ -215,11 +217,11 @@ export function VoteCard({ kind, preview, voters, total, voted, onVote, onTry, t
             disabled={decided}
             data-guide={voted ? undefined : voteGuide}
             class={voted ? s.votedBtn : undefined}
-            title={voted && !decided ? '押すと取り消します' : undefined}
-            aria-label={voted && !decided ? '投票済み（押すと取り消します）' : undefined}
+            title={voted && !decided ? 'クリックで取り消し' : undefined}
+            aria-label={voted && !decided ? '投票済み（クリックで取り消し）' : undefined}
           >
             {voted ? '投票済み' : '投票する'}
-          </Button>
+          </Button>}
         </>
       }
       data-testid="vote-card"

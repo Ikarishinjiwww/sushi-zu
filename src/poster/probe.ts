@@ -12,6 +12,7 @@
 import { h, render as preactRender } from 'preact';
 import type { ContentPack } from '../contracts/content.ts';
 import { TYPE_SCALE } from '../contracts/design.ts';
+import { whenCalm } from './calm.ts';
 import type { DesignState } from '../contracts/design.ts';
 import type { PosterAssets, PosterMetrics, PosterProbe } from '../contracts/poster.ts';
 import { FONTS } from './fonts.ts';
@@ -231,6 +232,7 @@ export async function rasterize(root: HTMLElement, width: number, embedFonts = t
     const outW = Math.max(16, Math.min(8000, Math.round(width)));
     const outH = Math.round((outW * H) / W);
     const fonts = embedFonts ? await fontCss(root) : '';
+    await whenCalm();
     const clone = root.cloneNode(true) as HTMLElement;
     clone.querySelectorAll('.p-spill').forEach((n) => n.remove());
     clone.removeAttribute('data-measuring');
@@ -244,6 +246,7 @@ export async function rasterize(root: HTMLElement, width: number, embedFonts = t
     const img = new Image();
     img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
     await img.decode();
+    await whenCalm();
     const canvas = document.createElement('canvas');
     canvas.width = outW;
     canvas.height = outH;
@@ -321,6 +324,9 @@ export function createPosterProbe(): PosterProbeEx {
 
   /** 描いて、書体が読めて fit が落ち着くまで待つ。打ち切られたら null */
   const settle = async (design: DesignState, pack: ContentPack, assets: PosterAssets, job: Job): Promise<PosterMetrics | null> => {
+    // 舞台を手で動かしているあいだは、描きはじめない
+    await whenCalm();
+    if (job.cancelled) return null;
     const el = ensureHost();
     if (!el) return null;
     const my = (token += 1);
@@ -486,12 +492,20 @@ const THUMB_MAX = 40;
 const thumbs = new Map<string, string>();
 const thumbPending = new Map<string, Promise<string | null>>();
 
+/** 内容包の中身の要約（同じ参照なら計算し直さない）。名前だけでは、道具の中で文を直しても古い絵のままになる */
+const packHashes = new WeakMap<object, string>();
+function packHash(pack: ContentPack): string {
+  let h = packHashes.get(pack);
+  if (h === undefined) packHashes.set(pack, (h = stableHash(pack)));
+  return h;
+}
+
 /**
- * デザインの小さな絵（object URL）。同じ (design, 内容包の名前, 幅) には同じ URL を返す。
+ * デザインの小さな絵（object URL）。同じ (design, 内容包の中身, 幅) には同じ URL を返す。
  * 最近使った 40 枚まで覚え、あふれた分は URL を破棄する。作れなければ null（覚えない）。
  */
 export function thumbUrl(design: DesignState, pack: ContentPack, width = 480): Promise<string | null> {
-  const key = stableHash({ d: design, p: pack?.name ?? '', k: pack?.kind ?? '', w: Math.round(width) });
+  const key = stableHash({ d: design, p: pack ? packHash(pack) : '', w: Math.round(width) });
   const hit = thumbs.get(key);
   if (hit) {
     thumbs.delete(key);

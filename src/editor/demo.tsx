@@ -41,7 +41,7 @@ const store: RoomStoreX = openRoom({ adapter: createAdapter(link), roomId: link.
 const packs = createPackStore({ dummyUrl: new URL('../packs/dummy.json', location.href).href });
 void packs.init();
 
-const tool = signal<EditorTool>((['layout', 'stickers', 'style', 'view'] as const).find((t) => t === q.get('tool')) ?? 'layout');
+const tool = signal<EditorTool>((['free', 'layout', 'stickers', 'style', 'view'] as const).find((t) => t === q.get('tool')) ?? 'free');
 const distance = signal<ViewDistance>('fit');
 const preview = signal<PreviewPatch | null>(null);
 const dragAsset = signal<{ assetId: string; clientX: number; clientY: number } | null>(null);
@@ -50,6 +50,8 @@ const picked = signal<PickedPart | null>(null);
 const selected = signal<string | null>(null);
 const handle = signal<PosterEditorHandleX | null>(null);
 const mounted = signal(true);
+const afford = signal(q.get('afford') === '1');
+const slotHints = signal(q.get('slots') === '1');
 
 // ── 見本の絵（コードで描いた PNG）
 function drawPng(w: number, h: number, paint: (c: CanvasRenderingContext2D) => void): string {
@@ -147,6 +149,8 @@ void boot();
 declare global {
   interface Window {
     __editor: {
+      afford: typeof afford;
+      slotHints: typeof slotHints;
       handle: () => PosterEditorHandleX | null;
       store: RoomStoreX;
       tool: typeof tool;
@@ -161,7 +165,7 @@ declare global {
     };
   }
 }
-window.__editor = { handle: () => handle.peek(), store, tool, distance, preview, dragAsset, metrics, picked, selected, mounted, uid };
+window.__editor = { afford, slotHints, handle: () => handle.peek(), store, tool, distance, preview, dragAsset, metrics, picked, selected, mounted, uid };
 
 const bar: CSSProperties = {
   display: 'flex',
@@ -249,7 +253,7 @@ function Controls() {
   return (
     <div style={bar} data-demo-bar="">
       <b>道具</b>
-      {(['view', 'layout', 'stickers', 'style'] as const).map((t) => (
+      {(['view', 'free', 'style', 'layout', 'stickers'] as const).map((t) => (
         <button key={t} style={btn(tool.value === t)} data-tool-btn={t} onClick={() => (tool.value = t)}>
           {t}
         </button>
@@ -315,6 +319,12 @@ function App() {
               onSelect={(id) => (selected.value = id)}
               onPickPart={(p) => (picked.value = p)}
               pickedPart={picked.value?.part ?? null}
+              affordances={afford.value}
+              slotHints={slotHints.value}
+              onSlotPick={(slot) => console.log('slot', slot)}
+              onBlockStyle={(b) => console.log('blockStyle', b)}
+              onAsk={(a) => console.log('ask', JSON.stringify(a))}
+              onEditText={(b) => console.log('editText', b)}
             />
           ) : null}
         </Stage>

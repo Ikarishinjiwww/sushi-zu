@@ -17,7 +17,7 @@ import { packFor } from '../../content/orientation.ts';
 import { kindOf, optionLikeId } from '../ask/logic.ts';
 import { checksLeft as countChecksLeft, evaluateChecks } from '../panels/shiage/checks.ts';
 // 履歴の文は、作る側（店）と同じ 1 か所の関数で読む（文が変わっても黙ってずれない）
-import { lookHistoryKind } from '../../store/lookLabel.ts';
+import { lookHistoryKinds } from '../../store/lookLabel.ts';
 import { DECIDED_RE } from '../room/events.ts';
 import { hostLinkCopied, hostLinkFor } from '../shared/hostlink.ts';
 import type { GuideLocal } from './local.ts';
@@ -399,8 +399,14 @@ export function styleAppliedFrom(history: readonly HistoryEntry[], mark: Snapsho
  * このステップになってから、色・フォント・部分のどれかを替えた記録がある
  * （スタイルの履歴のうち、スタイルをまるごと替えたもの以外: 「色を「…」に変更」「フォントを「…」に変更」・部分ごとの調整）
  */
+/** スタイルをまるごと替えた（だけ）でなければ、手直し。部分ごとの調整（どの種類にも当たらない）も手直し */
+function isTweak(label: string): boolean {
+  const ks = lookHistoryKinds(label);
+  return ks.length === 0 || ks.some((k) => k !== 'style');
+}
+
 export function lookTweakedFrom(history: readonly HistoryEntry[], since: number | null): boolean {
-  return (history ?? []).some((h) => h && h.kind === 'theme' && typeof h.label === 'string' && lookHistoryKind(h.label) !== 'style' && (since === null || h.at >= since));
+  return (history ?? []).some((h) => h && h.kind === 'theme' && typeof h.label === 'string' && isTweak(h.label) && (since === null || h.at >= since));
 }
 
 // ───── ブロックを動かした・協力者の呼び方 ─────
@@ -433,6 +439,17 @@ interface MetricsCache {
   metrics: PosterMetrics;
   /** プレビュー中に見た測りもの（プレビューをやめた直後、まだ測り直されていないあいだ、これを使わない） */
   tryingMetrics: PosterMetrics | null;
+  /** プレビューしていたデザインの鍵。反映してデザインがそれと同じになったら、プレビュー中の測りものをそのまま使える（測り直しが来ないことがある） */
+  tryingKey?: string;
+}
+
+const TRY_KEYS = ['theme', 'titleVariant', 'layout', 'orientation', 'type', 'figure'] as const;
+function designKey(d: Record<string, unknown>, patch?: Record<string, unknown>): string {
+  try {
+    return JSON.stringify(TRY_KEYS.map((k) => (patch && k in patch ? patch[k] : d[k])));
+  } catch {
+    return '';
+  }
 }
 const metricsCache = new WeakMap<object, MetricsCache>();
 
@@ -446,14 +463,23 @@ export function sharedMetrics(ctx: Pick<AppContext, 'metrics' | 'trying' | 'stor
   const d = ctx.store.design.value;
   const c = metricsCache.get(ctx);
   if (t) {
-    if (c) c.tryingMetrics = m;
-    else if (m) metricsCache.set(ctx, { design: null, metrics: m, tryingMetrics: m });
+    const tryingKey = designKey(d as unknown as Record<string, unknown>, t.patch as Record<string, unknown>);
+    if (c) {
+      c.tryingMetrics = m;
+      c.tryingKey = tryingKey;
+    } else if (m) metricsCache.set(ctx, { design: null, metrics: m, tryingMetrics: m, tryingKey });
     return c && c.design === d ? c.metrics : null;
   }
   if (!m) return null;
   if (c && c.tryingMetrics === m) {
-    // プレビューをやめた直後: 測り直しが届くまで、前の値（同じデザインのとき）だけを使う
-    return c.design === d ? c.metrics : null;
+    // プレビューをやめた直後: 測り直しが届くまで、前の値（同じデザインのとき）だけを使う。
+    // 反映して、いまのデザインがプレビューしていたものと同じなら、プレビュー中の測りものがそのまま正しい
+    if (c.design === d) return c.metrics;
+    if (c.tryingKey && c.tryingKey === designKey(d as unknown as Record<string, unknown>)) {
+      metricsCache.set(ctx, { design: d, metrics: m, tryingMetrics: null });
+      return m;
+    }
+    return null;
   }
   metricsCache.set(ctx, { design: d, metrics: m, tryingMetrics: null });
   return m;
@@ -560,7 +586,8 @@ export function readFacts(ctx: AppContext, local: GuideLocal): GuideFacts {
     me: meRaw ? { name: meRaw.name, avatarLabel: SUSHI_LABEL[meRaw.avatar] ?? '' } : null,
     pcCount: pc.length,
     othersCount: members.filter((m) => m.uid !== uid).length,
-    phoneJoined: !!meRaw && members.some((m) => m.uid !== uid && m.device === 'phone' && m.name === meRaw.name),
+    // 自分のパソコンに出た QR でつないだスマホ（store.companions の owner が自分）。古いつなぎ方（同じ名前のスマホのメンバー）も数える
+    phoneJoined: (store.companions?.value ?? []).some((c) => c.owner === uid) || (!!meRaw && members.some((m) => m.uid !== uid && m.device === 'phone' && m.name === meRaw.name)),
     packLoaded,
     packShared: !!store.sealed.value,
     packCanShare: !!ctx.link.key,

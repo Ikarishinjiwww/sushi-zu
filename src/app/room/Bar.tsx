@@ -1,21 +1,36 @@
 /**
- * 上のバー。ステップの並び（だれでも押せる。メンバーは自分の画面だけ、そのステップのパネルが開く）、残り時間、
- * メンバーとつながり、「元に戻す」、「？」（使い方）。ホストには「次のステップへ」とホストメニュー。
- * ホストがステップの並びを押したときは、全員を動かすか・自分だけ開くかを 1 回たずねる（まちがえて全員を動かさない）。
- * 「次のステップへ」は、必須の行が全部できたら主ボタンの色になる（押せばすぐ進む。並びを押せば戻れる）。
+ * 上のバー（作り直し 2）。5 つのタブ（だれでも・いつでも・どれからでも。押すと自分の画面だけ切りかわる）、
+ * タブの下にそこを開いているほかの人、（ホストが始めたときだけ）残り時間、メンバーの束（メンバーの窓）、
+ * 〔元に戻す〕、〔できること〕、〔？〕、ホストには〔ホストメニュー〕。
  */
 import { useComputed } from '@preact/signals';
-import { useState } from 'preact/hooks';
-import { MISSIONS, type MissionId } from '../../contracts/room.ts';
-import { Button, Dialog, HelpSheet, MemberList, RoomBar } from '../../ui/index.ts';
-import { STEPS, useGuide } from '../guide/index.ts';
-import { goNextStep } from '../guide/GuideCard.tsx';
+import { useEffect, useState } from 'preact/hooks';
+import type { MissionId } from '../../contracts/room.ts';
+import { HelpSheet, Icon, RoomBar, TAB_IDS, type TabPerson } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
-import { useConnection, useMemberViews, useRecentError, connectionText, usePendingSlow, WRITE_FAILED } from './hooks.ts';
+import { MembersSheet } from '../members/index.ts';
+import { useConnection, useMemberViews, useRecentError, usePendingSlow, WRITE_FAILED } from './hooks.ts';
 import { undoText } from './events.ts';
-import { undoMine } from './undoMark.ts';
+import { undoFailText, undoMine, undoWhyNot } from './undoMark.ts';
 import { historyLabel } from './legacy.ts';
+import { welcomeDone } from './welcome.ts';
+import { isFinished } from './finished.ts';
 import s from '../app.module.css';
+
+/** 〔できること〕を一度でも押したか（このブラウザ）。押したら、もう光らせない */
+const ABILITIES_KEY = 'sushi:abilities-used';
+function abilitiesUsed(): boolean {
+  try {
+    return localStorage.getItem(ABILITIES_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+/** ホストがルームを作った直後の 1 回だけ、メンバーの窓を自動で開く */
+function firstRunKey(roomId: string): string {
+  return `sushi:members-first:${roomId}`;
+}
 
 export function Bar({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
@@ -26,15 +41,12 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
   const writeFailed = useRecentError(ctx);
   const sendingSlow = usePendingSlow(ctx);
   const [membersOpen, setMembersOpen] = useState(false);
-  const [askMove, setAskMove] = useState<MissionId | null>(null);
+  const [firstRun, setFirstRun] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
-  const g = useGuide(ctx);
-  const history = store.history.value;
-  // 押せるかは store が決める（つながっていて、変えてよくて、履歴がある）。つながっていないあいだは、古い見え方で上書きしないよう押せない
   const canUndo = store.canUndo.value;
-  const offline = (conn === 'offline' || store.status.value !== 'online') && history.length > 0 && store.canEdit.value;
-  const mission = meta?.mission ?? 'lobby';
-  // 端末の時計とサーバーの時計のずれを直して渡す（Timer は Date.now() で数える）
+  const viewing = ctx.panel.value === 'lobby' ? 'daimoku' : ctx.panel.value;
+
+  // 時計のずれを直す（Timer は Date.now() で数える）。タイマーは、ホストが自分で始めたときだけ（missionEndsAt > 0）
   const skew = useComputed(() => {
     void store.meta.value;
     try {
@@ -43,51 +55,115 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
       return 0;
     }
   }).value;
-  // 完成したあと（仕上げでロック）は、もう計るものが無いので、タイマーを出さない（ロックを解除すれば、また出る）
-  const finished = mission === 'shiage' && !!meta?.locked;
+  // 完成したら、もう計るものが無い。ただのロック中は出したまま
+  const finished = isFinished(store);
   const endsAt = !finished && meta && meta.missionEndsAt > 0 ? meta.missionEndsAt - skew : 0;
 
-  const next = () => void goNextStep(ctx);
-  const [askUndo, setAskUndo] = useState(false);
+  // タブの下の人: そのタブを開いているほかの人（自分は出さない。自分のタブは太字で分かる）
+  const presence = (store.presence?.value ?? {}) as Record<string, { tab?: MissionId }>;
+  const people: Partial<Record<MissionId, TabPerson[]>> = {};
+  for (const m of store.members.value) {
+    if (m.uid === store.uid) continue;
+    let tab = presence[m.uid]?.tab;
+    if (tab === 'lobby') tab = 'daimoku';
+    if (!tab || !TAB_IDS.includes(tab)) continue;
+    (people[tab] ??= []).push({ uid: m.uid, name: m.name, avatar: m.avatar });
+  }
+  const decided: MissionId[] = meta?.decided?.title ? ['daimoku'] : [];
+
+  // 〔できること〕: 入って最初の 3 分は、まだ押していなければ軽く光らせる
+  const [glow, setGlow] = useState(() => !abilitiesUsed());
+  useEffect(() => {
+    if (!glow) return;
+    const t = setTimeout(() => setGlow(false), 180_000);
+    return () => clearTimeout(t);
+  }, []);
+  const onAbilities = () => {
+    ctx.abilities.value = !ctx.abilities.peek();
+    if (glow) {
+      setGlow(false);
+      try {
+        localStorage.setItem(ABILITIES_KEY, '1');
+      } catch {
+        /* 覚えられなくてよい */
+      }
+    }
+  };
+
+  // 札が出ているあいだ、どこかを押したら消す（〔できること〕そのものを押したときは、ボタンが切りかえる）
+  const abilitiesOn = ctx.abilities.value;
+  useEffect(() => {
+    if (!abilitiesOn) return;
+    const off = (e: Event) => {
+      const t = e.target as Element | null;
+      if (t && typeof t.closest === 'function' && t.closest('[data-testid=abilities], [data-testid=help-more]')) return;
+      ctx.abilities.value = false;
+    };
+    const id = setTimeout(() => window.addEventListener('pointerdown', off, true), 0);
+    return () => {
+      clearTimeout(id);
+      window.removeEventListener('pointerdown', off, true);
+    };
+  }, [abilitiesOn]);
+
+  // ホストがルームを作った直後の 1 回だけ、メンバーの窓を開く（招待リンクを送ってもらう）
+  useEffect(() => {
+    if (!isHost || !meta) return;
+    const fresh = Date.now() - meta.createdAt < 5 * 60_000;
+    if (!fresh) return;
+    try {
+      if (localStorage.getItem(firstRunKey(store.roomId))) return;
+      localStorage.setItem(firstRunKey(store.roomId), '1');
+    } catch {
+      return;
+    }
+    setFirstRun(true);
+    setFirstPending(true);
+  }, [isHost, !!meta]);
+  // はじめのカードを閉じてから開く（窓を 2 枚つづけて重ねない）
+  const [firstPending, setFirstPending] = useState(false);
+  const wDone = welcomeDone.value;
+  useEffect(() => {
+    if (!firstPending || !wDone) return;
+    const t = setTimeout(() => {
+      setFirstPending(false);
+      setMembersOpen(true);
+    }, 350);
+    return () => clearTimeout(t);
+  }, [firstPending, wDone]);
+
+  // 戻るのは、自分のいちばん新しい変更だけ（ほかの人の変更は戻らないので、確認の窓は出さない）
+  const undoTarget = store.undoTarget.value;
+  const whyNot = undoWhyNot(store);
   const undoNow = () => {
+    // 何が戻ったかを言う（「1つ前」だけでは、何が変わったか分からない）
+    const label = store.undoTarget.peek()?.label;
     const ok = undoMine(store);
-    ctx.toast(ok ? { text: '1つ前の状態に戻しました', tone: 'info', ttl: 3000 } : { text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
+    ctx.toast({ text: ok ? `元に戻しました${label ? `（${historyLabel(label)}）` : ''}` : undoFailText(store), tone: 'info', ttl: 3000 });
   };
-  const undoTop = history[0];
-  const undoWho = undoTop ? store.members.value.find((m) => m.uid === undoTop.by)?.name : undefined;
-
-  const onStep = (id: MissionId) => {
-    if (isHost && id !== mission) setAskMove(id);
-    else ctx.panel.value = id;
-  };
-
-  const askName = MISSIONS.find((m) => m.id === askMove)?.name ?? '';
 
   return (
     <>
       <RoomBar
-        mission={mission}
-        viewing={ctx.panel.value}
+        mission={viewing}
+        viewing={viewing}
         isHost={isHost}
-        onStep={onStep}
-        // 集合のあいだは、パネルの「始める」で進める（同じ操作を 2 か所に置かない）。ステップ 2 からはバーの「次のステップへ」
-        onNext={mission === 'lobby' ? undefined : next}
-        nextReady={isHost && g.done}
-        onHelp={() => setHelpOpen(true)}
-        onUndoBlocked={() => ctx.toast({ text: offline ? '接続が切れているため、元に戻せません' : '元に戻せる操作がありません', tone: 'info', ttl: 3000 })}
+        tabs={{ viewing, onTab: (id) => { ctx.board.value = null; ctx.panel.value = id; }, people, decided }}
+        onAbilities={onAbilities}
+        abilitiesOn={ctx.abilities.value}
+        abilitiesGlow={glow}
+onUndoBlocked={() => ctx.toast({ text: undoFailText(store), tone: 'info', ttl: 3000 })}
         endsAt={endsAt}
         members={members}
-        onMembers={() => setMembersOpen(true)}
+        onMembers={() => {
+          setFirstRun(false);
+          setMembersOpen(true);
+        }}
         connection={conn}
         canUndo={canUndo}
-        undoHint={undoText(history[0], store.members.value, store.uid)}
-        undoBlocked={offline ? '接続が切れているため、元に戻せません' : undefined}
-        onUndo={() => {
-          // いちばん新しい変更がほかの人のものなら、1 回たずねる（ホストの決定などを、だまって戻さない）
-          const top = store.history.peek()[0];
-          if (top && top.by !== store.uid) setAskUndo(true);
-          else undoNow();
-        }}
+        undoHint={undoText(undoTarget)}
+        undoBlocked={whyNot}
+        onUndo={undoNow}
         onHost={() => (ctx.hostDrawer.value = true)}
         status={
           writeFailed && (conn !== 'offline' || writeFailed !== WRITE_FAILED) ? (
@@ -97,81 +173,26 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
           ) : undefined
         }
       />
-      <Dialog
-        open={membersOpen}
-        onClose={() => setMembersOpen(false)}
-        title={`ルームのメンバー（${members.length}人）`}
-        actions={
-          <Button variant="primary" onClick={() => setMembersOpen(false)}>
-            閉じる
-          </Button>
-        }
-      >
-        <MemberList members={members} />
-        <p class={s.connLine} data-testid="conn-line">
-          {connectionText(ctx)}
-        </p>
-      </Dialog>
+      <MembersSheet ctx={ctx} open={membersOpen} onClose={() => setMembersOpen(false)} firstRun={firstRun} />
+      {/* 〔使い方〕を押すと、ポスターの上に札が重なる（舞台は役 E）。すみのボタンから、文章の説明へ */}
+      {abilitiesOn && (
+        <button
+          type="button"
+          class={s.helpMore}
+          onClick={() => {
+            ctx.abilities.value = false;
+            setHelpOpen(true);
+          }}
+          data-testid="help-more"
+        >
+          詳しい説明
+          <Icon name="chevronRight" size={14} stroke={2.6} />
+        </button>
+      )}
       <HelpSheet
         open={helpOpen}
         onClose={() => setHelpOpen(false)}
-        steps={STEPS.map((st, i) => ({ no: i + 1, name: st.name, line: st.line }))}
-        current={Math.max(0, MISSIONS.findIndex((m) => m.id === mission)) + 1}
         isHost={isHost}
-      />
-      <Dialog
-        open={askUndo}
-        onClose={() => setAskUndo(false)}
-        title="元に戻しますか？"
-        text={undoTop ? `${undoWho ? `${undoWho}さん` : 'ほかのメンバー'}の変更（${historyLabel(undoTop.label)}）を元に戻します。全員のポスターが変わります` : ''}
-        actions={
-          <>
-            <Button variant="quiet" onClick={() => setAskUndo(false)}>
-              やめる
-            </Button>
-            <Button
-              variant="primary"
-              icon="undo"
-              onClick={() => {
-                setAskUndo(false);
-                undoNow();
-              }}
-              data-testid="undo-confirm"
-            >
-              元に戻す
-            </Button>
-          </>
-        }
-      />
-      <Dialog
-        open={askMove !== null}
-        onClose={() => setAskMove(null)}
-        title={`ステップ「${askName}」`}
-        text="全員の画面をこのステップに切り替えるか、自分の画面だけで開くかを選んでください"
-        actions={
-          <>
-            <Button
-              variant="quiet"
-              onClick={() => {
-                if (askMove) ctx.panel.value = askMove;
-                setAskMove(null);
-              }}
-            >
-              自分だけ開く
-            </Button>
-            <Button
-              variant="primary"
-              icon="people"
-              onClick={() => {
-                if (askMove) void store.setMission(askMove);
-                setAskMove(null);
-              }}
-              data-testid="move-everyone"
-            >
-              全員をこのステップへ
-            </Button>
-          </>
-        }
       />
     </>
   );

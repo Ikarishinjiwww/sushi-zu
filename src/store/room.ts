@@ -12,16 +12,23 @@
  * - まだ送っていない値がある場所は、外から来た値より手元の値を見せる（ゴムのように戻らない）。
  * - その場所のロックを持ってドラッグしている間は、外から来たその場所の値を無視する。ロックを手放すと、また反映する。
  */
-import { computed, effect, signal, untracked } from '@preact/signals';
+import { batch, computed, effect, signal, untracked } from '@preact/signals';
 import type { ReadonlySignal, Signal } from '@preact/signals';
 import type { AiOptions, AiRequest, AiTarget } from '../contracts/ai.ts';
 import { REQUEST_TEXT_MAX } from '../contracts/ai.ts';
 import type { AssetData, AssetKind, AssetMeta, CutoutResult } from '../contracts/assets.ts';
 import { ASSET_LIMITS } from '../contracts/assets.ts';
-import type { TitleVariantId } from '../contracts/content.ts';
-import { SLOT_IDS, STICKER_LIMITS, makeDesign, normalizeDesign, normalizeLayout, remapPageStickers, sanitizeTheme } from '../contracts/design.ts';
-import type { DesignState, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from '../contracts/design.ts';
-import { HISTORY_KEEP, LOCK_TTL_MS, MISSIONS, P } from '../contracts/room.ts';
+import { BLOCK_IDS, PARTICIPANT_KEYS } from '../contracts/content.ts';
+import type { BlockId, ContentPack, ParticipantKey, TitleVariantId } from '../contracts/content.ts';
+import { JOB_IDS, SLOT_IDS, STICKER_LIMITS, isParticipantSushi, makeDesign, normalizeBlockScale, normalizeDesign, normalizeLayout, participantSushi, remapPageStickers, sanitizeTheme } from '../contracts/design.ts';
+import type { DesignState, JobId, LayoutNode, LayoutPreset, ParticipantSushi, SlotId, Sticker, ThemeTokens } from '../contracts/design.ts';
+import { BLOCK_NAMES } from '../contracts/content.ts';
+import { OWN_TITLE_LABEL, OWN_TITLE_PATH, TEXT_EDITS_MAX } from '../contracts/edits.ts';
+import type { SealedEdit, SetTextsResult, TextBlocked, TextChange, TextEdit, TextEdits } from '../contracts/edits.ts';
+import { blockOfPath, checkOwnTitle, checkText, editKey, editOrientation, sameText, textHash } from '../content/edits.ts';
+import { openJson, sealJson } from './seal.ts';
+import { isKey } from './link.ts';
+import { HISTORY_KEEP, HOST_AVATAR, LOCK_TTL_MS, P, SUSHI_AVATARS, SUSHI_LABEL } from '../contracts/room.ts';
 import type {
   ArtStyle,
   Cursor,
@@ -34,6 +41,7 @@ import type {
   Snapshot,
   VoteTopic,
   VoteValue,
+  SushiAvatar,
 } from '../contracts/room.ts';
 import type { DeepPartial, OpenRoomOptions, Profile, ProjectFile, RoomLink, RoomStore, StickerInput, StickerPatch } from '../contracts/store.ts';
 import type { SyncAdapter, SyncStatus, Unsubscribe } from '../contracts/sync.ts';
@@ -44,6 +52,7 @@ import { LocalAdapter } from './adapters/local.ts';
 import { isValidKey } from './adapters/tree.ts';
 import type { SyncAdapterX } from './adapters/types.ts';
 import { pushId } from './pushid.ts';
+import { artChangeLabel, artChangeOf } from './artLabel.ts';
 import { lookHistoryLabel } from './lookLabel.ts';
 import {
   NAME_MAX,
@@ -71,6 +80,9 @@ import {
   readOptions,
   readRequest,
   readSealed,
+  readSealedEdit,
+  isEditKey,
+  isTextSpot,
   readSnapshot,
   readVotes,
   reconcile,
@@ -97,7 +109,7 @@ const CLAIM_WRITE_MS = 15_000;
 const CLAIM_SETTLE_MS = 1500;
 
 type DesignKey = Exclude<keyof DesignState, 'v'>;
-const ALL_KEYS: DesignKey[] = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers'];
+const ALL_KEYS: DesignKey[] = ['orientation', 'titleVariant', 'layout', 'theme', 'type', 'figure', 'flags', 'slots', 'stickers', 'blockScale', 'sushiNames'];
 /** 履歴の種類ごとの、もどす欄（scope が書かれていない古い履歴のため） */
 const SCOPE_OF: Record<HistoryEntry['kind'], DesignKey[]> = {
   theme: ['theme'],
@@ -106,9 +118,41 @@ const SCOPE_OF: Record<HistoryEntry['kind'], DesignKey[]> = {
   restore: ALL_KEYS,
   size: ['type', 'figure'],
   flag: ['flags'],
+  art: ['stickers', 'slots'],
+  text: [],
 };
 /** 同じ人が同じ種類の操作をこの時間の中で続けたら、履歴を 1 つにまとめる */
 export const HISTORY_MERGE_MS = 10_000;
+/** これより長く履歴が増えていなければ、入ったときに「作業の前」を自動保存する */
+export const WORK_GAP_MS = 30 * 60_000;
+/** だれがどのタブにいるかを書く間隔の下限 */
+export const PRESENCE_MS = 300;
+/** スタンプの素材の上限（イラストの上限とは別。色ちがいも 1 つに数える） */
+export const STAMP_ASSETS_MAX = 90;
+/** スタンプの素材か（reqId が「stamp:」で始まる）。自分たちの絵の枠とは別に数える */
+const isStampMeta = (a: { reqId?: unknown } | null | undefined): boolean => typeof a?.reqId === 'string' && a.reqId.startsWith('stamp:');
+/** 履歴に出すブロックの名前（内容包の見出しを渡されなかったとき） */
+const BLOCK_NAME: Record<BlockId, string> = {
+  title: 'タイトル',
+  toi: '問い',
+  houhou: '方法',
+  kekka: '結果',
+  dokomade: 'どこまで',
+  chuumoku: '注目',
+  kousatsu: '考察',
+  genkai: '限界',
+  anata: 'シール欄',
+  refs: '引用文献',
+  shaji: '謝辞',
+};
+/** 履歴に出す場所の名前（setSlot の place が渡されなかったとき） */
+const SLOT_NAME: Record<Exclude<SlotId, `participant:${ParticipantKey}`>, string> = {
+  'place:self': '図の行1',
+  'place:screen': '図の行2',
+  'place:beyond': '図の行3',
+  group: 'グループのマーク',
+  hero: 'タイトルの横',
+};
 /** 〔紙におさめる〕の履歴の説明（ほかの人には「〇〇が 紙におさめた」と出る） */
 export const FIT_LABEL = 'はみ出しを自動調整';
 /** 履歴に、もどす欄（scope）を足したもの。データベースにもこの形で入る（契約の HistoryEntry に欄を 1 つ足しただけ） */
@@ -123,6 +167,28 @@ interface UndoOverlay {
   after: DesignState | null;
   /** after に入っている欄 */
   afterKeys: Set<DesignKey>;
+  /** この操作で置いた絵。そのあと動かしていても、元に戻すと外す */
+  added?: Set<string>;
+  /** 絵の操作: 位置・重なり・絵の種類を、別々に比べて戻す */
+  byPart?: boolean;
+}
+
+/** 絵 1 つの手直しを戻す。いまの値が「あと」と同じ所だけを「まえ」に（そのあとほかの変化があった所は、そのまま） */
+function undoSticker(now: Sticker, after: Sticker, before: Sticker): Sticker {
+  const out = { ...now } as Record<string, unknown>;
+  for (const [i, part] of STICKER_PARTS.entries()) if (stickerPart(now, after, before, i) === 'ok') for (const f of part) out[f] = before[f];
+  return out as unknown as Sticker;
+}
+
+const STICKER_PARTS: (keyof Sticker)[][] = [['anchor', 'x', 'y', 'w', 'rot'], ['layer', 'z'], ['assetId']];
+type PartState = 'same' | 'ok' | 'done' | 'lost';
+/** その操作が変えた所か（same = 変えていない）、いま戻せるか（done = もう元の形、lost = そのあと別の値に変わった） */
+function stickerPart(now: Sticker, after: Sticker, before: Sticker, i: number): PartState {
+  const part = STICKER_PARTS[i];
+  if (part.every((f) => after[f] === before[f])) return 'same';
+  if (part.every((f) => now[f] === before[f])) return 'done';
+  // つかむだけで手前（z）に出るので、重なりは層だけで見る
+  return part.every((f) => f === 'z' || now[f] === after[f]) ? 'ok' : 'lost';
 }
 
 /** 書き出し: 画像を同時に読む数と、1 つを待つ長さ */
@@ -133,6 +199,8 @@ const IMPORT_WRITE_MS = 20_000;
 const IMPORT_MAX_ITEMS = 1000;
 const IMPORT_BAD = 'このファイルは読み込めませんでした。書き出したファイル（.json）か確認してください';
 const IMPORT_LOCKED = 'ホストがロック中のため、読み込めません';
+const importDecided = (t: ('title' | 'orientation')[]): string =>
+  `${t.map((x) => (x === 'title' ? 'タイトル' : '用紙の向き')).join('・')}が今の決定とちがうため、ホストだけが読み込めます`;
 const IMPORT_OFFLINE = 'オフラインのため、読み込めませんでした。接続してから、もう一度お試しください';
 const IMPORT_WEAK = '通信が不安定なため、イラストをすべて読み込めませんでした。もう一度お試しください';
 const IMPORT_CLOSED = 'ルームが閉じています。もう一度開いてください';
@@ -147,10 +215,9 @@ const UNDO_OFFLINE = 'オフラインのため、元に戻せませんでした'
 
 const FLAG_LABEL = {
   anata: { true: 'シール欄を表示', false: 'シール欄を非表示に' },
-  participantNames: { sushi: '協力者の呼び方をすしの名前に変更', letter: '協力者の呼び方をアルファベットに変更' },
 } as const;
 
-const TITLE_LABEL: Record<TitleVariantId, string> = { toi: '問いかけ', ketsuron: '結論', katari: '語り' };
+const TITLE_LABEL: Record<TitleVariantId, string> = { toi: '問いかけ', ketsuron: '結論', katari: '語り', jibun: OWN_TITLE_LABEL };
 
 /** データベースに置く形（layout は文字列） */
 export function storedDesign(d: DesignState): Record<string, unknown> {
@@ -254,6 +321,15 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     }, ms);
     timers.add(t);
   };
+  /** later と同じ（片づけで止まる）。止めたいときのために id を返す */
+  const later2 = (ms: number, fn: () => void): ReturnType<typeof setTimeout> => {
+    const t = setTimeout(() => {
+      timers.delete(t);
+      if (!destroyed) safe(fn);
+    }, ms);
+    timers.add(t);
+    return t;
+  };
 
   // ───── 状態 ─────
   const lastError = signal<string | null>(null);
@@ -273,10 +349,21 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   const requestsMap = signal<Record<string, AiRequest>>({});
   const options = signal<Record<string, AiOptions>>({});
   const artStyleRaw = signal<ArtStyle | null>(null);
+  const artStyleChange = signal<{ by: string; at: number; label: string | null } | null>(null);
   const snapshotsMap = signal<Record<string, Snapshot>>({});
   const historyMap = signal<Record<string, HistoryEntryX>>({});
   const hiddenHistory = signal<ReadonlySet<string>>(new Set());
   const sealed = signal<SealedPack | null>(null);
+  // ───── 文の直し（封をしたまま届く。開いたものは、この端末のメモリの中だけ） ─────
+  const textKey = isKey(opts.textKey) ? opts.textKey : null;
+  /** 鍵は editKey（path の / を戻したもの） */
+  const editsRaw = signal<Record<string, SealedEdit>>({});
+  const textEdits = signal<TextEdits>({});
+  const packOwnTitle = signal(false);
+  const hasOwnTitle = computed(() => packOwnTitle.value || OWN_TITLE_PATH in editsRaw.value);
+  /** 開いた中身（iv ごと。封は書くたびに新しい iv になる）。null = 開けない */
+  const openedEdits = new Map<string, { path: string; value: TextEdit['value']; base: string; o: TextEdit['o'] } | null>();
+  let editsSeq = 0;
   const clock = signal(0);
   /**
    * 進行役を引きつぐ途中（claimHost の 3 の答えが来るまで、だめなら hostUid が元にもどるまで）。
@@ -298,6 +385,38 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   // つないだスマホ（owner のある人）は、メンバーに数えない（人数・投票・♡・並べる所が、ぜんぶそのまま正しくなる）
   const members = computed(() => allMembers.value.filter((m) => !m.owner));
   const companions = computed(() => allMembers.value.filter((m) => !!m.owner));
+  /** setPresence で最後に頼まれたタブ（入る前に呼ばれた分も、ここに残す） */
+  let wantTab: MissionId | undefined;
+  /** いま文を直している所（undefined = まだ頼まれていない、null = 閉じた） */
+  let wantText: string | null | undefined;
+  const presenceTick = signal(0);
+  /** だれがどのタブにいるか（自分も入る。つないだスマホは入れない）。自分の行は、頼まれたタブをすぐ出す */
+  const presence = computed(() => {
+    void presenceTick.value;
+    const spot = (tab?: MissionId, text?: string | null): { tab?: MissionId; text?: string } => ({ ...(tab ? { tab } : {}), ...(text ? { text } : {}) });
+    const out: Record<string, { tab?: MissionId; text?: string }> = {};
+    for (const m of members.value) out[m.uid] = spot(m.tab, m.text);
+    const mine = joined.value;
+    if (!mine?.owner && (mine || out[uid])) {
+      out[uid] = spot(wantTab ?? mine?.tab, wantText);
+    }
+    return out;
+  });
+  // 300ms より細かくは書かない。続けて呼ばれたら、最後の 1 つを必ず書く（間引きで最後が落ちない）
+  let presenceLast = 0;
+  let presenceTimer: ReturnType<typeof setTimeout> | null = null;
+  function writePresence(): void {
+    presenceTimer = null;
+    if (destroyed) return;
+    presenceLast = Date.now();
+    void wUpdate(P.member(uid), { tab: wantTab ?? null, text: wantText ?? null });
+  }
+  function schedulePresence(): void {
+    if (presenceTimer !== null) return;
+    const wait = PRESENCE_MS - (Date.now() - presenceLast);
+    if (wait <= 0) writePresence();
+    else presenceTimer = later2(wait, writePresence);
+  }
   /** このタブが、だれかのつないだスマホか */
   const isCompanion = (): boolean => !!joined.peek()?.owner;
   const assets = computed(() => Object.values(assetsMap.value).sort(byNewest));
@@ -320,6 +439,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     const rest: ArtStyle = { label: a.label, promptEn: a.promptEn, at: a.at };
     // 決めた絵が消えても、棚で選んだ見本は残す（見本にそろえて描きつづける）
     if (a.sampleId) rest.sampleId = a.sampleId;
+    if (a.by) rest.by = a.by;
     return rest;
   });
   const helperAlive = computed(() => {
@@ -436,6 +556,10 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     for (const p of new Set([...pendingPaths, ...holdPaths])) {
       if (p === 'layout') d.layout = cur.layout;
       else if (p === 'theme') d.theme = cur.theme;
+      else if (p === 'blockScale' || p.startsWith('blockScale/')) {
+        if (cur.blockScale) d.blockScale = cur.blockScale;
+        else delete d.blockScale;
+      }
       else if (p.startsWith('stickers/')) {
         const id = p.slice('stickers/'.length);
         d.stickers = { ...d.stickers };
@@ -484,6 +608,18 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     return JSON.stringify(o);
   }
 
+  /** 絵の操作の記録: other とちがう絵・場所だけ（もどすとき、入っていない絵にはさわらない） */
+  function artJson(d: DesignState, other: DesignState, scope: DesignKey[]): string {
+    const o: Record<string, unknown> = {};
+    for (const k of scope) {
+      if (k !== 'stickers' && k !== 'slots') continue;
+      const mine = d[k] as Record<string, unknown>;
+      const his = other[k] as Record<string, unknown>;
+      o[k] = Object.fromEntries(Object.entries(mine).filter(([id, v]) => !jsonEqual(v, his[id] ?? null)));
+    }
+    return JSON.stringify(o);
+  }
+
   function historyPatch(
     kind: HistoryEntry['kind'],
     label: string,
@@ -521,15 +657,192 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       label: chars(label, 40),
       by: uid,
       at: now(),
-      before: JSON.stringify(storedDesign(before)),
-      after: afterJson(after, sc),
+      // 絵の操作は、変わった絵だけを書く（動かすたびに、ポスターまるごとの写しを送らない）
+      before: kind === 'art' ? artJson(before, after, sc) : JSON.stringify(storedDesign(before)),
+      after: kind === 'art' ? artJson(after, before, sc) : afterJson(after, sc),
     };
     if (scope && scope.length > 0) entry.scope = scope;
     const patch: Record<string, unknown> = { [`${P.history}/${id}`]: entry };
-    const old = Object.values(historyMap.value).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
-    const extra = old.length + 1 - HISTORY_KEEP;
+    return Object.assign(patch, historyTrim(1));
+  }
+
+  /** 履歴をあと add 件足すときに、上限からあふれる古いものを消す patch */
+  function historyTrim(add: number): Record<string, unknown> {
+    const patch: Record<string, unknown> = {};
+    const old = Object.values(historyMap.peek()).sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1));
+    const extra = old.length + add - HISTORY_KEEP;
     for (let i = 0; i < extra; i += 1) patch[`${P.history}/${old[i].id}`] = null;
     return patch;
+  }
+
+  /** 履歴の文の中の、絵の呼び方（「スタンプ「星」」「イラスト「まぐろ」」。素材がもう無ければ「イラスト」） */
+  function artName(assetId: string | undefined): string {
+    const a = assetId ? assetsMap.peek()[assetId] : undefined;
+    const noun = isStampMeta(a) ? 'スタンプ' : 'イラスト';
+    const label = cleanText(a?.label, 12);
+    return label && label !== noun ? `${noun}「${label}」` : noun;
+  }
+
+  // ───── 文の直し ─────
+  const editPath = (key: string): string => P.edit(key.replace(/\//g, '|'));
+
+  /** 届いた封を開いて textEdits にする。開けないもの（鍵がちがう・こわれている・置き場所と中の名前が合わない）は入れない */
+  async function openEdits(): Promise<void> {
+    if (!textKey) return;
+    const seq = (editsSeq += 1);
+    const raws = editsRaw.peek();
+    await Promise.all(
+      Object.entries(raws).map(async ([key, e]) => {
+        if (openedEdits.has(e.iv)) return;
+        const x = rec(await openJson(e, textKey));
+        const o = x.o === 'landscape' || x.o === 'portrait' || x.o === 'both' ? x.o : null;
+        const good = typeof x.path === 'string' && typeof x.base === 'string' && o !== null && editKey(x.path, o) === key && x.value !== undefined && x.value !== null;
+        openedEdits.set(e.iv, good ? { path: x.path as string, value: x.value as TextEdit['value'], base: x.base as string, o: o! } : null);
+      }),
+    );
+    if (destroyed || seq !== editsSeq) return;
+    const next: Record<string, TextEdit> = {};
+    for (const [key, e] of Object.entries(raws)) {
+      const x = openedEdits.get(e.iv);
+      if (x) next[key] = { ...x, by: e.by, at: e.at };
+    }
+    setIf(textEdits, next as TextEdits);
+  }
+
+  const textBlocked = computed<TextBlocked>(() =>
+    !textKey ? 'no-key' : joined.value === null || joined.value.owner ? 'not-joined' : status.value !== 'online' ? 'offline' : !canEdit.value ? 'locked' : null,
+  );
+
+  /** 履歴に出す文。どの文かだけで、中身は出さない */
+  function textLabel(done: { path: string; value: unknown }[]): string {
+    const own = done.find((c) => c.path === OWN_TITLE_PATH);
+    if (own && done.length === 1) {
+      if (own.value === null) return `タイトルの「${OWN_TITLE_LABEL}」を削除`;
+      if (!(OWN_TITLE_PATH in editsRaw.peek())) return `タイトルに「${OWN_TITLE_LABEL}」を追加`;
+    }
+    const names = new Set(
+      done.map(({ path }) => {
+        const id = blockOfPath(path);
+        const v = id === 'title' ? path.split('/')[1] : '';
+        return v in TITLE_LABEL ? `タイトル「${TITLE_LABEL[v as TitleVariantId]}」` : `「${BLOCK_NAMES[id]}」`;
+      }),
+    );
+    const back = done.every((c) => c.value === null);
+    return `${names.size === 1 ? `${[...names][0]}の` : ''}文を${back ? 'もとに戻す' : '変更'}`;
+  }
+
+  /** 「自分たちの案」が無くなるときに、いっしょに書くもの: その案への投票・選択・決定を外す */
+  function dropOwnTitle(): Record<string, unknown> {
+    if (packOwnTitle.peek()) return {}; // もとの内容包にも、この案がある
+    const patch: Record<string, unknown> = {};
+    for (const [who, v] of Object.entries(votes.peek().title)) if (v === 'jibun') patch[P.vote('title', who)] = null;
+    if (design.peek().titleVariant === 'jibun') patch[`${P.design}/titleVariant`] = TITLE_IDS[0];
+    if (isHost.peek() && meta.peek()?.decided?.title === 'jibun') patch[`${P.meta}/decided/title`] = null;
+    return patch;
+  }
+
+  async function commitTexts(changes: TextChange[], pack: ContentPack): Promise<SetTextsResult> {
+    const stop = (): SetTextsResult | null => {
+      const why = destroyed ? 'failed' : textBlocked.peek();
+      return why ? { ok: false, reason: why } : null;
+    };
+    const no = stop();
+    if (no) return no;
+    const orientation = design.peek().orientation;
+    const cur = textEdits.peek();
+    const jobs: { key: string; path: string; inner: { path: string; value: TextEdit['value']; base: string; o: TextEdit['o'] } | null; drop: string[] }[] = [];
+    for (const c of changes) {
+      const { path } = c;
+      if (path === OWN_TITLE_PATH) {
+        if (c.value === null) {
+          if (!packOwnTitle.peek() && meta.peek()?.decided?.title === 'jibun' && !isHost.peek()) return { ok: false, reason: 'host-decision', path };
+          jobs.push({ key: path, path, inner: null, drop: [path] });
+          continue;
+        }
+        const r = checkOwnTitle(c.value);
+        if (!r.ok) return { ok: false, reason: r.reason, path };
+        if (!sameText(cur[path]?.value, r.value)) jobs.push({ key: path, path, inner: { path, value: r.value, base: '', o: 'both' }, drop: [] });
+        continue;
+      }
+      // 直しは、いまの向きの 1 件か、両方の向きの 1 件。もとに戻すときは、その両方を外す
+      const both = [path, editKey(path, orientation)];
+      if (c.value === null) {
+        jobs.push({ key: path, path, inner: null, drop: both });
+        continue;
+      }
+      const r = checkText(pack, orientation, path, c.value);
+      if (!r.ok) return { ok: false, reason: r.reason, path };
+      if (sameText(r.value, r.original)) {
+        jobs.push({ key: path, path, inner: null, drop: both });
+        continue;
+      }
+      const o = editOrientation(pack, path, orientation);
+      const key = editKey(path, o);
+      const base = textHash(r.original);
+      if (cur[key]?.base === base && sameText(cur[key].value, r.value)) continue;
+      const other = o === 'both' ? [editKey(path, 'landscape'), editKey(path, 'portrait')] : [path];
+      jobs.push({ key, path, inner: { path, value: r.value, base, o }, drop: other });
+    }
+    const sealedNow = await Promise.all(jobs.map((j) => (j.inner ? sealJson(j.inner, textKey!) : null)));
+    // 封をしているあいだに、ロックがかかった・切れた
+    const late = stop();
+    if (late) return late;
+    const t = Math.round(now());
+    const raws = editsRaw.peek();
+    const patch: Record<string, unknown> = {};
+    const marks: NonNullable<HistoryEntry['texts']> = {};
+    const mark = (key: string, next: SealedEdit | null): void => {
+      patch[editPath(key)] = next;
+      marks[key.replace(/\//g, '|')] = { b: raws[key] ?? null, a: next?.iv ?? null };
+    };
+    const done: { path: string; value: unknown }[] = [];
+    let count = Object.keys(raws).length;
+    for (const [i, j] of jobs.entries()) {
+      const gone = j.drop.filter((k) => k in raws);
+      const s = sealedNow[i];
+      if (j.inner && !s) return { ok: false, reason: 'failed', path: j.path };
+      for (const k of gone) mark(k, null);
+      count -= gone.length;
+      if (j.inner && s) {
+        if (!(j.key in raws)) count += 1;
+        openedEdits.set(s.iv, j.inner);
+        mark(j.key, { v: 1, ...s, by: uid, at: t });
+      } else if (gone.length === 0) continue;
+      done.push({ path: j.path, value: j.inner ? true : null });
+    }
+    if (done.length === 0) return { ok: true, changed: 0 };
+    if (count > TEXT_EDITS_MAX && count > Object.keys(raws).length) return { ok: false, reason: 'limit' };
+    const id = pushId(now());
+    const dropsOwn = patch[editPath(OWN_TITLE_PATH)] === null;
+    const more = dropsOwn ? dropOwnTitle() : {};
+    const variant = more[`${P.design}/titleVariant`];
+    const entry: HistoryEntryX = {
+      id,
+      kind: 'text',
+      label: chars(textLabel(done), 40),
+      by: uid,
+      at: now(),
+      before: JSON.stringify(variant ? { titleVariant: design.peek().titleVariant } : {}),
+      ...(variant ? { after: JSON.stringify({ titleVariant: variant }), scope: ['titleVariant' as const] } : {}),
+      texts: marks,
+    };
+    try {
+      const all = { ...patch, ...more, [`${P.history}/${id}`]: entry, ...historyTrim(1) };
+      const send = (): Promise<void> => withTimeout(track(ax.update('', all)), IMPORT_WRITE_MS, timers);
+      // 書けたかを画面に返す（保存できていないのに、編集を閉じてしまわないように）。1 回だけやり直す
+      await send().catch(send);
+    } catch {
+      return { ok: false, reason: 'failed' };
+    }
+    return { ok: true, changed: done.length };
+  }
+
+  /** 場所の名前。協力者は、いまの呼び名で（「まぐろさんのマーク」） */
+  function slotName(slot: SlotId): string {
+    if (slot === 'participant:A' || slot === 'participant:B' || slot === 'participant:C') {
+      return `${SUSHI_LABEL[participantSushi(design.peek())[slot.slice(-1) as ParticipantKey]]}さんのマーク`;
+    }
+    return SLOT_NAME[slot];
   }
 
   /**
@@ -582,19 +895,48 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           if (jsonEqual(a[id] ?? null, b[id] ?? null)) continue;
           patch[k === 'stickers' ? P.sticker(id) : `${P.slots}/${id}`] = b[id] ?? null;
         }
-      } else if (!jsonEqual(cur[k], next[k])) {
-        patch[`${P.design}/${k}`] = st[k];
+      } else if (!jsonEqual(cur[k] ?? null, next[k] ?? null)) {
+        // 任意の欄（blockScale）が無くなったときは null で消す
+        patch[`${P.design}/${k}`] = st[k] ?? null;
       }
     }
     return patch;
   }
 
   /** デザインを丸ごと置きかえる（もどす・読みこむ）。ドラッグ中の送りのこしは捨てる。その前の形を自動でのこす */
+  /** 丸ごと置きかえると、ホストの決定と食いちがうもの（いまの形と同じなら、変わらないので数えない） */
+  function decisionConflicts(next: DesignState): ('title' | 'orientation')[] {
+    const dec = meta.peek()?.decided;
+    const cur = design.peek();
+    const out: ('title' | 'orientation')[] = [];
+    if (dec?.title && next.titleVariant !== dec.title && next.titleVariant !== cur.titleVariant) out.push('title');
+    if (dec?.orientation && next.orientation !== dec.orientation && next.orientation !== cur.orientation) out.push('orientation');
+    return out;
+  }
+
+  function readSnapshotDesign(id: string): DesignState | null {
+    const s = snapshotsMap.peek()[id];
+    if (!s) return null;
+    try {
+      return dropMissingAssets(normalizeDesign(JSON.parse(s.design), BASE));
+    } catch {
+      return null;
+    }
+  }
+
   function commitWhole(next: DesignState, hist: { kind: HistoryEntry['kind']; label: string }, autoName: string): boolean {
+    // 保存したあとに「自分たちの案」が消えていたら、いまの案のまま
+    if (next.titleVariant === 'jibun' && !hasOwnTitle.peek()) next = { ...next, titleVariant: design.peek().titleVariant };
+    // 決定と食いちがうものは、ホストだけ。ホストなら、食いちがう決定の印も同じ書きこみで外す
+    const conflicts = decisionConflicts(next);
+    if (conflicts.length > 0 && !isHost.peek()) return false;
+    const undecide = Object.fromEntries(conflicts.map((t) => [`${P.meta}/decided/${t}`, null]));
     dropAllThrottles();
     holdPaths.clear();
     const prev = design.peek();
-    return commitDesign(next, (n) => ({ ...autoSnapshotPatch(autoName, prev), ...diffPatch(prev, n) }), { ...hist, scope: ALL_KEYS });
+    // 「やること」の印は、丸ごと置きかえても残す（データベースの印は消さないので、手元もそろえる）
+    if (prev.jobs) next = { ...next, jobs: prev.jobs };
+    return commitDesign(next, (n) => ({ ...autoSnapshotPatch(autoName, prev), ...diffPatch(prev, n), ...undecide }), { ...hist, scope: ALL_KEYS });
   }
 
   /**
@@ -619,17 +961,28 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         for (const id of new Set([...Object.keys(A), ...Object.keys(B), ...Object.keys(C)])) {
           const c = C[id] ?? null;
           const b = B[id] ?? null;
-          if (!jsonEqual(c, A[id] ?? null) || jsonEqual(c, b)) continue;
+          if (k === 'stickers' && ov.byPart && c && b && A[id]) {
+            // 絵の手直し: 変えた所だけを戻す（つかんだときに手前へ出た、などの別の変化があっても、位置は戻せる）
+            const back = undoSticker(c as Sticker, A[id] as Sticker, b as Sticker);
+            if (jsonEqual(back, c)) continue;
+            out[id] = back;
+            patch[P.sticker(id)] = back;
+            continue;
+          }
+          // 入れ替える前の素材が、もう無い: 戻せないので、いまの絵のまま（消さない）
+          if (k === 'stickers' && ov.byPart && c && A[id] && !b && !ov.added?.has(id)) continue;
+          const placed = k === 'stickers' && c !== null && !!ov.added?.has(id);
+          if (!placed && (!jsonEqual(c, A[id] ?? null) || jsonEqual(c, b))) continue;
           if (b === null) delete out[id];
           else out[id] = b;
           patch[k === 'stickers' ? P.sticker(id) : `${P.slots}/${id}`] = b;
         }
         next[k] = out;
       } else {
-        if (after && !jsonEqual(cur[k], after[k])) continue;
-        if (jsonEqual(cur[k], ov.before[k])) continue;
+        if (after && !jsonEqual(cur[k] ?? null, after[k] ?? null)) continue;
+        if (jsonEqual(cur[k] ?? null, ov.before[k] ?? null)) continue;
         next[k] = ov.before[k];
-        patch[`${P.design}/${k}`] = bs[k];
+        patch[`${P.design}/${k}`] = bs[k] ?? null;
       }
     }
     return { next: normalizeDesign(next, BASE), patch };
@@ -747,7 +1100,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
    * layout / theme の編集を終える（transient でない呼び出し、またはドラッグ中に手放したとき）。
    * 最後の値を（データベースとちがえば）書き、変える前とちがえば履歴を 1 つ残す。1 回の update で。
    */
-  function finishEdit(path: 'layout' | 'theme', fallbackBefore: DesignState): void {
+  function finishEdit(path: 'layout' | 'theme', fallbackBefore: DesignState, label?: string): void {
     if (!editable()) {
       // 鍵がかかった（か、閉じた）: 最後の値も履歴も書かない。手元はデータベースの値にもどす
       dropThrottle(path);
@@ -762,7 +1115,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     const patch: Record<string, unknown> = {};
     if (path === 'layout') {
       if (!jsonEqual(stored.layout, cur.layout)) patch[P.layout] = JSON.stringify(cur.layout);
-      if (!jsonEqual(before.layout, cur.layout)) Object.assign(patch, historyPatch('layout', 'ブロックを移動', before, cur, ['layout']));
+      if (!jsonEqual(before.layout, cur.layout)) Object.assign(patch, historyPatch('layout', cleanText(label, 40) || 'ブロックを移動', before, cur, ['layout']));
     } else {
       // つまみを動かして元の値にもどしただけなら、id も元にもどす（'custom' にしない）
       if (!jsonEqual(before.theme, cur.theme) && jsonEqual(before.theme, { ...cur.theme, id: before.theme.id })) {
@@ -771,6 +1124,36 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       const fin = design.peek();
       if (!jsonEqual(stored.theme, fin.theme)) patch[P.theme] = fin.theme;
       if (!jsonEqual(before.theme, fin.theme)) Object.assign(patch, historyPatch('theme', 'スタイルを調整', before, fin, ['theme']));
+    }
+    if (Object.keys(patch).length > 0) void wUpdate('', patch);
+  }
+
+  /**
+   * 絵の手直しを終える（transient でない書きこみ、または引いている途中で手放したとき）。
+   * 最後の値を書き、引きはじめとちがえば、履歴を 1 つ残す。1 回の update で。
+   */
+  function finishSticker(id: string, fallbackBefore: DesignState): void {
+    const path = `stickers/${id}`;
+    const before = dragBefore.get(path) ?? fallbackBefore;
+    dropThrottle(path);
+    const cur = design.peek();
+    const s = cur.stickers[id];
+    if (!editable() || !s || !rawSticker(id)) {
+      // 鍵がかかった・ほかの人が消した（または素材が消された）: 書かない。よみがえらせない
+      holdPaths.delete(path);
+      applyInbound();
+      return;
+    }
+    const patch: Record<string, unknown> = {};
+    if (!jsonEqual(normalizeDesign(raw, BASE).stickers[id] ?? null, s)) patch[P.sticker(id)] = s;
+    const was = before.stickers[id];
+    const from = was && assetsMap.peek()[was.assetId];
+    const to = assetsMap.peek()[s.assetId];
+    const what = was ? artChangeOf(was, s, isStampMeta(from) && isStampMeta(to) && from?.label === to?.label) : null;
+    if (what && was) {
+      // 引いているあいだに届いた、ほかの絵の変化は、この履歴に入れない
+      const b4: DesignState = { ...cur, stickers: { ...cur.stickers, [id]: was } };
+      Object.assign(patch, historyPatch('art', artChangeLabel(artName(was.assetId), what, artName(s.assetId)), b4, cur, ['stickers'], true));
     }
     if (Object.keys(patch).length > 0) void wUpdate('', patch);
   }
@@ -842,6 +1225,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     if (!held.has(id)) return;
     for (const p of lockPaths(id)) {
       if ((p === 'layout' || p === 'theme') && dragBefore.has(p)) finishEdit(p, design.peek());
+      else if (p.startsWith('stickers/') && dragBefore.has(p)) finishSticker(id, design.peek());
       else flushThrottle(p);
     }
     held.delete(id);
@@ -1059,6 +1443,20 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   );
 
   sub(() =>
+    ax.onValue(P.edits, (v) =>
+      safe(() => {
+        const next: Record<string, SealedEdit> = {};
+        for (const [k, x] of Object.entries(rec(v))) {
+          const e = isEditKey(k) ? readSealedEdit(x) : null;
+          if (e) next[k.replace(/\|/g, '/')] = e;
+        }
+        setIf(editsRaw, next);
+        void openEdits();
+      }),
+    ),
+  );
+
+  sub(() =>
     ax.onValue(P.members, (v) =>
       safe(() => {
         const next: Record<string, Member> = {};
@@ -1091,7 +1489,19 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   sub(() => ax.onValue(P.locks, (v) => safe(() => onLocks(v))));
   sub(() => ax.onValue(P.votes, (v) => safe(() => setIf(votes, readVotes(v)))));
   sub(() => ax.onValue(P.likes, (v) => safe(() => setIf(likes, readLikes(v)))));
-  sub(() => ax.onValue(P.artStyle, (v) => safe(() => setIf(artStyleRaw, readArtStyle(v)))));
+  sub(() =>
+    ax.onValue(P.artStyle, (v) =>
+      safe(() => {
+        const st = readArtStyle(v);
+        const by = rec(v).by;
+        const at = rec(v).at;
+        batch(() => {
+          setIf(artStyleRaw, st);
+          setIf(artStyleChange, typeof by === 'string' && by.length > 0 && by.length <= 64 && typeof at === 'number' ? { by, at, label: st ? st.label : null } : null);
+        });
+      }),
+    ),
+  );
   sub(() => ax.onValue(P.sealed, (v) => safe(() => setIf(sealed, readSealed(v)))));
   collection(P.assets, assetsMap, (k, v) => (okKey(k) ? readAssetMeta(k, v) : null), updateSrc);
   collection(P.requests, requestsMap, (k, v) => (okKey(k) ? readRequest(k, v) : null));
@@ -1115,6 +1525,39 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       refreshLocks();
     });
   }, TICK_MS);
+
+  /**
+   * 'shari' はホスト（と、ホストのつないだスマホ）だけのもの。
+   * まだ分からないとき（ルームの情報が届いていない・ホストを引きつぐ途中）は null。
+   * 読みこみ直しでは情報が届く前に join が呼ばれるので、そこで決めつけると、ホスト本人のシャリが外れてしまう。
+   */
+  function mayUseHostAvatar(m: Pick<Member, 'owner'>): boolean | null {
+    const host = meta.value?.hostUid;
+    if (claiming.value || !host) return null;
+    return (m.owner ?? uid) === host;
+  }
+
+  /** ほかの人が使っていない、最初のアバター（ぜんぶ使われていれば 'maguro'） */
+  function freeAvatar(): SushiAvatar {
+    const used = new Set(members.peek().filter((x) => x.uid !== uid).map((x) => x.avatar));
+    return SUSHI_AVATARS.find((k) => !used.has(k)) ?? 'maguro';
+  }
+
+  // 情報が届いてからホストでないと分かった・ホストがほかの人に移った: 'shari' を、空いているアバターに替える。
+  // 届いた知らせの途中で書くと、知らせている側の書きこみに上書きされて消えることがある（自分だけ替わって、ほかの人には shari のまま見える）。
+  // 知らせが終わってから、もう一度確かめて書く
+  const lostHostAvatar = (): boolean => {
+    const m = joined.value;
+    return !!m && m.avatar === HOST_AVATAR && phase.value === 'ready' && mayUseHostAvatar(m) === false;
+  };
+  unsubs.push(
+    effect(() => {
+      if (!lostHostAvatar()) return;
+      later(0, () => {
+        if (untracked(lostHostAvatar)) store.updateProfile({ avatar: freeAvatar() });
+      });
+    }),
+  );
 
   function healMember(): void {
     const m = joined.peek();
@@ -1220,6 +1663,9 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     if (f.kind !== undefined && f.kind !== 'project') return { ok: false, reason: IMPORT_BAD };
     if (!editable()) return { ok: false, reason: IMPORT_LOCKED };
     if (status.peek() !== 'online') return { ok: false, reason: IMPORT_OFFLINE };
+    // 決定と食いちがうファイルは、ホストだけ（イラストを足し終えてから断らないように、先に見る）
+    const topics = isHost.peek() ? [] : decisionConflicts(normalizeDesign(f.design, BASE));
+    if (topics.length > 0) return { ok: false, reason: importDecided(topics) };
     if (f.kind === undefined) {
       // デザインだけの古いファイル（exportDesign の形）
       store.importDesign(f);
@@ -1227,7 +1673,9 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     }
     const list = Array.isArray(f.assets) ? f.assets : [];
     const have = assetsMap.peek();
-    let count = Object.keys(have).length;
+    // 上限は addAsset と同じく、スタンプとイラストを別々に数える（スタンプの多いルームのファイルを開いても、絵が落ちない）
+    let stampCount = Object.values(have).filter(isStampMeta).length;
+    let artCount = Object.keys(have).length - stampCount;
     let skipped = 0;
     const seen = new Set<string>();
     const todo: { meta: AssetMeta; screen: AssetData | null; orig: AssetData | null }[] = [];
@@ -1242,12 +1690,14 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         continue;
       }
       if (have[a.meta.id] || seen.has(a.meta.id)) continue; // もうある素材は入れ直さない（増やさない）
-      if (count >= ASSET_LIMITS.maxAssets) {
+      const stamp = isStampMeta(a.meta);
+      if (stamp ? stampCount >= STAMP_ASSETS_MAX : artCount >= ASSET_LIMITS.maxAssets) {
         skipped += 1;
         continue;
       }
       seen.add(a.meta.id);
-      count += 1;
+      if (stamp) stampCount += 1;
+      else artCount += 1;
       todo.push(a);
     }
     let done = 0;
@@ -1279,7 +1729,8 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     if (destroyed) return { ok: false, reason: IMPORT_CLOSED };
     if (!artStyleRaw.peek() && f.artStyle) {
       const st = readArtStyle(f.artStyle);
-      if (st) void wSet(P.artStyle, st);
+      // 変えた人は、読みこんだ人（ファイルの中の uid は、この部屋の人とはかぎらない）
+      if (st) void wSet(P.artStyle, { ...st, by: uid, at: now() });
     }
     // 届いた素材を一覧に見てから当てる（無い素材の絵は外す）
     if (!editable()) return { ok: false, reason: IMPORT_LOCKED };
@@ -1288,12 +1739,217 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   }
 
   /** 読みこんだデザインを当てる（importDesign と importProject の共通） */
-  function applyImported(d: unknown): void {
+  function applyImported(d: unknown): boolean {
     const next = dropMissingAssets(normalizeDesign(d, BASE));
-    commitWhole(next, { kind: 'restore', label: 'ファイルから復元' }, '読み込む前のデザイン');
+    return commitWhole(next, { kind: 'restore', label: 'ファイルから復元' }, '読み込む前のデザイン');
   }
 
-  const canUndo = computed(() => status.value === 'online' && canEdit.value && !undoBusy.value && history.value.length > 0);
+  /**
+   * 「やること」の印（まだ無ければ、自分の uid で）。履歴にもお知らせにも出さない。markJob で頼まれたときだけ付ける
+   * （「やること」のタブをやめたので、編集のたびに店が自分で付けるのもやめた。余分な書きこみが 1 つずつ増えるため）。
+   * デザインの記録の子（design/jobs/<job>）なので、古い規則でも書ける
+   */
+  function mark(job: JobId): void {
+    if (destroyed || !editable() || !(JOB_IDS as readonly string[]).includes(job)) return;
+    const d = design.peek();
+    if (d.jobs?.[job]) return;
+    const who = joined.peek()?.owner ?? uid;
+    setIf(design, { ...d, jobs: { ...(d.jobs ?? {}), [job]: who } });
+    void wSet(`${P.design}/jobs/${job}`, who);
+  }
+
+  /** しばらくぶり（いちばん新しい履歴が 30 分より前）なら「18:05 作業の前」を自動保存。同じ名前があれば作らない（同時に入った 2 人） */
+  function saveBeforeWork(): void {
+    if (destroyed || !editable() || phase.peek() !== 'ready') return;
+    const hist = Object.values(historyMap.peek());
+    if (hist.length === 0) return;
+    const newest = Math.max(...hist.map((h) => h.at));
+    const t = now();
+    if (t - newest < WORK_GAP_MS) return;
+    const snaps = Object.values(snapshotsMap.peek());
+    if (snaps.some((x) => x.auto && x.at >= newest)) return;
+    const dt = new Date(t);
+    const name = `${dt.getHours()}:${String(dt.getMinutes()).padStart(2, '0')} 作業の前`;
+    if (snaps.some((x) => x.name === name && Math.abs(x.at - t) < 60 * 60_000)) return;
+    store.saveSnapshot(name, true);
+  }
+
+  /**
+   * その履歴を元に戻すと、ホストが決めたもの（タイトル・用紙の向き）が、決めた値から変わってしまうか。
+   * だれが書いた履歴かは見ない（メンバーが替えた案を、ホストがそのまま決定することもある）。
+   */
+  function undoHits(entry: HistoryEntryX | undefined, title: TitleVariantId, orientation: DesignState['orientation'], decided: RoomMeta['decided']): ('title' | 'orientation')[] {
+    if (!entry || !decided || (!decided.title && !decided.orientation)) return [];
+    const keys = entry.scope ?? SCOPE_OF[entry.kind];
+    if (!keys.includes('titleVariant') && !keys.includes('orientation')) return [];
+    try {
+      const b = rec(JSON.parse(entry.before));
+      const a = entry.after ? rec(JSON.parse(entry.after)) : {};
+      const hit = (key: 'titleVariant' | 'orientation', now: string, dec: string | undefined): boolean =>
+        !!dec && keys.includes(key) && typeof b[key] === 'string' && b[key] !== now && b[key] !== dec && (a[key] === undefined || a[key] === now);
+      const out: ('title' | 'orientation')[] = [];
+      if (hit('titleVariant', title, decided.title)) out.push('title');
+      if (hit('orientation', orientation, decided.orientation)) out.push('orientation');
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  interface ParsedEntry {
+    before: DesignState;
+    after: DesignState | null;
+    keys: DesignKey[];
+    afterKeys: Set<DesignKey>;
+    added: Set<string>;
+  }
+  /** 同じ履歴を、デザインが変わるたびに読み直さない（まとめた履歴は、中身が変わると別のオブジェクトになる） */
+  const parsedEntries = new WeakMap<object, ParsedEntry | null>();
+  function parseEntry(entry: HistoryEntryX): ParsedEntry | null {
+    const hit = parsedEntries.get(entry);
+    if (hit !== undefined) return hit;
+    let out: ParsedEntry | null = null;
+    try {
+      const b = JSON.parse(entry.before) as unknown;
+      if (b && typeof b === 'object') {
+        const keys = entry.scope ?? SCOPE_OF[entry.kind];
+        out = { before: normalizeDesign(b, BASE), after: null, keys, afterKeys: new Set(), added: new Set() };
+        const a = typeof entry.after === 'string' ? (JSON.parse(entry.after) as unknown) : null;
+        if (a && typeof a === 'object' && !Array.isArray(a)) {
+          out.after = normalizeDesign({ ...storedDesign(BASE), ...(a as Record<string, unknown>) }, BASE);
+          for (const k of keys) if (Object.prototype.hasOwnProperty.call(a, k)) out.afterKeys.add(k);
+          const was = rec(rec(b).stickers);
+          if (entry.kind === 'art' && out.afterKeys.has('stickers')) for (const id of Object.keys(out.after.stickers)) if (!(id in was)) out.added.add(id);
+        }
+      }
+    } catch {
+      // before が読めなければ戻せない。after だけ読めないものは「古い形」と同じ（絵にはさわらない）
+    }
+    parsedEntries.set(entry, out);
+    return out;
+  }
+
+  const OWN_TITLE_KEY = OWN_TITLE_PATH.replace('/', '|');
+  /** 文の直し 1 件が、いま戻せるか */
+  function textState(k: string, m: { b: SealedEdit | null; a: string | null }): PartState {
+    const c = editsRaw.value[k.replace(/\|/g, '/')]?.iv ?? null;
+    return c === (m.b?.iv ?? null) ? 'done' : c === m.a ? 'ok' : 'lost';
+  }
+
+  /** 戻す先の絵の素材がもう無ければ、素材はいまの記録のまま（位置・重なりだけを戻す） */
+  function usableBefore(b: Sticker, a: Sticker): Sticker {
+    return assetsMap.value[b.assetId] ? b : { ...b, assetId: a.assetId };
+  }
+
+  /** その履歴が変えた所（'theme' や 'stickers/<id>'） */
+  function touched(e: HistoryEntryX): Set<string> {
+    const out = new Set<string>();
+    for (const k of Object.keys(e.texts ?? {})) out.add(`texts/${k}`);
+    const q = parseEntry(e);
+    if (!q) return out;
+    for (const k of q.keys) {
+      const a = q.after && q.afterKeys.has(k) ? q.after : null;
+      if (k !== 'stickers' && k !== 'slots') {
+        if (!a || !jsonEqual(a[k] ?? null, q.before[k] ?? null)) out.add(k);
+        continue;
+      }
+      if (!a) continue;
+      const A = a[k] as Record<string, unknown>;
+      const B = q.before[k] as Record<string, unknown>;
+      for (const id of new Set([...Object.keys(A), ...Object.keys(B)])) if (!jsonEqual(A[id] ?? null, B[id] ?? null)) out.add(`${k}/${id}`);
+    }
+    return out;
+  }
+
+  /**
+   * いま、その履歴を戻せるか。
+   *   ok   戻すものがある（ほかの人があとから動かした絵が混ざっていれば、それ以外を戻す）
+   *   done もう元の形・ほかの人が消した。戻すものが無い
+   *   lost 見た目・ならべ方などを、そのあとほかの人が変えた（または、変えた所がぜんぶ別の値になった）。lost = 変わった所。
+   *        だれの履歴にも無い変化（古い版の書きこみなど）が一部にまじるだけなら、そこを残して、ほかを戻す
+   */
+  function judgeUndo(entry: HistoryEntryX, cur: DesignState, newer: readonly HistoryEntryX[]): { state: 'ok' | 'done' | 'lost'; lost: string[] } {
+    const q = parseEntry(entry);
+    if (!q) return { state: 'done', lost: [] };
+    const have = assetsMap.value;
+    const hard: string[] = [];
+    const soft: string[] = [];
+    let ok = 0;
+    const see = (st: PartState, path: string, into: string[]): void => {
+      if (st === 'ok') ok += 1;
+      else if (st === 'lost' && !into.includes(path)) into.push(path);
+    };
+    // 文の直しは、封の iv で比べる（書くたびに変わる。中身を開かなくてよい）
+    for (const [k, m] of Object.entries(entry.texts ?? {})) see(textState(k, m), `texts/${k}`, soft);
+    const compare = (c: unknown, a: unknown, b: unknown): PartState => (jsonEqual(a, b) ? 'same' : jsonEqual(c, b) ? 'done' : jsonEqual(c, a) ? 'ok' : 'lost');
+    for (const k of q.keys) {
+      const after = q.after && q.afterKeys.has(k) ? q.after : null;
+      if (k !== 'stickers' && k !== 'slots') {
+        const c = cur[k] ?? null;
+        const b = q.before[k] ?? null;
+        // 「自分たちの案」を選んでいた所へは、その案がもう無ければ戻せない（いっしょに案も戻すときは別）
+        if (k === 'titleVariant' && b === 'jibun' && !hasOwnTitle.value && !entry.texts) continue;
+        // 「あと」の無い古い記録は、ほかの人の新しい変更が同じ欄にあるかで見る
+        if (!after) see(jsonEqual(c, b) ? 'done' : newer.some((h) => h.by !== uid && touched(h).has(k)) ? 'lost' : 'ok', k, hard);
+        else {
+          // ほかの人があとから変えた欄は、たまたま同じ値に戻っていても、その人の変更なのでさわらない
+          const theirs = newer.some((h) => h.by !== uid && touched(h).has(k));
+          const st = compare(c, after[k] ?? null, b);
+          see(theirs && st === 'ok' ? 'lost' : st, k, theirs ? hard : soft);
+        }
+        continue;
+      }
+      if (!after) continue;
+      const A = after[k] as Record<string, unknown>;
+      const B = q.before[k] as Record<string, unknown>;
+      const C = cur[k] as Record<string, unknown>;
+      for (const id of new Set([...Object.keys(A), ...Object.keys(B)])) {
+        const a = A[id] ?? null;
+        const c = C[id] ?? null;
+        const raw0 = B[id] ?? null;
+        // もう無い素材の絵には戻せない
+        const gone = raw0 !== null && !have[k === 'stickers' ? (raw0 as Sticker).assetId : (raw0 as string)];
+        const path = `${k}/${id}`;
+        if (k === 'stickers' && entry.kind === 'art' && a && c && raw0) {
+          // 絵の手直し。まえの素材が消えていても、位置や重なりは戻せる
+          const b = usableBefore(raw0 as Sticker, a as Sticker);
+          for (let i = 0; i < STICKER_PARTS.length; i += 1) see(stickerPart(c as Sticker, a as Sticker, b, i), path, soft);
+          continue;
+        }
+        if (jsonEqual(a, raw0) || gone) continue;
+        if (k === 'stickers' && q.added.has(id)) see(c === null ? 'done' : newer.some((h) => h.by !== uid && touched(h).has(path)) ? 'lost' : 'ok', path, soft);
+        else see(compare(c, a, raw0), path, soft);
+      }
+    }
+    if (hard.length > 0) return { state: 'lost', lost: hard };
+    return ok > 0 ? { state: 'ok', lost: [] } : soft.length > 0 ? { state: 'lost', lost: soft } : { state: 'done', lost: [] };
+  }
+
+  /** undo() が戻すもの（自分のいちばん新しい、まだ戻すもののある変更）と、戻せない理由 */
+  const undoState = computed(() => {
+    const list = history.value as HistoryEntryX[];
+    const cur = design.value;
+    for (let i = 0; i < list.length; i += 1) {
+      const entry = list[i];
+      if (entry.by !== uid) continue;
+      const newer = list.slice(0, i);
+      const j = judgeUndo(entry, cur, newer);
+      if (j.state === 'done') continue;
+      if (j.state === 'lost') {
+        const h = newer.find((x) => x.by !== uid && j.lost.some((path) => touched(x).has(path)));
+        return { entry, blocked: 'overwritten' as const, by: h ? { uid: h.by, name: members.value.find((m) => m.uid === h.by)?.name ?? null, label: h.label } : { uid: '', name: null, label: '' } };
+      }
+      const own = entry.texts?.[OWN_TITLE_KEY];
+      const dropsDecided = !!own && own.b === null && !packOwnTitle.value && meta.value?.decided?.title === 'jibun' && textState(OWN_TITLE_KEY, own) === 'ok';
+      const host = !isHost.value && (dropsDecided || undoHits(entry, cur.titleVariant, cur.orientation, meta.value?.decided).length > 0);
+      return { entry, blocked: host ? ('host-decision' as const) : null, by: null };
+    }
+    return { entry: null, blocked: 'nothing' as const, by: null };
+  });
+  const undoTarget = computed<HistoryEntry | null>(() => undoState.value.entry);
+  const undoBlocked = computed(() => undoState.value.blocked);
+  const undoBlockedBy = computed(() => undoState.value.by);
+  const canUndo = computed(() => status.value === 'online' && canEdit.value && !undoBusy.value && undoBlocked.value === null);
   const pending = computed(() => pendingCount.value);
 
   // ───── 操作 ─────
@@ -1308,6 +1964,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     me,
     members,
     companions,
+    presence,
     cursors,
     locks,
     design,
@@ -1320,10 +1977,25 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     snapshots,
     history,
     sealed,
+    textEdits,
+    textEditsCount: computed(() => Object.keys(editsRaw.value).length),
+    textBlocked,
+    hasOwnTitle,
+    setPackHasOwnTitle(has: boolean) {
+      packOwnTitle.value = has === true;
+    },
+    setTexts(changes: TextChange[], pack: ContentPack) {
+      // 例外の中身（文字が入りうる）は、どこにも出さない
+      return commitTexts(changes, pack).catch((): SetTextsResult => ({ ok: false, reason: 'failed' }));
+    },
     canEdit,
     helperAlive,
     lastError,
     canUndo,
+    undoTarget,
+    undoBlocked,
+    undoBlockedBy,
+    artStyleChange,
     pending,
     now,
 
@@ -1384,9 +2056,16 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       };
       // つないだスマホとして入る（持ち主のカメラ）。自分を指す・形のおかしい owner は無視して、ふつうのメンバー
       if (isUid(p.owner) && p.owner !== uid) m.owner = p.owner;
+      // 入り直し（名前を変えて join し直す）でも、いま開いているタブは残す
+      const tab0 = wantTab ?? joined.peek()?.tab;
+      if (tab0 && !m.owner) m.tab = tab0;
+      if (wantText && !m.owner) m.text = wantText;
+      if (m.avatar === HOST_AVATAR && mayUseHostAvatar(m) === false) m.avatar = freeAvatar();
       joined.value = m;
       ax.removeOnDisconnect(P.member(uid));
       await wSet(P.member(uid), m);
+      // 授業のあと家から入ったときなど、しばらくぶりの作業の前に、いまの形を自動で保存しておく（あとで戻れるように）
+      if (!m.owner) later(1500 + Math.floor(Math.random() * 2500), () => safe(() => saveBeforeWork()));
     },
 
     updateProfile(patch: Partial<Profile>) {
@@ -1396,7 +2075,8 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         const p = rec(patch);
         const next: Member = { ...cur };
         if ('name' in p) next.name = cleanText(p.name, NAME_MAX) || cur.name;
-        if (isAvatar(p.avatar)) next.avatar = p.avatar;
+        // ホストでない人が 'shari' を選んでも、いまのアバターのまま
+        if (isAvatar(p.avatar) && (p.avatar !== HOST_AVATAR || mayUseHostAvatar(cur) !== false)) next.avatar = p.avatar;
         if (p.device === 'pc' || p.device === 'phone') next.device = p.device;
         if (jsonEqual(cur, next)) return;
         joined.value = next;
@@ -1444,20 +2124,18 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     },
 
     // ───── 進行 ─────
-    async setMission(id: MissionId, minutes?: number) {
+    async setMission(id: MissionId, minutes?: number, o?: { call?: boolean }) {
       if (destroyed || !isHost.peek() || !isMissionId(id)) return;
       const m = meta.peek();
       if (!m) return;
       const prev = m.mission;
-      if (prev !== 'lobby' && prev !== id) {
-        const name = MISSIONS.find((x) => x.id === prev)?.name ?? '';
-        store.saveSnapshot(`「${name}」の終わり`, true);
-      }
-      const std = MISSIONS.find((x) => x.id === id)?.minutes ?? 0;
-      const mins = typeof minutes === 'number' && Number.isFinite(minutes) ? Math.max(0, Math.min(180, minutes)) : std;
+      // 作り直し 2: ステップで区切らない（タブはだれでもいつでも）。ステップの終わりの自動保存はしない。
+      // 時間は、minutes を渡されたとき（ホストが自分で始めたタイマー）だけ計る
+      const mins = typeof minutes === 'number' && Number.isFinite(minutes) ? Math.max(0, Math.min(180, minutes)) : 0;
       const endsAt = mins > 0 ? Math.round(now() + mins * 60_000) : 0;
-      // ステップが変わったときだけ、始まりの時刻を書く（同じステップでタイマーをかけ直しても、始まりは動かさない）
-      await wUpdate(P.meta, prev !== id ? { mission: id, missionEndsAt: endsAt, missionAt: Math.round(now()) } : { mission: id, missionEndsAt: endsAt });
+      // missionAt は「全員をこのタブに呼んだ」時刻。タブが変わったときと、呼び直したとき（call）だけ新しくする（タイマーをかけ直しても動かさない）
+      const at = Math.max(Math.round(now()), (m.missionAt ?? 0) + 1);
+      await wUpdate(P.meta, prev !== id || o?.call === true ? { mission: id, missionEndsAt: endsAt, missionAt: at } : { mission: id, missionEndsAt: endsAt });
     },
 
     addMinutes(n: number) {
@@ -1486,7 +2164,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           void wRemove(path);
           return;
         }
-        const ok = topic === 'title' ? value === 'toi' || value === 'ketsuron' || value === 'katari' : value === 'landscape' || value === 'portrait';
+        const ok = topic === 'title' ? (TITLE_IDS as unknown[]).includes(value) && (value !== 'jibun' || hasOwnTitle.peek()) : value === 'landscape' || value === 'portrait';
         if (ok) void wSet(path, value);
       });
     },
@@ -1498,7 +2176,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         // つないだスマホは投票しない（持ち主がパソコンで投票する。1 人を 2 票に数えない）
         if (isCompanion()) return;
         if (value === null) void wRemove(P.vote(topic, uid));
-        else if (isVoteValue(topic, value)) void wSet(P.vote(topic, uid), value);
+        else if (isVoteValue(topic, value) && (value !== 'jibun' || hasOwnTitle.peek())) void wSet(P.vote(topic, uid), value);
       });
     },
 
@@ -1520,7 +2198,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     // ───── デザイン ─────
     setTitleVariant(id: TitleVariantId) {
       safe(() => {
-        if (!editable() || !TITLE_IDS.includes(id)) return;
+        if (!editable() || !TITLE_IDS.includes(id) || (id === 'jibun' && !hasOwnTitle.peek())) return;
         // ホストがタイトルを決めたあとは、ホストでない人は替えない（決定の前から開いていたプレビューの「全員に反映」で、決定がこわれない）
         if (meta.peek()?.decided?.title && !isHost.peek()) return;
         const d = design.peek();
@@ -1589,7 +2267,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       });
     },
 
-    setLayout(layout: LayoutNode, o?: { transient?: boolean }) {
+    setLayout(layout: LayoutNode, o?: { transient?: boolean; label?: string }) {
       safe(() => {
         if (!editable()) return;
         const d = design.peek();
@@ -1605,7 +2283,54 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         if (!same) {
           setIf(design, { ...d, layout: next });
         }
-        finishEdit('layout', d);
+        finishEdit('layout', d, o?.label);
+      });
+    },
+
+    applyArrangement(a: { layout?: LayoutNode; blockScale?: Partial<Record<BlockId, number>>; typeScale?: number; figureMaxScale?: number }, label?: string) {
+      safe(() => {
+        const x = rec(a);
+        if (!editable()) return;
+        const d = design.peek();
+        const cand: DesignState = { ...d };
+        const scope: DesignKey[] = [];
+        if (x.layout && typeof x.layout === 'object') {
+          cand.layout = normalizeLayout(x.layout, d.layout);
+          scope.push('layout');
+        }
+        if (x.blockScale && typeof x.blockScale === 'object' && !Array.isArray(x.blockScale)) {
+          // 入れかえ（{} なら全部ふつうに戻す）
+          const bs = normalizeBlockScale(x.blockScale);
+          if (bs) cand.blockScale = bs;
+          else delete cand.blockScale;
+          scope.push('blockScale');
+        }
+        const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+        if (num(x.typeScale)) {
+          cand.type = { scale: x.typeScale };
+          scope.push('type');
+        }
+        if (num(x.figureMaxScale)) {
+          cand.figure = { maxScale: x.figureMaxScale };
+          scope.push('figure');
+        }
+        if (scope.length === 0) return;
+        dropThrottle('layout');
+        holdPaths.delete('layout');
+        holdPaths.delete('blockScale');
+        dragBefore.delete('blockScale');
+        const name = cleanText(label, 16);
+        commitDesign(
+          cand,
+          (n) => ({
+            ...(scope.includes('layout') ? { [P.layout]: JSON.stringify(n.layout) } : {}),
+            ...(scope.includes('blockScale') ? { [`${P.design}/blockScale`]: n.blockScale ?? null } : {}),
+            ...(scope.includes('type') ? { [`${P.design}/type`]: n.type } : {}),
+            ...(scope.includes('figure') ? { [`${P.design}/figure`]: n.figure } : {}),
+          }),
+          // 1 回ずつがはっきりした操作なので、続けても 1 件にまとめない（元に戻す 1 回で 1 つ前へ）
+          { kind: 'layout', label: name ? `配置を「${name}」に変更` : '配置を変更', scope, alone: true },
+        );
       });
     },
 
@@ -1633,11 +2358,78 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       });
     },
 
+    setBlockScale(id: BlockId, scale: number, opts?: { transient?: boolean; label?: string }) {
+      safe(() => {
+        if (!editable() || typeof id !== 'string' || id === 'kekka' || !(BLOCK_IDS as string[]).includes(id)) return;
+        if (typeof scale !== 'number' || !Number.isFinite(scale)) return;
+        const d = design.peek();
+        const want = normalizeBlockScale({ [id]: scale })?.[id as BlockId] ?? 1;
+        const cur = d.blockScale?.[id as BlockId] ?? 1;
+        const nextBs = normalizeBlockScale({ ...(d.blockScale ?? {}), [id]: want });
+        const next: DesignState = { ...d };
+        if (nextBs) next.blockScale = nextBs;
+        else delete next.blockScale;
+        const path = `${P.design}/blockScale/${id}`;
+        if (opts?.transient) {
+          // 引いているあいだ: 手元はすぐ、ほかの人へは間引いて送る。届いた古い値で手元を戻さない（holdPaths）
+          if (Math.abs(cur - want) < 1e-9) return;
+          if (!dragBefore.has('blockScale')) dragBefore.set('blockScale', d);
+          holdPaths.add('blockScale');
+          setIf(design, next);
+          throttled(`blockScale/${id}`, true, () => void wSet(path, design.peek().blockScale?.[id as BlockId] ?? null));
+          return;
+        }
+        const before = dragBefore.get('blockScale') ?? d;
+        dragBefore.delete('blockScale');
+        holdPaths.delete('blockScale');
+        dropThrottle(`blockScale/${id}`);
+        const was = before.blockScale?.[id as BlockId] ?? 1;
+        setIf(design, next);
+        const patch: Record<string, unknown> = { [path]: want === 1 ? null : want };
+        if (Math.abs(was - want) > 1e-9) {
+          const label = `「${cleanText(opts?.label, 10) || BLOCK_NAME[id as BlockId] || id}」の大きさを変更`;
+          // 同じ人が同じブロックを 10 秒以内に続けて変えたら 1 件（ちがうブロック・文字サイズ全体とはまとめない）
+          const newest = history.peek()[0];
+          const alone = !(newest && newest.by === uid && newest.kind === 'size' && newest.label === label && Math.abs(now() - newest.at) < HISTORY_MERGE_MS);
+          Object.assign(patch, historyPatch('size', label, before, next, ['blockScale'], alone));
+        }
+        void wUpdate('', patch);
+      });
+    },
+
+    markJob(job: JobId) {
+      safe(() => mark(job));
+    },
+
+    setPresence(p: { tab?: MissionId; text?: string | null }) {
+      safe(() => {
+        if (destroyed) return;
+        const q = rec(p);
+        if ('text' in q) wantText = isTextSpot(q.text) ? q.text : null;
+        // text だけを渡されたときは、タブはそのまま
+        const tab = 'tab' in q || !('text' in q) ? (isMissionId(q.tab) ? q.tab : undefined) : wantTab;
+        // 入る前に呼ばれても覚えておき、入ったときに書く（P は、入ったあとと、タブを替えるたびに呼ぶ）
+        wantTab = tab;
+        presenceTick.value += 1;
+        const cur = joined.peek();
+        if (cur?.owner) return;
+        if (cur && cur.tab !== tab) {
+          const nextMe: Member = { ...cur };
+          if (tab) nextMe.tab = tab;
+          else delete nextMe.tab;
+          joined.value = nextMe;
+        }
+        // 入っている（このタブで join した、か、データベースに自分の記録がある）ときだけ書く
+        if (cur || membersMap.peek()[uid]) schedulePresence();
+      });
+    },
+
     setFlag(key, value) {
       safe(() => {
-        if (!editable() || (key !== 'anata' && key !== 'participantNames')) return;
+        // participantNames はいつも 'sushi'（どのすしかは setParticipantSushi）。頼まれても何もしない
+        if (!editable() || key !== 'anata') return;
         const d = design.peek();
-        const labels = FLAG_LABEL[key] as Record<string, string>;
+        const labels: Record<string, string> = FLAG_LABEL.anata;
         commitDesign({ ...d, flags: { ...d.flags, [key]: value } }, (n) => ({ [`${P.flags}/${key}`]: n.flags[key] }), {
           kind: 'flag',
           label: labels[String(value)] ?? '表示を変更',
@@ -1750,7 +2542,27 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       });
     },
 
-    setSlot(slot: SlotId, assetId: string | null) {
+    setParticipantSushi(key: ParticipantKey, kind: ParticipantSushi, pack?: Pick<ContentPack, 'participants'> | null): boolean {
+      return safe(
+        () => {
+          if (!editable() || !PARTICIPANT_KEYS.includes(key) || !isParticipantSushi(kind)) return false;
+          const d = design.peek();
+          const cur = participantSushi(d, pack);
+          if (cur[key] === kind) return true;
+          if (Object.values(cur).includes(kind)) return false;
+          return commitDesign({ ...d, sushiNames: { ...d.sushiNames, [key]: kind } }, (n) => ({ [`${P.design}/sushiNames/${key}`]: n.sushiNames?.[key] ?? null }), {
+            kind: 'flag',
+            scope: ['sushiNames'],
+            label: `協力者${key}さんの呼び名を「${SUSHI_LABEL[kind]}」に変更`,
+            alone: true,
+          });
+        },
+        false,
+        'setParticipantSushi',
+      );
+    },
+
+    setSlot(slot: SlotId, assetId: string | null, o?: { place?: string }) {
       safe(() => {
         if (!editable() || !SLOT_IDS.includes(slot)) return;
         if (assetId !== null && (!okKey(assetId) || !assetsMap.peek()[assetId])) return;
@@ -1758,7 +2570,13 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         const slots = { ...d.slots };
         if (assetId === null) delete slots[slot];
         else slots[slot] = assetId;
-        commitDesign({ ...d, slots }, (n) => ({ [`${P.slots}/${slot}`]: n.slots[slot] ?? null }));
+        const place = cleanText(o?.place, 16) || slotName(slot);
+        commitDesign({ ...d, slots }, (n) => ({ [`${P.slots}/${slot}`]: n.slots[slot] ?? null }), {
+          kind: 'art',
+          scope: ['slots'],
+          label: assetId !== null ? `「${place}」に${artName(assetId)}を配置` : `「${place}」から${artName(d.slots[slot])}を削除`,
+          alone: true,
+        });
       });
     },
 
@@ -1773,7 +2591,12 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           const z = Object.values(d.stickers).reduce((mx, s) => (s.layer === layer ? Math.max(mx, s.z) : mx), 0) + 1;
           const id = `k${pushId(now())}`;
           const s = { ...input, id, layer, z, rot: input.rot ?? 0, by: uid } as Sticker;
-          const ok = commitDesign({ ...d, stickers: { ...d.stickers, [id]: s } }, (n) => ({ [P.sticker(id)]: n.stickers[id] }));
+          const ok = commitDesign({ ...d, stickers: { ...d.stickers, [id]: s } }, (n) => ({ [P.sticker(id)]: n.stickers[id] }), {
+            kind: 'art',
+            scope: ['stickers'],
+            label: `${artName(input.assetId)}を追加`,
+            alone: true,
+          });
           return ok && design.peek().stickers[id] ? id : null;
         },
         null,
@@ -1793,17 +2616,22 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         for (const k of ['anchor', 'x', 'y', 'w', 'rot', 'layer'] as const) {
           if (p[k] !== undefined) (cand as unknown as Record<string, unknown>)[k] = p[k];
         }
+        // 絵の差しかえ（スタンプの色ちがいなど）: このルームにある素材だけ。場所・大きさ・重なりはそのまま
+        if (typeof p.assetId === 'string' && p.assetId !== cur.assetId && assetsMap.peek()[p.assetId]) cand.assetId = p.assetId;
         if (cand.layer !== cur.layer) {
           // 層を移したら、その層のいちばん手前に
           cand.z = Object.values(d.stickers).reduce((mx, s) => (s.layer === cand.layer && s.id !== id ? Math.max(mx, s.z) : mx), 0) + 1;
         }
         const next = normalizeDesign({ ...d, stickers: { ...d.stickers, [id]: cand } }, BASE);
-        if (jsonEqual(d, next)) {
-          if (!o?.transient) flushThrottle(path);
+        if (!o?.transient) {
+          setIf(design, next);
+          finishSticker(id, d);
           return;
         }
+        if (jsonEqual(d, next)) return;
+        if (!dragBefore.has(path)) dragBefore.set(path, d);
         setIf(design, next);
-        throttled(path, !!o?.transient, () => {
+        throttled(path, true, () => {
           const s = design.peek().stickers[id];
           if (!s) return;
           if (!rawSticker(id)) {
@@ -1828,11 +2656,29 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         holdPaths.delete(`stickers/${id}`);
         const stickers = { ...d.stickers };
         delete stickers[id];
-        commitDesign({ ...design.peek(), stickers }, () => ({ [P.sticker(id)]: null }));
+        commitDesign({ ...design.peek(), stickers }, () => ({ [P.sticker(id)]: null }), {
+          kind: 'art',
+          scope: ['stickers'],
+          label: `${artName(d.stickers[id].assetId)}を削除`,
+          alone: true,
+        });
       });
     },
 
-    raiseSticker(id: string) {
+    newestIsSticker(id: string): boolean {
+      return safe(
+        () => {
+          const h = undoTarget.peek();
+          if (!h || h.kind !== 'art' || !h.after) return false;
+          const has = (json: string) => id in rec(rec(JSON.parse(json)).stickers);
+          return has(h.before) !== has(h.after);
+        },
+        false,
+        'newestIsSticker',
+      );
+    },
+
+    raiseSticker(id: string, o?: { record?: boolean }) {
       safe(() => {
         if (!editable() || !okKey(id)) return;
         const d = design.peek();
@@ -1840,7 +2686,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         if (!s) return;
         const top = Object.values(d.stickers).reduce((mx, x) => (x.layer === s.layer && x.id !== id ? Math.max(mx, x.z) : mx), 0);
         if (s.z > top) return;
-        commitDesign({ ...d, stickers: { ...d.stickers, [id]: { ...s, z: top + 1 } } }, (n) => ({ [`${P.sticker(id)}/z`]: n.stickers[id]?.z ?? null }));
+        commitDesign({ ...d, stickers: { ...d.stickers, [id]: { ...s, z: top + 1 } } }, (n) => ({ [`${P.sticker(id)}/z`]: n.stickers[id]?.z ?? null }), o?.record ? { kind: 'art', scope: ['stickers'], label: artChangeLabel(artName(s.assetId), 'layer'), alone: true } : undefined);
       });
     },
 
@@ -1917,9 +2763,15 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
 
     // ───── 素材 ─────
     async addAsset(info: { kind: AssetKind; label: string; mock: boolean; reqId?: string; lineArt?: boolean }, images: CutoutResult): Promise<string> {
-      if (destroyed) throw new Error('ルームが閉じています。もう一度開いてください。');
-      if (Object.keys(assetsMap.peek()).length >= ASSET_LIMITS.maxAssets) {
-        throw new Error(`イラストは${ASSET_LIMITS.maxAssets}個までです。使わないイラストを削除してから追加してください。`);
+      if (destroyed) throw new Error('ルームが閉じています。もう一度開いてください');
+      // スタンプは、自分たちの絵の枠とは別に数える（色ちがいで枠を食わないように）
+      const isStamp = isStampMeta(info);
+      const same = Object.values(assetsMap.peek()).filter((a) => isStampMeta(a) === isStamp).length;
+      if (isStamp && same >= STAMP_ASSETS_MAX) {
+        throw new Error(`スタンプは${STAMP_ASSETS_MAX}個までです。使わないスタンプを削除してから作ってください`);
+      }
+      if (!isStamp && same >= ASSET_LIMITS.maxAssets) {
+        throw new Error(`イラストは${ASSET_LIMITS.maxAssets}個までです。使わないイラストを削除してから追加してください`);
       }
       const im = rec(images);
       const why = checkThumb(im.thumb) ?? checkAssetData(im.screen, ASSET_LIMITS.screen, '画面用') ?? checkAssetData(im.orig, ASSET_LIMITS.orig, '印刷用');
@@ -2080,10 +2932,11 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       safe(() => {
         if (destroyed) return;
         if (style === null) {
-          void wRemove(P.artStyle);
+          // 「おまかせ」に戻した。だれが戻したかを知らせられるように、名前の空の記録を残す（読むと null = おまかせ）
+          void wSet(P.artStyle, { label: '', promptEn: '', by: uid, at: now() });
           return;
         }
-        const s = readArtStyle({ ...rec(style), at: now() });
+        const s = readArtStyle({ ...rec(style), by: uid, at: now() });
         if (s) void wSet(P.artStyle, s);
       });
     },
@@ -2109,20 +2962,20 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       );
     },
 
-    restoreSnapshot(id: string) {
-      safe(() => {
-        if (!editable() || !okKey(id)) return;
-        const s = snapshotsMap.peek()[id];
-        if (!s) return;
-        let parsed: unknown = null;
-        try {
-          parsed = JSON.parse(s.design);
-        } catch {
-          return;
-        }
-        const next = dropMissingAssets(normalizeDesign(parsed, BASE));
-        commitWhole(next, { kind: 'restore', label: `「${s.name}」を復元` }, '復元前のデザイン');
-      });
+    restoreSnapshot(id: string): boolean {
+      return safe(() => {
+        if (!editable() || !okKey(id)) return false;
+        const next = readSnapshotDesign(id);
+        if (!next) return false;
+        return commitWhole(next, { kind: 'restore', label: `「${snapshotsMap.peek()[id].name}」を復元` }, '復元前のデザイン');
+      }, false);
+    },
+
+    restoreConflicts(id: string): ('title' | 'orientation')[] {
+      return safe(() => {
+        const next = readSnapshotDesign(id);
+        return next ? decisionConflicts(next) : [];
+      }, []);
     },
 
     removeSnapshot(id: string) {
@@ -2132,39 +2985,31 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       });
     },
 
-    undo(): boolean {
+    undo(onlyId?: string): boolean {
       return safe(
         () => {
           // つながっていない: もどさない（古い見え方のまま、ほかの人の新しい変更を上書きしないため。canUndo と同じ条件）
           if (!editable() || status.peek() !== 'online' || undoBusy.peek()) return false;
-          const entry = history.peek()[0] as HistoryEntryX | undefined;
-          if (!entry) return false;
-          let parsed: unknown = null;
-          try {
-            parsed = JSON.parse(entry.before);
-          } catch {
-            parsed = null;
+          const { entry, blocked } = undoState.peek();
+          if (!entry || blocked !== null || (onlyId !== undefined && entry.id !== onlyId)) return false;
+          const q = parseEntry(entry);
+          if (!q) return false;
+          const ov: UndoOverlay = { keys: q.keys, before: dropMissingAssets(q.before), after: q.after, afterKeys: q.afterKeys, byPart: entry.kind === 'art' };
+          // 自分が置いた絵は、動かしたあとでも外す。ただし、ほかの人がさわった絵は残す
+          const newer = (history.peek() as HistoryEntryX[]).filter((h) => h.by !== uid && h.at >= entry.at && h.id !== entry.id).map(touched);
+          ov.added = new Set([...q.added].filter((id) => !newer.some((t) => t.has(`stickers/${id}`))));
+          if (ov.byPart && q.after) {
+            const stickers = { ...ov.before.stickers };
+            for (const [id, b] of Object.entries(q.before.stickers)) if (q.after.stickers[id] && design.peek().stickers[id]) stickers[id] = usableBefore(b, q.after.stickers[id]);
+            ov.before = { ...ov.before, stickers };
           }
-          if (!parsed || typeof parsed !== 'object') {
-            void wRemove(`${P.history}/${entry.id}`);
-            return false;
+          if (ov.before.titleVariant === 'jibun' && !hasOwnTitle.peek() && !entry.texts) ov.before = { ...ov.before, titleVariant: design.peek().titleVariant };
+          for (const k of ov.added) {
+            // 送りのこした動きで、外した絵がよみがえらないように
+            dropThrottle(`stickers/${k}`);
+            if (held.has(k)) releaseLock(k);
+            holdPaths.delete(`stickers/${k}`);
           }
-          const keys = entry.scope ?? SCOPE_OF[entry.kind];
-          const before = dropMissingAssets(normalizeDesign(parsed, BASE));
-          let after: DesignState | null = null;
-          const afterKeys = new Set<DesignKey>();
-          if (typeof entry.after === 'string') {
-            try {
-              const o = JSON.parse(entry.after) as unknown;
-              if (o && typeof o === 'object' && !Array.isArray(o)) {
-                after = normalizeDesign({ ...storedDesign(design.peek()), ...(o as Record<string, unknown>) }, BASE);
-                for (const k of keys) if (Object.prototype.hasOwnProperty.call(o, k)) afterKeys.add(k);
-              }
-            } catch {
-              after = null; // 読めない after は「古い形」と同じ（絵にはさわらない）
-            }
-          }
-          const ov: UndoOverlay = { keys, before, after, afterKeys };
           const hide = new Set(hiddenHistory.peek());
           hide.add(entry.id);
           hiddenHistory.value = hide;
@@ -2187,7 +3032,10 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
                   applyInbound();
                   return;
                 }
-                if (res === 'unknown' || status.peek() !== 'online' || !editable()) {
+                const base = derive();
+                // 確かめているあいだに、ほかの人が同じ所を変えた: 戻さず、履歴も残す（理由は undoBlocked に出る）
+                const lost = judgeUndo(entry, base, (history.peek() as HistoryEntryX[]).filter((h) => h.at > entry.at)).state === 'lost';
+                if (res === 'unknown' || lost || status.peek() !== 'online' || !editable()) {
                   const h = new Set(hiddenHistory.peek());
                   h.delete(entry.id);
                   hiddenHistory.value = h;
@@ -2196,9 +3044,15 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
                   return;
                 }
                 // 書く直前の形から差分を作る（確かめているあいだに届いたほかの人の絵・自分の変更を、古い写しで上書きしない）
-                const base = derive();
                 const plan = planUndo(base, ov);
                 const patch: Record<string, unknown> = { [`${P.history}/${entry.id}`]: null, ...plan.patch };
+                for (const [k, m] of Object.entries(entry.texts ?? {})) {
+                  if (textState(k, m) !== 'ok') continue;
+                  patch[P.edit(k)] = m.b;
+                  if (k === OWN_TITLE_KEY && !m.b) Object.assign(patch, dropOwnTitle());
+                }
+                // ホストが決定を元に戻した: 「決定」の印も、同じ書きこみで外す（投票の状態に戻る。ポスターと印が食いちがわない）
+                if (isHost.peek()) for (const t of undoHits(entry, base.titleVariant, base.orientation, meta.peek()?.decided)) patch[`${P.meta}/decided/${t}`] = null;
                 if (entry.kind === 'restore') Object.assign(patch, autoSnapshotPatch('元に戻す前のデザイン', base));
                 void wUpdate('', patch);
                 applyInbound();
@@ -2211,13 +3065,13 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       );
     },
 
-    importDesign(input: unknown) {
-      safe(() => {
-        if (!editable()) return;
+    importDesign(input: unknown): boolean {
+      return safe(() => {
+        if (!editable()) return false;
         const env = rec(input);
         const d = env.app === 'sushi-studio' && env.design && typeof env.design === 'object' ? env.design : input;
-        applyImported(d);
-      });
+        return applyImported(d);
+      }, false);
     },
 
     exportDesign() {

@@ -390,6 +390,8 @@ function Requests() {
                       <ThemeCard card={c} />
                     ) : c.kind === 'image' ? (
                       <ImageCard card={c} />
+                    ) : c.kind === 'arrange' ? (
+                      <div data-card="arrange">{c.label}{c.hint && <span class="muted"> — {c.hint}</span>}</div>
                     ) : (
                       <button data-card="choice" onClick={() => store.request(c.followText, r.target, { follow: { reqId: r.id, card: i } })}>
                         {c.label}

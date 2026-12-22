@@ -78,7 +78,7 @@ describe('look: ふんいきをためす', () => {
   it('下限でもおさまらなければ、そう言う', async () => {
     const f = fakeCtx({ fit: () => ({ typeScale: 0.85, fits: false, overflowY: 120 }) });
     await tryLook(f.ctx, { key: 'k', name: 'のれん', look: { theme: THEMES[1]! } });
-    expect(f.trying.value?.label).toContain('入りきりません');
+    expect(f.trying.value?.label).toBe('「のれん」は収まりません');
     f.trying.value!.apply();
     expect(f.toast.mock.calls.some((c) => /はみ出して/.test(c[0].text))).toBe(true);
   });

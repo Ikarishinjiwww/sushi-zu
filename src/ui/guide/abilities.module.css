@@ -1,0 +1,140 @@
+.box {
+  margin: 0 0 4px;
+  padding: 12px 14px 10px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-mist);
+}
+.title {
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ui-ink-3);
+}
+.lead {
+  margin: 4px 0 0;
+  font-size: var(--ui-fs-13);
+  line-height: 1.55;
+  color: var(--ui-ink);
+}
+.list {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 6px 6px;
+  border: 0;
+  border-radius: var(--ui-r-md);
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--ui-ink);
+}
+button.main {
+  cursor: pointer;
+}
+button.main:hover {
+  background: var(--ui-surface);
+}
+button.main:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.icon {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ui-primary-ink);
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  font-size: var(--ui-fs-13);
+  font-weight: 600;
+  line-height: 1.45;
+}
+.sub {
+  font-size: var(--ui-fs-12);
+  font-weight: 400;
+  color: var(--ui-ink-3);
+}
+.demo {
+  flex: none;
+  position: relative;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-primary-ink);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.demo::after {
+  content: '';
+  position: absolute;
+  inset: -8px -2px;
+}
+.demo:hover {
+  background: var(--ui-mint-pale);
+}
+/* 2 回目から: 説明の 1 行と〔できること ▾〕だけ */
+.boxFolded {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 14px;
+}
+.leadFolded {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--ui-fs-12);
+  line-height: 1.45;
+  color: var(--ui-ink-2);
+}
+.more {
+  flex: none;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  font: inherit;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.more::after {
+  content: '';
+  position: absolute;
+  inset: -9px -2px;
+}
+.more:hover {
+  background: var(--ui-mint-pale);
+}

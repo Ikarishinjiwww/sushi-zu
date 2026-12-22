@@ -13,6 +13,7 @@ import type { ComponentType } from 'preact';
 import type { AppContext } from '../contracts/app.ts';
 import type { HelperHost } from '../contracts/ai.ts';
 import type { CutoutApi } from '../contracts/assets.ts';
+import type { ContentPack } from '../contracts/content.ts';
 import type { PosterEditorProps, PosterProbe } from '../contracts/poster.ts';
 import type { RoomStore } from '../contracts/store.ts';
 // 名前を指して import しない（まだ無い名前でも読みこみで落ちないように）
@@ -65,6 +66,8 @@ export interface HelperDeps {
   store: RoomStore;
   cutout: CutoutApi;
   probe: PosterProbe | null;
+  /** いま部屋で見せている内容包（サンプルか本番か。処理役がポスターを読みとるときに使う） */
+  pack?: () => ContentPack | null;
 }
 type CreateHelper = (deps: HelperDeps) => HelperHost;
 

@@ -56,7 +56,7 @@ const READ_TITLE = '文字が読みやすいサイズ';
 export const MISS: Record<CheckId, string> = {
   fits: '用紙からはみ出しています',
   oneLine: '改行が崩れている行があります',
-  bodySize: '文字が小さすぎる所があります',
+  bodySize: '文字が小さすぎる箇所があります',
   realText: 'サンプルの文章のままです',
   title: 'タイトルが決まっていません',
 };
@@ -77,7 +77,7 @@ function readRow(m: PosterMetrics): CheckRow {
       sub: m.minTextAt === 'figure' ? `図の中の文字が${text.toFixed(1)}mmです。「レイアウト」で図の列を広げると大きくなります` : blockSub('小さい文字', text),
     };
   }
-  const parts = [body > 0 ? `本文${body.toFixed(1)}mm` : '', text > 0 ? `いちばん小さい文字${text.toFixed(1)}mm` : ''].filter(Boolean);
+  const parts = [body > 0 ? `本文${body.toFixed(1)}mm` : '', text > 0 ? `最小の文字${text.toFixed(1)}mm` : ''].filter(Boolean);
   return { ...row, state: 'ok', sub: `${parts.length ? `${parts.join('・')}。` : ''}ポスターの前に立てば読めるサイズです` };
 }
 
@@ -96,7 +96,7 @@ export function evaluateChecks({ metrics, source, titleDecided, fitPlan }: Check
       main: '用紙に収まっている',
       miss: MISS.fits,
       sub: over
-        ? `はみ出しは${overflowCm(m.overflowY)}cmです。${fitPlan === 'options' ? '「レイアウト」でほかの方法を選んでください' : '「レイアウト」の「はみ出しを自動調整」で直せます'}`
+        ? `はみ出しは${overflowCm(m.overflowY)}cmです。${fitPlan === 'options' ? '大きくしたブロックを小さくするか、用紙の向きを変更してください' : 'ポスターの左下の「自動調整」で直せます'}`
         : 'はみ出しはありません',
       panel: 'narabe',
       go: 'レイアウトを開く',
@@ -121,14 +121,14 @@ export function evaluateChecks({ metrics, source, titleDecided, fitPlan }: Check
     // 集合のパネル・PDFの前の確認と同じ言い方（サンプルのままでもデザインは決められる。PDFの前までに読み込む）
     sub: source === 'dummy' ? 'PDFを作る前に、本番の文章を読み込んでください' : 'このパソコンでは本番の文章が表示されています',
     panel: 'lobby',
-    go: '本番の文章を読み込む',
+    go: 'ホストメニューを開く',
   });
   rows.push({
     id: 'title',
     state: titleDecided ? 'ok' : 'warn',
     main: 'タイトルが決まっている',
     miss: MISS.title,
-    sub: titleDecided ? '決めたタイトルがポスターに表示されています' : 'ホストが「タイトル」のステップで、3つの案から決めます',
+    sub: titleDecided ? '決めたタイトルがポスターに表示されています' : 'ホストが「タイトル」のタブで、3つの案から決めます',
     panel: 'daimoku',
     go: 'タイトルを開く',
   });

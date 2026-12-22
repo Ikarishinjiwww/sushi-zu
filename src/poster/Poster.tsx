@@ -22,8 +22,9 @@ import { measure } from './measure.ts';
 import { Paper } from './Paper.tsx';
 import { roughPolyline } from './rough.ts';
 import { Stickers } from './Stickers.tsx';
+import { packWithSushi } from './rich.ts';
 import { TextBlock } from './TextBlock.tsx';
-import { themeAttrs, themeVars } from './theme.ts';
+import { blockTypeScale, themeAttrs, themeVars } from './theme.ts';
 import { Title } from './Title.tsx';
 import './poster.css';
 
@@ -67,9 +68,12 @@ function Block({ id, grow, edgeTop }: { id: BlockId; grow?: number; edgeTop: boo
   const b = ctx.pack.blocks[id as keyof ContentPack['blocks']];
   if (!b) return null;
   // 横ならびの子の幅（flex-grow）は、ブロックの根の要素に付ける（間に要素を増やさない）
-  if (id === 'title') return <Title block={b as TitleBlock} edgeTop={edgeTop} grow={grow} />;
   if ((b as FigureBlock).kind === 'figure') return <Figure block={b as FigureBlock} grow={grow} />;
-  return <TextBlock block={b as TBlock} grow={grow} />;
+  // ブロックごとの大きさ: そのブロックの中だけ ctx.scale を差しかえる（根の要素は CSS 変数を付けなおす: blockVars）
+  const own = blockTypeScale(ctx.design, id);
+  const el = id === 'title' ? <Title block={b as TitleBlock} edgeTop={edgeTop} grow={grow} /> : <TextBlock block={b as TBlock} grow={grow} />;
+  if (own === ctx.scale) return el;
+  return <Ctx.Provider value={{ ...ctx, scale: own }}>{el}</Ctx.Provider>;
 }
 
 function contains(n: RNode, id: BlockId): boolean {
@@ -178,7 +182,10 @@ function nextFrame(cb: () => void): () => void {
 export function Poster(props: PosterProps) {
   const { pack: packIn, design, assets, mode, onMetrics, uncounted, onSettled, settleToken = 0, transientLayout = false } = props as PosterInternalProps;
   // 向きごとの差しかえ（内容包の byOrientation）を当てた、その向きで描く内容。差しかえが無ければ同じ参照のまま
-  const pack = packFor(packIn, design.orientation);
+  // 協力者のすしの呼び名は、この部屋で選んだもの（無ければ内容包の初めの値）
+  const sushi = design.sushiNames;
+  const oriented = packFor(packIn, design.orientation);
+  const pack = useMemo(() => packWithSushi(oriented, { sushiNames: sushi }), [oriented, sushi?.A, sushi?.B, sushi?.C]);
   const minW = useMemo(() => ({ kekka: blockMinWidth('kekka', pack) }), [pack]);
   const uid = useId().replace(/[^A-Za-z0-9_-]/g, '');
   const rootRef = useRef<HTMLDivElement>(null);
@@ -335,7 +342,7 @@ export function Poster(props: PosterProps) {
       const metrics: PosterMetrics = {
         ...m.metrics,
         figureScale: figScale,
-        fit: { shrunk: stats.shrunk + stats.cardsShrunk, broken: stats.broken + stats.cardsOver.length },
+        fit: { shrunk: stats.shrunk + stats.cardsShrunk, broken: stats.broken + stats.cardsOver.length, titleBroken: !!root.querySelector('.p-h1 [data-fit="broken"]') },
         fontsReady,
       };
       lastFit.current = metrics.fit;

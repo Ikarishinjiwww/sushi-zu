@@ -85,7 +85,8 @@
 .notices {
   position: absolute;
   left: var(--ui-notice-left, 0px);
-  bottom: var(--ui-notice-bottom, 7px);
+  /* --ui-notice-lift: カウンターのふきだしと重なるとき、その上へ逃がす量（app/stage/StageArea.tsx の useNoticeLift） */
+  bottom: calc(var(--ui-notice-bottom, 7px) + var(--ui-notice-lift, 0px));
   max-width: min(var(--ui-notice-w, 50%), calc(100% - var(--ui-stage-rail)));
   display: flex;
   flex-direction: column;

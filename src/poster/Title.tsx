@@ -7,7 +7,7 @@ import type { TitleBlock as TB } from '../contracts/content.ts';
 import { TYPE, BASELINE } from '../contracts/poster.ts';
 import { GAP, hasGround } from '../contracts/design.ts';
 import { gapFor } from './layout.ts';
-import { blockBox } from './TextBlock.tsx';
+import { blockBox, blockVars } from './TextBlock.tsx';
 import { Art } from './Art.tsx';
 import { Ctx } from './ctx.ts';
 import { FitLine, R } from './Rich.tsx';
@@ -29,12 +29,16 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
   const width = ctx.widths.title ?? 0;
   const wide = width >= TITLE_WIDE_MIN;
   const s = ctx.scale;
+  const h1 = (Array.isArray(v?.h1) ? v!.h1 : []).filter((l) => typeof l === 'string' && l.trim());
+  const lead = (Array.isArray(v?.lead) ? v!.lead : []).filter((l) => typeof l === 'string' && l.trim());
+  // 自分たちの案の始まりの大きさは、重ねるとき（content/edits.ts の ownTitleScale）に字数から決まっている。
+  // 直して長くなった題も、入りきらない分は「1 行に収める」（data-fit-min 0.6 = 行の縮み 0.86 × 倍率 0.7）が下げる
   const h1Scale = v && typeof v.h1Scale === 'number' && Number.isFinite(v.h1Scale) ? Math.min(2, Math.max(0.5, v.h1Scale)) : 1;
-  const h1 = Array.isArray(v?.h1) ? v!.h1 : [];
-  const lead = Array.isArray(v?.lead) ? v!.lead : [];
   const identity = Array.isArray(block.identity) ? block.identity : [];
   const groupAsset = ctx.design.slots?.group;
   const groupSrc = groupAsset ? ctx.assets.src(groupAsset) : null;
+  // タイトルの横の大きい絵（slots.hero）。題字の右に、題字のブロックの高さいっぱい（幅は高さと同じくらいまで）
+  const heroAsset = ctx.design.slots?.hero;
   const base = TYPE.title.h1[0] * h1Scale * s;
   // せまい題は少し小さく。ただし 35mm を割るところまでは下げない（もとから小さいときは、大きくもしない）
   const k = wide ? 1 : Math.min(1, Math.max(TITLE_NARROW_H1, TITLE_H1_FLOOR_PX / base));
@@ -61,10 +65,11 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
       data-edge-top={edgeTop ? '1' : '0'}
       data-short={h1.length <= 1 ? '1' : '0'}
       data-title-card={card.padding ? '1' : undefined}
-      style={{ '--title-min': `${BASELINE.titleH * s}px`, flexGrow: grow != null ? String(grow) : undefined, padding: card.padding, margin: card.margin, marginBottom }}
+      style={{ ...blockVars(ctx), '--title-min': `${BASELINE.titleH * s}px`, flexGrow: grow != null ? String(grow) : undefined, padding: card.padding, margin: card.margin, marginBottom }}
     >
+      <div class="p-title-head" data-hero={heroAsset ? '1' : undefined}>
       <div class="p-title-main">
-        <h1 class="p-h1" data-fg="" data-fit-min="0.6" style={{ fontSize: `${fs}px`, lineHeight: `${lh}px` }}>
+        <h1 class="p-h1" data-fg="" data-fit-min="0.6" data-fit-wrap={String(Math.max(0.6, Math.min(1, TITLE_H1_FLOOR_PX / fs)))} style={{ fontSize: `${fs}px`, lineHeight: `calc(${lh}px * var(--fit, 1))` }}>
           {h1.map((line, i) => (
             <FitLine key={i} text={line} hang={startsWithOpenBracket(line)} />
           ))}
@@ -74,6 +79,12 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
             <R text={v.sub} />
           </p>
         ) : null}
+      </div>
+      {heroAsset ? (
+        <div class="p-hero" data-slot="hero" style={{ width: `${Math.round(BASELINE.titleH * s * 1.05)}px` }}>
+          <Art assetId={heroAsset} />
+        </div>
+      ) : null}
       </div>
       <div class="p-title-side" style={{ width: wide ? `${1480 * s}px` : undefined }}>
         {lead.length ? (

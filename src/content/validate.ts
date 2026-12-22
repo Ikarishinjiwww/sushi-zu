@@ -44,7 +44,7 @@ const ARRAY_MAX = 400;
 class Bad extends Error {}
 
 function bad(path: string, what: string): never {
-  throw new Bad(`文章ファイルの形式が正しくありません（${path || '全体'}${what}）。`);
+  throw new Bad(`文章ファイルの形式が正しくありません（${path || '全体'}${what}）`);
 }
 
 type Obj = Record<string, unknown>;
@@ -111,7 +111,7 @@ function pt(v: unknown, path: string): Pt2 {
 }
 
 const PKEYS: ParticipantKey[] = ['A', 'B', 'C'];
-const TITLE_IDS: TitleVariantId[] = ['toi', 'ketsuron', 'katari'];
+const TITLE_IDS: TitleVariantId[] = ['toi', 'ketsuron', 'katari', 'jibun'];
 const PLACE_IDS: PlaceId[] = ['self', 'screen', 'beyond'];
 
 function titleVariant(v: unknown, path: string): TitleVariant {
@@ -130,7 +130,7 @@ function titleBlock(v: unknown, path: string): TitleBlock {
   const o = obj(v, path);
   if (o.kind !== 'title') bad(`${path}.kind`, 'が title になっていません');
   if (o.id !== 'title') bad(`${path}.id`, 'が title になっていません');
-  const variants = arr(o.variants, `${path}.variants`, 1, 3).map((x, i) => titleVariant(x, `${path}.variants[${i}]`));
+  const variants = arr(o.variants, `${path}.variants`, 1, TITLE_IDS.length).map((x, i) => titleVariant(x, `${path}.variants[${i}]`));
   const ids = new Set(variants.map((x) => x.id));
   if (ids.size !== variants.length) bad(`${path}.variants`, 'の id が重複しています');
   return { kind: 'title', id: 'title', variants, identity: strs(o.identity, `${path}.identity`, 0, 12) };
@@ -333,7 +333,7 @@ function blockSet(bo: Obj, base: string, allowNull: boolean): Partial<Record<Blo
     if (v === undefined) continue;
     const path = `${base}.${id}`;
     if (v === null && allowNull) {
-      if (id === 'title') bad(path, 'は null にできません（タイトルはどの向きでも要ります）');
+      if (id === 'title') bad(path, 'は null にできません（タイトルはどの向きでも必要です）');
       out[id] = null;
       continue;
     }
@@ -353,7 +353,7 @@ function layoutNode(v: unknown, path: string, seen: Set<string>, ids: Set<string
   const o = obj(v, path);
   if (o.block !== undefined) {
     const b = oneOf(o.block, BLOCK_IDS, `${path}.block`);
-    if (seen.has(b)) bad(`${path}.block`, `「${b}」が 2 回出てきます`);
+    if (seen.has(b)) bad(`${path}.block`, `「${b}」が2回使われています`);
     seen.add(b);
     return { block: b };
   }
@@ -369,21 +369,21 @@ function layoutNode(v: unknown, path: string, seen: Set<string>, ids: Set<string
 
 function override(v: unknown, base: ContentPack['blocks'], path: string): OrientationOverride {
   const o = obj(v, path);
-  for (const k of Object.keys(o)) if (k !== 'blocks' && k !== 'layout') bad(`${path}.${k.slice(0, 20)}`, 'は使えない欄です（blocks と layout だけ）');
+  for (const k of Object.keys(o)) if (k !== 'blocks' && k !== 'layout') bad(`${path}.${k.slice(0, 20)}`, 'は使えない項目です（使えるのは blocks と layout だけ）');
   const out: OrientationOverride = {};
   if (o.blocks !== undefined) out.blocks = blockSet(obj(o.blocks, `${path}.blocks`), `${path}.blocks`, true) as OrientationOverride['blocks'];
   if (o.layout !== undefined) {
     const lo = obj(o.layout, `${path}.layout`);
     const seen = new Set<string>();
     const layout = layoutNode(lo.layout, `${path}.layout.layout`, seen, new Set(), 0);
-    if ('block' in layout || layout.dir !== 'col') bad(`${path}.layout.layout`, 'のいちばん外側は dir: "col" の枝にしてください');
+    if ('block' in layout || layout.dir !== 'col') bad(`${path}.layout.layout`, 'の一番外側は dir: "col" の枝にしてください');
     // その向きで描くブロックは、どれも木の中に要る（木に無いブロックは描かれない）
     const eff: Record<string, unknown> = { ...base };
     for (const [id, b] of Object.entries(out.blocks ?? {})) {
       if (b === null) delete eff[id];
       else eff[id] = b;
     }
-    for (const id of Object.keys(eff)) if (!seen.has(id)) bad(`${path}.layout.layout`, `に「${id}」がありません（その向きで描くブロックは、どれも入れてください）`);
+    for (const id of Object.keys(eff)) if (!seen.has(id)) bad(`${path}.layout.layout`, `に「${id}」がありません（その向きで使うブロックは、すべて入れてください）`);
     const l: NonNullable<OrientationOverride['layout']> = { layout };
     if (lo.type !== undefined) l.type = { scale: num(obj(lo.type, `${path}.layout.type`).scale, `${path}.layout.type.scale`, TYPE_SCALE.min, TYPE_SCALE.max) };
     if (lo.figure !== undefined) l.figure = { maxScale: num(obj(lo.figure, `${path}.layout.figure`).maxScale, `${path}.layout.figure.maxScale`, FIGURE_SCALE.min, FIGURE_SCALE.max) };
@@ -412,9 +412,9 @@ export function validatePack(json: unknown): ValidateResult {
     try {
       text = JSON.stringify(json) ?? '';
     } catch {
-      return { ok: false, reason: '文章ファイルを読み込めませんでした。' };
+      return { ok: false, reason: '文章ファイルを読み込めませんでした' };
     }
-    if (utf8Length(text) > PACK_BYTES_MAX) return { ok: false, reason: '文章ファイルが大きすぎます（1.5MBまで）。' };
+    if (utf8Length(text) > PACK_BYTES_MAX) return { ok: false, reason: '文章ファイルが大きすぎます（1.5MBまで）' };
     const o = obj(json, '');
     if (o.v !== 1) bad('v', 'が 1 になっていません');
     const kind = oneOf(o.kind, ['dummy', 'real'] as const, 'kind');
@@ -438,9 +438,16 @@ export function validatePack(json: unknown): ValidateResult {
       }
       if (Object.keys(out).length) pack.byOrientation = out;
     }
+    if (o.art !== undefined) {
+      const ao = obj(o.art, 'art');
+      if (ao.examples !== undefined) {
+        const ex = arr(ao.examples, 'art.examples', 0, 8).map((x, i) => str(x, `art.examples[${i}]`, { min: 1, max: 12 }));
+        pack.art = { examples: ex };
+      } else pack.art = {};
+    }
     return { ok: true, pack };
   } catch (e) {
     if (e instanceof Bad) return { ok: false, reason: e.message };
-    return { ok: false, reason: '文章ファイルを読み込めませんでした。' };
+    return { ok: false, reason: '文章ファイルを読み込めませんでした' };
   }
 }

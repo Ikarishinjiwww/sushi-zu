@@ -85,33 +85,6 @@
   align-self: flex-start;
   margin-top: 6px;
 }
-.goodRow {
-  display: flex;
-  flex-direction: column;
-}
-.goodToggle {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  min-height: 40px;
-  padding: 6px 8px 6px 4px;
-  border: 0;
-  border-radius: var(--ui-r-sm);
-  background: none;
-  color: var(--ui-ink-3);
-  font: inherit;
-  font-size: var(--ui-fs-12);
-  text-align: left;
-  cursor: pointer;
-}
-.goodToggle:hover {
-  background: var(--ui-mist);
-}
-.goodToggle:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
-}
 .okMark {
   flex: none;
   display: grid;
@@ -122,44 +95,14 @@
   background: var(--ui-mint);
   color: var(--ui-on-primary);
 }
-.goodText {
-  flex: 1 1 auto;
-  min-width: 0;
-  /* 長いときは 2 行に折る（「…」で切らない）。区切りの「・」のあとで折れるよう、項目ごとに折らない塊にしている */
-  line-height: 1.45;
-}
-.goodItem {
-  display: inline-block;
-}
 .turned {
   transform: rotate(180deg);
-}
-.goodList {
-  list-style: none;
-  margin: 2px 0 0 38px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.goodList[hidden] {
-  display: none;
-}
-.good {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  line-height: 1.45;
-}
-.good .main {
-  font-size: var(--ui-fs-13);
-  color: var(--ui-ink-2);
 }
 
 /* ── 保存 ── */
 .saveRow {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 8px;
 }
 .saveRow > :last-child {

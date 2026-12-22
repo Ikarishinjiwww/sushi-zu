@@ -146,6 +146,8 @@ export function themesPlan(n = 3, over: Partial<LookProposal> = {}): DirectorPla
     themes: Array.from({ length: n }, (_, i) => proposal({ label: `案${i + 1}`, ...over })),
     art: [],
     choices: [],
+    arranges: [],
+    order: [],
   };
 }
 
@@ -163,7 +165,7 @@ export function job(over: Partial<ArtJob> = {}): ArtJob {
 }
 
 export function artPlan(jobs: ArtJob[]): DirectorPlan {
-  return { kind: 'art', say: '3つかいてみた', themes: [], art: jobs, choices: [] };
+  return { kind: 'art', say: '3つかいてみた', themes: [], art: jobs, choices: [], arranges: [], order: [] };
 }
 
 /** 切り抜きの代わり */

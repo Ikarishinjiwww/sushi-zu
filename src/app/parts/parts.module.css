@@ -99,11 +99,23 @@
 .tiles {
   display: flex;
   gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--ui-line-2) transparent;
+  /* 折り返して全部見せる（横に流すと、右の端が切れて、続きがあると気づかない） */
+  flex-wrap: wrap;
   margin: 0 -4px;
   padding: 2px 4px 4px;
+}
+.tiles:not(.swatches) > button {
+  width: 64px;
+}
+/* 長い名前（グラデーション）は 2 行に */
+.tiles:not(.swatches) > button > span:last-child {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.colorNote {
+  margin: 0 0 2px;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-3);
 }
 .swatches {
   /* 色は折り返して全部見せる（横に流すと、最後の「自由に選ぶ」が見えない） */

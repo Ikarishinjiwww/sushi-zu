@@ -930,6 +930,10 @@ async function phase3(base, hash, context, host, m1, phone, editorPresent, lineI
   check('メンバーには「完成にする」が無い', (await m1.locator('[data-testid=finish]').count()) === 0);
   const nSnap2 = await host.evaluate(() => window.__app.store.snapshots.value.length);
   await host.click('[data-testid=finish]');
+  // 「!」が残っていれば、完成にする前に 1 回たずねる（R2 の通しで決めた）。ここはサンプルの文章なので、たずねられる
+  check('「!」が残っていれば、完成にする前にたずねる', !!(await host.waitForSelector('[data-testid=finish-go]', { timeout: 5000 }).catch(() => null)));
+  check('たずねている間は、まだロックしない', await host.evaluate(() => !window.__app.store.meta.value?.locked));
+  await host.click('[data-testid=finish-go]');
   check('完成にすると、ロックされ、メンバーは変えられない', await until(m1, () => window.__app.store.canEdit.value === false));
   check('完成のあとは、上のバーにタイマーを出さない', await until(host, () => !document.querySelector('[data-testid=room-bar] [role=timer]')));
   check('完成にすると「完成」の名前で保存される', await until(host, (n) => window.__app.store.snapshots.value.length === n + 1 && window.__app.store.snapshots.value.some((x) => x.name === '完成'), nSnap2));

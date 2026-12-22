@@ -28,7 +28,7 @@ describe('しあげのチェック', () => {
     const r = byId(evaluateChecks({ metrics: m({ minBodyMm: 10.58, minTextMm: 8.53 }), source: 'file', titleDecided: true }));
     expect(r.bodySize!.main).toBe('文字が読みやすいサイズ');
     expect(r.bodySize!.state).toBe('ok');
-    expect(r.bodySize!.sub).toBe('本文10.6mm・いちばん小さい文字8.5mm。ポスターの前に立てば読めるサイズです');
+    expect(r.bodySize!.sub).toBe('本文10.6mm・最小の文字8.5mm。ポスターの前に立てば読めるサイズです');
   });
   it('直しの波で見つかったこと: 図のカードの中の字が 8.5mm でも「!」にしない（本文は 9mm、小さい字は 8mm で見る）', () => {
     expect(byId(evaluateChecks({ metrics: m({ minBodyMm: 10.58, minTextMm: 8.44, minTextAt: 'figure' }), source: 'file', titleDecided: true })).bodySize!.state).toBe('ok');
@@ -45,9 +45,9 @@ describe('しあげのチェック', () => {
   });
   it('はみ出しの直し方: 道があれば〔紙におさめる〕、無ければ、ほかの道をえらぶ', () => {
     const a = byId(evaluateChecks({ metrics: m({ overflowY: 120 }), source: 'file', titleDecided: true, fitPlan: 'fits' })).fits!;
-    expect(a.sub).toBe('はみ出しは3.2cmです。「レイアウト」の「はみ出しを自動調整」で直せます');
+    expect(a.sub).toBe('はみ出しは3.2cmです。ポスターの左下の「自動調整」で直せます');
     const b = byId(evaluateChecks({ metrics: m({ overflowY: 120 }), source: 'file', titleDecided: true, fitPlan: 'options' })).fits!;
-    expect(b.sub).toBe('はみ出しは3.2cmです。「レイアウト」でほかの方法を選んでください');
+    expect(b.sub).toBe('はみ出しは3.2cmです。大きくしたブロックを小さくするか、用紙の向きを変更してください');
   });
   it('ちょうど 0 ははみ出していない・ちょうど 9mm はよい', () => {
     const r = byId(evaluateChecks({ metrics: m({ overflowY: 0, minBodyMm: 9 }), source: 'shared', titleDecided: true }));
@@ -63,7 +63,7 @@ describe('しあげのチェック', () => {
     const r = byId(evaluateChecks({ metrics: m({ overflowY: 120, fit: { shrunk: 0, broken: 1 }, minBodyMm: 8.2 }), source: 'dummy', titleDecided: false }));
     expect(r.fits!.miss).toBe('用紙からはみ出しています');
     expect(r.oneLine!.miss).toBe('改行が崩れている行があります');
-    expect(r.bodySize!.miss).toBe('文字が小さすぎる所があります');
+    expect(r.bodySize!.miss).toBe('文字が小さすぎる箇所があります');
     expect(r.realText!.miss).toBe('サンプルの文章のままです');
     expect(r.realText!.sub).toBe('PDFを作る前に、本番の文章を読み込んでください');
     expect(r.title!.miss).toBe('タイトルが決まっていません');

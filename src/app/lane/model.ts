@@ -5,7 +5,8 @@ import type { AiCard, AiOptions } from '../../contracts/ai.ts';
 import type { AssetMeta } from '../../contracts/assets.ts';
 import type { ContentPack, ParticipantKey } from '../../contracts/content.ts';
 import type { DesignState, Orientation, SlotId, Sticker } from '../../contracts/design.ts';
-import { POSTER_SIZE, SLOT_IDS, STICKER_LIMITS } from '../../contracts/design.ts';
+import { POSTER_SIZE, SLOT_IDS, STICKER_LIMITS, participantSushi, type ParticipantSushi } from '../../contracts/design.ts';
+import { SUSHI_LABEL } from '../../contracts/room.ts';
 import type { StickerInput } from '../../contracts/store.ts';
 
 // ───── 場所の名前 ─────
@@ -25,24 +26,53 @@ function cleanLine(v: unknown): string {
   return typeof v === 'string' ? v.trim() : '';
 }
 
-/** 7 つの場所の名前。人はすしの名前、図の行はその行の名前（無ければ「図の行 1〜3」） */
-export function slotLabels(pack: ContentPack | null | undefined): Record<SlotId, SlotLabel> {
-  const out = {} as Record<SlotId, SlotLabel>;
-  const parts = pack?.participants;
-  (['A', 'B', 'C'] as ParticipantKey[]).forEach((k) => {
-    const p = parts?.[k];
-    const letter = typeof p?.letter === 'string' && p.letter.trim() ? p.letter.trim() : k;
-    const sushi = typeof p?.sushi === 'string' && p.sushi.trim() ? p.sushi.trim() : '';
-    out[`participant:${k}`] = { label: sushi || `${letter}さん`, sub: sushi ? `${letter}さんのアイコン` : '協力者のアイコン', group: 'people' };
+export interface ParticipantName {
+  key: ParticipantKey;
+  /** 原稿の中の印（A・B・C） */
+  letter: string;
+  /** いまのすし */
+  kind: ParticipantSushi;
+  /** ポスターに出る呼び名（まぐろ） */
+  label: string;
+}
+
+/** 協力者 3 人の、いまの呼び名（決め方は contracts/design.ts の participantSushi。3 人は必ずちがうすし） */
+export function participantNames(pack: ContentPack | null | undefined, design: Pick<DesignState, 'sushiNames'> | null | undefined): ParticipantName[] {
+  const kinds = participantSushi(design, pack);
+  return (['A', 'B', 'C'] as ParticipantKey[]).map((key) => {
+    const l = pack?.participants?.[key]?.letter;
+    return { key, letter: typeof l === 'string' && l.trim() ? l.trim() : key, kind: kinds[key], label: SUSHI_LABEL[kinds[key]] };
   });
+}
+
+/**
+ * 「イラストを置ける場所」の名前（ポスターに決まった枠がある所）。
+ * 協力者はいまの呼び名で「まぐろさんのマーク」、図の行はその行の名前（無ければ「図の行 1〜3」）、グループは「グループのマーク」
+ */
+export function slotLabels(pack: ContentPack | null | undefined, design?: Pick<DesignState, 'sushiNames'> | null): Record<SlotId, SlotLabel> {
+  const out = {} as Record<SlotId, SlotLabel>;
+  for (const p of participantNames(pack, design)) out[`participant:${p.key}`] = { label: `${p.label}さんのマーク`, sub: '協力者', group: 'people' };
   const places = Array.isArray(pack?.blocks?.kekka?.places) ? pack!.blocks.kekka!.places : [];
   (['place:self', 'place:screen', 'place:beyond'] as SlotId[]).forEach((id, i) => {
     const pl = places.find((x) => x && x.id === PLACE_OF[id]);
     const name = cleanLine(pl?.name);
-    out[id] = { label: name || `図の行${i + 1}`, sub: name ? `図の行${i + 1}` : '図の行のアイコン', group: 'rows' };
+    out[id] = { label: name ? `図の「${name}」` : `図の行${i + 1}`, sub: `図の行${i + 1}のマーク`, group: 'rows' };
   });
-  out.group = { label: 'グループのアイコン', sub: 'タイトルの横', group: 'group' };
+  out.group = { label: 'グループのマーク', sub: 'グループ名の横', group: 'group' };
+  out.hero = { label: 'タイトルの横', sub: '大きいイラスト', group: 'group' };
   return out;
+}
+
+// ───── スタンプの素材 ─────
+
+/** スタンプの素材（reqId が「stamp:」で始まる）。イラスト一覧・場所の窓には出さない */
+export function isStampAsset(a: { reqId?: string } | null | undefined): boolean {
+  return !!a && typeof a.reqId === 'string' && a.reqId.startsWith('stamp:');
+}
+
+/** 自分たちで足したイラストだけ（スタンプの素材を除く） */
+export function ownArt<T extends { reqId?: string }>(list: readonly T[]): T[] {
+  return list.filter((a) => !isStampAsset(a));
 }
 
 // ───── どこで使っているか ─────
@@ -72,8 +102,7 @@ export function describeUses(uses: Uses, labels: Record<SlotId, SlotLabel>): str
   else if (uses.stickers.length > 1) parts.push(`ポスター上の${uses.stickers.length}か所`);
   for (const s of uses.slots) {
     // 「グループのアイコン」のように名前がすでに「アイコン」で終わるものは、「〜のアイコン」を重ねない
-    const l = labels[s]?.label ?? s;
-    parts.push(l.endsWith('アイコン') ? l : `「${l}」のアイコン`);
+    parts.push(labels[s]?.label ?? s);
   }
   if (parts.length === 0) return null;
   return `${parts.join('、')}で使用中です。削除すると、そこからも消えます`;
@@ -136,6 +165,31 @@ export function findStyleCard(options: Record<string, AiOptions> | null | undefi
     }
   }
   return null;
+}
+
+/**
+ * ポスターで使っていて、いまの画風とちがう画風で描かれた絵（リクエストで届いた絵だけ。写真や画像には画風の記録が無いので数えない）。
+ * 画風が決まっていなければ空
+ */
+export function otherStyleArt(
+  design: DesignState,
+  assets: readonly AssetMeta[],
+  options: Record<string, AiOptions> | null | undefined,
+  now: string | null | undefined,
+): { asset: AssetMeta; style: string }[] {
+  if (!now) return [];
+  const out: { asset: AssetMeta; style: string }[] = [];
+  for (const a of assets) {
+    const style = findStyleCard(options, a.id)?.style?.label;
+    if (style && style !== now && inUse(design, a.id)) out.push({ asset: a, style });
+  }
+  return out;
+}
+
+/** 絵を入れ替えるときの形: まんなかと、おおよその大きさ（面積）を保つ（縦横の比がちがう絵に替えても、ずれたり小さくなったりしない） */
+export function swapShape(st: Pick<Sticker, 'x' | 'y' | 'w'>, before: number, after: number): { x: number; y: number; w: number } {
+  const w = Math.round(Math.min(STICKER_LIMITS.maxW, Math.max(STICKER_LIMITS.minW, st.w * Math.sqrt(before / after))));
+  return { w, x: Math.round(st.x + st.w / 2 - w / 2), y: Math.round(st.y + (st.w * before) / 2 - (w * after) / 2) };
 }
 
 // ───── だれが入れたか ─────

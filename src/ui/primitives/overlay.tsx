@@ -7,7 +7,7 @@ import { getLayer } from '../layer.ts';
 import { cx, nextId } from '../util.ts';
 import { Avatar } from './avatar.tsx';
 import { placePopover, type Box, type Placement, type Side } from './placement.ts';
-import { useFocusTrap, usePresence } from './presence.ts';
+import { pushLayer, useFocusTrap, usePresence } from './presence.ts';
 import s from './overlay.module.css';
 
 export function Portal({ children }: { children: ComponentChildren }) {
@@ -95,8 +95,9 @@ export function Popover({ open, anchor, onClose, label, children, prefer, bounds
   keep.current = keepOpenOn;
   useEffect(() => {
     if (!open) return;
+    const layer = close.current ? pushLayer(false) : null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close.current?.();
+      if (e.key === 'Escape' && !e.isComposing) close.current?.();
     };
     const onDown = (e: PointerEvent) => {
       if (!closeOnOutside) return;
@@ -108,6 +109,7 @@ export function Popover({ open, anchor, onClose, label, children, prefer, bounds
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onDown, true);
     return () => {
+      layer?.off();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('pointerdown', onDown, true);
     };

@@ -19,10 +19,28 @@
  *    （鍵を入れるホストの設定画面だけは、どの鍵かが分かる最小限の表示をしてよい）
  */
 import type { SlotId, ThemeTokens } from './design.ts';
+import type { BlockId } from './content.ts';
 import type { PosterPart } from './poster.ts';
 
 /** 何についてのたのみごとか */
-export type AiTarget = 'theme' | 'sticker' | SlotId;
+/** 'stamp' = スタンプを作る欄から（線だけの絵 3 つ。部屋の画風は使わない・変えない）。
+ * 'auto' = 何のたのみかは読みとり役が決める（カウンターから送るものは基本ぜんぶこれ） */
+export type AiTarget = 'auto' | 'theme' | 'sticker' | 'stamp' | SlotId;
+
+// ───── 作ったスタンプの印（素材の reqId に入れる） ─────
+
+export type MadeStampColor = 'accent' | 'ink' | 'white';
+
+/** 作ったスタンプの印。n は 0 から（同じリクエストの何番目か）。色ちがいは、色だけ替えた印の素材を足す */
+export function madeStampTag(reqId: string, n: number, color: MadeStampColor = 'accent'): string {
+  return `stamp:made${reqId}-${n}:${color}:`;
+}
+
+/** 作ったスタンプの印を読む。key は色によらず同じ（同じ形の目印）。ちがう形なら null */
+export function parseMadeStamp(tag: string | null | undefined): { key: string; reqId: string; n: number; color: MadeStampColor } | null {
+  const m = /^stamp:(made([^:]+)-(\d{1,2})):(accent|ink|white):/.exec(tag ?? '');
+  return m ? { key: m[1]!, reqId: m[2]!, n: Number(m[3]), color: m[4] as MadeStampColor } : null;
+}
 
 export type AiRequestStatus = 'queued' | 'working' | 'done' | 'error';
 
@@ -45,6 +63,8 @@ export interface AiRequest {
     assetId?: string;
     /** 前に出た案のカード（その案をもとに続きをたのむ） */
     card?: { reqId: string; index: number };
+    /** 選んだブロック（「このブロックについて」）。配置のたのみごとになる */
+    block?: BlockId;
   };
   status: AiRequestStatus;
   /** いま何をしているか（画面に出す短いことば。「よみとっている」「かいている 2/3」など） */
@@ -59,12 +79,19 @@ export type AiCard =
   /**
    * 見た目の案。選ぶと試せる。hint は、なぜそうしたかのひとこと（30字以内）。
    * typeScale / figureMaxScale があれば、文字や図の大きさもいっしょに変える案（無ければ今のまま）。
+   * why は、アドバイスのときの「気になった点」（見たこと・数字。40字以内）。
    */
-  | { kind: 'theme'; label: string; hint?: string; tokens: ThemeTokens; typeScale?: number; figureMaxScale?: number }
+  | { kind: 'theme'; label: string; hint?: string; why?: string; tokens: ThemeTokens; typeScale?: number; figureMaxScale?: number }
+  /**
+   * 配置の案。ある欄だけを、その値にする（無い欄は今のまま）。値は、本物の文章で組んで、用紙におさまると確かめたもの。
+   * layout は LayoutNode の JSON 文字列（normalizeLayout に通して使う。データベースで配列がこわれないように文字列）。
+   * blockScale は、当てたあとの全部（今の値に足すのではなく、入れかえる）。
+   */
+  | { kind: 'arrange'; label: string; hint?: string; why?: string; layout?: string; blockScale?: Partial<Record<BlockId, number>>; typeScale?: number; figureMaxScale?: number }
   /** 絵の案。レーンに入っている（選ぶと置ける）。style は、その絵のふんいき（最初に使った絵のふんいきが、部屋のふんいきになる） */
   | { kind: 'image'; label: string; assetId: string; style?: { label: string; promptEn: string } }
   /** 読みとりの案（聞き返しの代わり）。選ぶと followText でたのみ直す */
-  | { kind: 'choice'; label: string; hint?: string; followText: string };
+  | { kind: 'choice'; label: string; hint?: string; why?: string; followText: string };
 
 export interface AiOptions {
   reqId: string;
@@ -74,6 +101,8 @@ export interface AiOptions {
   at: number;
   /** 文字を変えるたのみごとなど、できないことだった場合 */
   refused?: boolean;
+  /** アドバイス（気になった点）の返事。カードに why が付く */
+  advice?: boolean;
 }
 
 // ───────── ホストの中だけで使う（データベースには書かない） ─────────

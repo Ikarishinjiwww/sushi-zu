@@ -4,11 +4,11 @@
  */
 import type { PanelComponent } from '../../contracts/app.ts';
 import type { MissionId } from '../../contracts/room.ts';
-import lobby from './lobby/index.tsx';
 import daimoku from './daimoku/index.tsx';
 import narabe from './narabe/index.tsx';
 import funiki from './funiki/index.tsx';
 import sushi from './sushi/index.tsx';
 import shiage from './shiage/index.tsx';
 
-export const PANELS: Record<MissionId, PanelComponent> = { lobby, daimoku, narabe, funiki, sushi, shiage };
+// 作り直し 2: 古い「集合」（'lobby'）はタイトルと読む（やることのタブは、やめた）
+export const PANELS: Record<MissionId, PanelComponent> = { lobby: daimoku, daimoku, narabe, funiki, sushi, shiage };

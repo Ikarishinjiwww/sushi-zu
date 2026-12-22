@@ -16,7 +16,7 @@ export function packLine(source: PackSource, kind: 'dummy' | 'real'): { main: st
       ? { main: '本番の文章を表示中', sub: 'このパソコンに読み込んだ文章です。ほかの人には送信されません', real: true }
       : { main: 'ファイルの文章を表示中', sub: 'このパソコンに読み込んだ文章です（サンプルのファイル）', real: false };
   }
-  return { main: 'いまはサンプルの文章です', sub: '本番の文章ファイルを読み込むと、ポスターの文章が入れ替わります', real: false };
+  return { main: 'サンプルの文章を表示中', sub: '本番の文章ファイルを読み込むと、ポスターの文章が入れ替わります', real: false };
 }
 
 /**
@@ -35,10 +35,10 @@ export const SHARE_PACK_CONFIRM = '本番の文章を、暗号化してメンバ
  * ホストメニューの共有のスイッチと同じ操作。できたら true。
  */
 export async function sharePackToMembers(ctx: AppContextX): Promise<boolean> {
-  const { store, link, packs } = ctx;
+  const { store, link, packs } = ctx; // 配るのは、もとの文章（直しは別に同期する）
   if (!store.isHost.peek() || !link.key || packs.source.peek() !== 'file') return false;
   try {
-    store.setSealed(await sealPack(packs.pack.peek(), link.key));
+    store.setSealed(await sealPack(ctx.basePack.peek(), link.key));
     ctx.toast({ text: '本番の文章を、メンバーの画面にも表示しました', tone: 'good' });
     return true;
   } catch {
@@ -131,7 +131,7 @@ export function PackControls({ ctx, showDrop = true, compact = false, hideLine =
       </div>
       {shared.state === 'cannot' && source !== 'shared' && (
         <p class={s.packWarn} role="status">
-          ホストが本番の文章を共有していますが、このリンクでは開けません。ホストにリンクをもう一度送ってもらってください
+          ホストが本番の文章を共有していますが、このリンクでは開けません。ホストに、もう一度リンクを送ってもらってください
         </p>
       )}
       {source !== 'shared' && (
@@ -160,7 +160,7 @@ export function PackControls({ ctx, showDrop = true, compact = false, hideLine =
           {reason}
         </p>
       )}
-      {showDrop && source === 'dummy' && <p class={s.packHint}>ファイルをこの画面にドロップしても読み込めます</p>}
+      {showDrop && source === 'dummy' && <p class={s.packHint}>この画面にファイルをドロップしても読み込めます</p>}
       {picker.el}
     </div>
   );

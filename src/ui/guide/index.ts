@@ -8,3 +8,6 @@ export { StyleShelf, ART_GROUPS, STYLE_SHELF_NOTE, type StyleShelfProps } from '
 export { OutlookBadge, outlookTone, type OutlookBadgeProps } from './OutlookBadge.tsx';
 export { HostChecklist, type HostChecklistProps } from './HostChecklist.tsx';
 export type { GuideTaskView, GuideActionView, GuideDoneLineView, StepCardView, StepView, OutlookView, LikedView, ArtStyleView, HostCheckView } from './types.ts';
+export { TabAbilities, flashGuide } from './TabAbilities.tsx';
+export type { TabAbility, TabAbilitiesProps } from './TabAbilities.tsx';
+export { WelcomeCard, type WelcomeCardProps } from './WelcomeCard.tsx';

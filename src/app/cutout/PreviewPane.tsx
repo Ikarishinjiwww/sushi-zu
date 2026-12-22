@@ -71,7 +71,7 @@ export function PreviewPane({ image, lineArt, bg, paper, ink, busy, empty, large
       {empty && !busy && (
         <p class={s.previewEmpty} role="status" data-testid="cutout-empty">
           <Icon name="alert" size={16} />
-          このままでは何も残りません。「線の濃さ」を上げるか、別の種類を選んでください
+          このままだと何も写りません。「線の濃さ」を上げるか、別の種類を選んでください
         </p>
       )}
     </div>

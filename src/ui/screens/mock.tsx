@@ -3,6 +3,7 @@
  * ポスター: 本物のポスターの部品（src/poster）で、ダミーの内容包（public/packs/dummy.json）を描く（RealPoster・ThumbPoster）。
  * 読めないあいだ・読めなかったときは、見取り図（MockPoster）を出す。
  */
+import { ART_STYLES } from '../../ai/styles.ts';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { ContentPack } from '../../contracts/content.ts';
 import { POSTER_SIZE, makeDesign } from '../../contracts/design.ts';
@@ -297,27 +298,7 @@ export const MOCK_TASKS: Record<'member' | 'host', Record<string, GuideTaskView[
   },
 };
 
-/** タッチの見本（18 個）。絵は public/art-styles/<id>.webp */
-const ART: [string, string, string][] = [
-  ['clay', 'ねんど', 'solid'],
-  ['gloss3d', 'つやつや3D', 'solid'],
-  ['real', 'リアル', 'solid'],
-  ['felt', 'フェルト', 'solid'],
-  ['watercolor', '水彩', 'paint'],
-  ['gouache', '厚塗り', 'paint'],
-  ['pencil', '色えんぴつ', 'paint'],
-  ['crayon', 'クレヨン', 'paint'],
-  ['sumi', '墨絵', 'paint'],
-  ['pen', 'ペン画', 'paint'],
-  ['ukiyoe', '浮世絵風', 'print'],
-  ['retro', 'レトロ印刷', 'print'],
-  ['hanko', '消しゴムはんこ', 'print'],
-  ['kirie', '切り絵', 'print'],
-  ['anime', 'アニメ風', 'graphic'],
-  ['vector', 'アイコン風', 'graphic'],
-  ['pixel', 'ドット絵', 'graphic'],
-  ['sticker', 'ステッカー', 'graphic'],
-];
+/** 画風の見本。一覧は本物（src/ai/styles.ts）から引く（入れかえのたびに、ここを直さなくてよいように） */
 const BASE = (() => {
   try {
     const b = import.meta.env?.BASE_URL ?? '/';
@@ -326,7 +307,7 @@ const BASE = (() => {
     return '/';
   }
 })();
-export const MOCK_ART_STYLES: ArtStyleView[] = ART.map(([id, label, group]) => ({ id, label, group, url: `${BASE}art-styles/${id}.webp` }));
+export const MOCK_ART_STYLES: ArtStyleView[] = ART_STYLES.map(({ id, label, group }) => ({ id, label, group, url: `${BASE}art-styles/${id}.webp` }));
 
 export const MOCK_HOST_CHECKS: HostCheckView[] = [
   { id: 'pack', label: '本番の文章', done: true, sub: '読み込み済み' },

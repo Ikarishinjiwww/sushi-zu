@@ -1,0 +1,64 @@
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.ask {
+  padding: 14px 16px 16px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-mint-pale);
+}
+.askHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+}
+.askHead b {
+  display: block;
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ui-ink);
+  line-height: 1.45;
+}
+.askHead small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--ui-fs-12);
+  color: var(--ui-ink-2);
+}
+.askChar {
+  flex: none;
+}
+.examples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.example {
+  padding: 8px 14px;
+  border: 0;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1.5px var(--ui-mint), var(--ui-lift-1);
+  font: inherit;
+  font-size: var(--ui-fs-13);
+  font-weight: 700;
+  color: var(--ui-primary-ink);
+  cursor: pointer;
+}
+.example:hover {
+  background: var(--ui-mint-pale);
+}
+.example:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.list {
+  margin: 0;
+  padding: 0 0 0 18px;
+  font-size: var(--ui-fs-13);
+  line-height: 1.7;
+  color: var(--ui-ink-2);
+}

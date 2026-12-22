@@ -1,8 +1,18 @@
 import type { ComponentChildren } from 'preact';
-import { MISSIONS, type MissionId } from '../../contracts/room.ts';
+import { useRef, useState } from 'preact/hooks';
+import type { MissionId } from '../../contracts/room.ts';
 import { cx } from '../util.ts';
 import { Icon } from '../art/icons.tsx';
 import s from './panel.module.css';
+
+/** タブの名前の下の 1 行（〔使い方〕の「詳しい説明」も、同じ文を使う） */
+export const TAB_LINES: Partial<Record<MissionId, string>> = {
+  daimoku: '投票で決めます。文は、だれでも直せます',
+  narabe: '用紙の向きと、ブロックの並べ方を決めます',
+  funiki: '色・フォント・形を決めます',
+  sushi: 'イラストやスタンプを追加します',
+  shiage: '印刷の前に確認して、PDFを作ります',
+};
 
 export interface PanelShellProps {
   /** どのミッションの道具か（お皿と番号が付く）。無ければ title だけ */
@@ -54,8 +64,11 @@ function Kicker({ text }: { text: string }) {
  *   → 下に固定のボタン（primary）と、言葉でリクエストの欄（ask）
  */
 export function PanelShell({ mission, title, goal, peek, children, primary, primaryNote, who, kicker, guide, ask, class: cls, ...rest }: PanelShellProps) {
-  const idx = mission ? MISSIONS.findIndex((m) => m.id === mission) : -1;
-  const label = kicker ?? (idx >= 0 ? `ステップ${idx + 1}/${MISSIONS.length}` : undefined);
+  // 作り直し 2: タブはどれからでも開けるので、「ステップ4/6」の番号は出さない（kicker を渡されたときだけ出す）
+  const label = kicker;
+  // タブの説明は、この 1 行だけ（AI-FIRST 8-4）。5 つのタブの文は、ここに 1 か所
+  // パネルが goal を渡したとき（仕上げは、ホストとメンバーで文が違う）は、そちらを出す
+  const line = goal || (mission && TAB_LINES[mission]);
   return (
     <aside class={cx(s.panel, cls)} aria-label={title} {...rest}>
       <div class={s.head} data-guide="panel-head">
@@ -63,7 +76,7 @@ export function PanelShell({ mission, title, goal, peek, children, primary, prim
           {label && <Kicker text={label} />}
           <h2 class={s.title}>{title}</h2>
         </div>
-        {goal && <p class={s.goal}>{goal}</p>}
+        {line && <p class={s.goal}>{line}</p>}
         {who && (
           <p class={s.who}>
             <Icon name="people" size={14} stroke={2.4} />
@@ -112,13 +125,70 @@ export interface RoomFrameProps {
   class?: string;
 }
 
-/** 部屋の画面の骨組み: 上のバー / 舞台 / 右のパネル。親の大きさいっぱいに広がる */
+/** 縦長のせまい画面（タブレットの縦など）で、パネルの高さ（画面の高さに対する割合）の範囲 */
+const PANEL_SHARE = { min: 0.25, max: 0.7, start: 0.45 };
+
+/**
+ * 部屋の画面の骨組み: 上のバー / 舞台 / 右のパネル。親の大きさいっぱいに広がる。
+ * 幅 900px より狭い縦長の画面（タブレットの縦）だけは、パネルを下に置く（高さは画面の 45%。上のふちを引いて上げ下げ）。
+ * パソコンの横長の画面の形は変えない（つまみは display: none のまま、位置も取らない）。
+ */
 export function RoomFrame({ bar, stage, panel, class: cls }: RoomFrameProps) {
+  const [share, setShare] = useState(PANEL_SHARE.start);
+  const drag = useRef<{ y: number; h: number; total: number } | null>(null);
+  const room = useRef<HTMLDivElement>(null);
+  const onDown = (e: PointerEvent) => {
+    const el = room.current;
+    if (!el) return;
+    const total = el.getBoundingClientRect().height || window.innerHeight;
+    drag.current = { y: e.clientY, h: share * total, total };
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      /* なくてもよい */
+    }
+    e.preventDefault();
+  };
+  const onMove = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const h = d.h + (d.y - e.clientY);
+    setShare(Math.min(PANEL_SHARE.max, Math.max(PANEL_SHARE.min, h / d.total)));
+  };
+  const onUp = () => {
+    drag.current = null;
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowUp') setShare((v) => Math.min(PANEL_SHARE.max, v + 0.05));
+    else if (e.key === 'ArrowDown') setShare((v) => Math.max(PANEL_SHARE.min, v - 0.05));
+    else return;
+    e.preventDefault();
+  };
   return (
-    <div class={cx(s.room, cls)} data-testid="room-frame">
+    <div ref={room} class={cx(s.room, cls)} data-testid="room-frame" style={{ '--ui-panel-share': String(share) }}>
       <div class={s.roomBar}>{bar}</div>
       <div class={s.roomStage}>{stage}</div>
-      <div class={s.roomPanel}>{panel}</div>
+      <div class={s.roomPanel}>
+        <div
+          class={s.roomGrip}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="パネルの高さ（上下の矢印キーで変えられます）"
+          aria-valuemin={Math.round(PANEL_SHARE.min * 100)}
+          aria-valuemax={Math.round(PANEL_SHARE.max * 100)}
+          aria-valuenow={Math.round(share * 100)}
+          tabIndex={0}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          onKeyDown={onKey}
+          data-testid="room-grip"
+        >
+          <span class={s.roomGripBar} aria-hidden="true" />
+        </div>
+        {panel}
+      </div>
     </div>
   );
 }

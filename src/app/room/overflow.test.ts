@@ -52,24 +52,25 @@ describe('はみ出しの知らせ', () => {
   it('ことば', () => {
     expect(actionPhrase('協力者の呼び方をすしの名前に変更')).toBe('協力者の呼び方をすしの名前に変更したため');
     expect(actionPhrase('文字サイズを変更')).toBe('文字サイズを変更したため');
+    expect(actionPhrase('「問い」の文をもとに戻す')).toBe('「問い」の文をもとに戻したため');
     // 12/22 より前のルームの説明も読みかえる
     expect(actionPhrase('呼び名をすしにした')).toBe('協力者の呼び方をすしの名前に変更したため');
     expect(actionPhrase('文字の大きさを変えた')).toBe('文字サイズを変更したため');
     expect(nudgeText('協力者の呼び方をすしの名前に変更', 79.4)).toBe('協力者の呼び方をすしの名前に変更したため、用紙から2.1cmはみ出しています');
   });
 
-  it('すしの名前にしてはみ出したら、した本人に〔紙におさめる〕つきで知らせ、押すと測った答えを 1 回で当てる', async () => {
+  it('ブロックを大きくしてはみ出したら、した本人に〔紙におさめる〕つきで知らせ、押すと測った答えを 1 回で当てる', async () => {
     const { host, guest } = await setup();
     // 測る係の代わり: 文字の倍率 0.9 より大きいと はみ出す
     (host.probe as unknown as { value: unknown }).value = fakeProbe({ overflow: (d) => (d.type.scale > 0.9 + 1e-6 ? 120 : -30) });
     host.setMetrics(metrics(-20));
     guest.setMetrics(metrics(-20));
-    host.store.setFlag('participantNames', 'sushi');
+    host.store.setBlockScale('toi', 1.2);
     await sleep(20);
     host.setMetrics(metrics(79.4));
     guest.setMetrics(metrics(79.4));
     const t = host.toasts.value.find((x) => x.text.includes('はみ出しています'));
-    expect(t?.text).toBe('協力者の呼び方をすしの名前に変更したため、用紙から2.1cmはみ出しています');
+    expect(t?.text).toBe('「問い」の大きさを変更したため、用紙から2.1cmはみ出しています');
     expect(t?.action?.label).toBe('はみ出しを自動調整');
     expect(guest.toasts.value.some((x) => x.text.includes('はみ出しています'))).toBe(false);
     const hist = host.store.history.value.length;
@@ -94,6 +95,20 @@ describe('はみ出しの知らせ', () => {
     expect(JSON.stringify(host.store.design.value)).toBe(before);
   });
 
+  it('自動調整では収まらないと分かったら、自分の変更のお知らせのボタンは〔元に戻す〕になり、押すと戻る', async () => {
+    const { host } = await setup();
+    (host.probe as unknown as { value: unknown }).value = fakeProbe({ overflow: () => 500 });
+    host.setMetrics(metrics(-20));
+    const before = JSON.stringify(host.store.design.value);
+    host.store.setTypeScale(1.05);
+    await sleep(20);
+    host.setMetrics(metrics(500));
+    const find = () => host.toasts.value.find((x) => x.text.includes('はみ出しています'));
+    expect(await until(() => find()?.action?.label === '元に戻す')).toBe(true);
+    find()!.action!.run();
+    expect(await until(() => JSON.stringify(host.store.design.value) === before)).toBe(true);
+  });
+
   it('同じ操作で 2 回は言わない。もともとはみ出していたら言わない。ためし中は見ない', async () => {
     const { host } = await setup();
     host.setMetrics(metrics(-20));
@@ -113,15 +128,20 @@ describe('はみ出しの知らせ', () => {
   });
 });
 
-import { undoText } from './events.ts';
-describe('もどすの説明（結合で見つかったこと: 小さな変更も履歴に入るので、いちばん新しいのが人のものになりやすい）', () => {
-  const h = { id: 'h1', kind: 'layout' as const, label: 'ならべかえた', by: 'u2', at: 0, before: '{}' };
-  it('だれの、なにをもどすか', () => {
-    // h の説明は古いルームの形（「ならべかえた」）。画面では今の言い方に読みかえる
-    expect(undoText(h, [{ uid: 'u2', name: 'みつ' }], 'u1')).toBe('元に戻す（みつさん：ブロックを移動）');
-    expect(undoText(h, [], 'u2')).toBe('元に戻す（自分：ブロックを移動）');
-    expect(undoText(h, [], 'u1')).toBe('元に戻す（ほかのメンバー：ブロックを移動）');
-    expect(undoText({ ...h, label: 'スタイルを「ミント」に変更' }, [], 'u2')).toBe('元に戻す（自分：スタイルを「ミント」に変更）');
-    expect(undoText(undefined, [], 'u1')).toBeUndefined();
+import { undoneEntry, undoText } from './events.ts';
+import { HISTORY_KEEP } from '../../contracts/room.ts';
+describe('元に戻すの説明', () => {
+  it('何を戻すか（戻るのは自分の変更だけなので、名前は付けない）', () => {
+    // 古いルームの説明（「ならべかえた」）は、今の言い方に読みかえる
+    expect(undoText({ label: 'ならべかえた' })).toBe('元に戻す：ブロックを移動');
+    expect(undoText({ label: 'スタイルを「ミント」に変更' })).toBe('元に戻す：スタイルを「ミント」に変更');
+    expect(undoText(null)).toBeUndefined();
+  });
+  it('元に戻されて消えた 1 件を見つける。押し出された古いものは数えない', () => {
+    const e = (id: string, at: number) => ({ id, at, kind: 'layout' as const, label: 'x', by: 'u', before: '{}' });
+    expect(undoneEntry([e('b', 2), e('a', 1)], [e('b', 2)])?.id).toBe('a');
+    expect(undoneEntry([e('a', 1)], [])?.id).toBe('a');
+    const full = Array.from({ length: HISTORY_KEEP }, (_, i) => e(`h${i}`, HISTORY_KEEP - i));
+    expect(undoneEntry(full, [e('new', 999), ...full.slice(0, -1)])).toBeNull();
   });
 });

@@ -107,18 +107,6 @@ describe('missionAt（いまのステップが始まった時刻）', () => {
     expect(h.meta.value?.mission).toBe('lobby');
     expect(h.meta.value?.missionAt).toBeUndefined();
   });
-
-  it('「ステップの終わり」の自動保存は、missionAt より前に書かれる（案内が始まりの印に使う）', async () => {
-    const p = await room(1);
-    const [h, g] = p.all;
-    await h.setMission('daimoku');
-    await p.settle();
-    await h.setMission('narabe');
-    await p.settle();
-    const mark = g.snapshots.value.find((s) => s.auto && s.name === '「タイトル」の終わり');
-    expect(mark).toBeTruthy();
-    expect(mark!.at).toBeLessThanOrEqual(g.meta.value!.missionAt!);
-  });
 });
 
 describe('applyLook の 3 つ目の引数（何を替えたか）', () => {

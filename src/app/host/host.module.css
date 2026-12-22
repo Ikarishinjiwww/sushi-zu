@@ -378,7 +378,7 @@
 
 /* 「メンバーにも表示する」（任意）: 準備の表のすぐ下に、細い線で区切って */
 .share {
-  padding: 10px 0 12px 36px;
+  padding: 4px 0 12px;
   border-bottom: 1px solid var(--ui-hair);
 }
 
@@ -417,4 +417,93 @@
 /* 開いたときは、部品の見出し（「授業前の準備 あとN件」）を出さない。上のたたんだ行が見出しの代わり */
 .prepCalm > section > div:first-child {
   display: none;
+}
+
+/* タイマー（使うときだけ）: 5分・10分・15分 */
+.timerChoices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* 「全員をこのタブに呼ぶ」の行: 名前・印・〔呼ぶ〕 */
+.step .stepName {
+  flex: 1 1 auto;
+}
+
+/* ── いちばん上: 「言葉でリクエスト」を使えるようにする ── */
+.helperTop {
+  margin: 0 0 14px;
+  padding: 16px 16px 12px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-surface);
+  box-shadow: 0 0 0 1px var(--ui-line), var(--ui-lift-1);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.helperTop[data-ready='false'] {
+  box-shadow: 0 0 0 2px var(--ui-mint), var(--ui-lift-2, var(--ui-lift-1));
+}
+.helperHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.helperMark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--ui-mint-pale);
+  color: var(--ui-primary-ink);
+}
+.helperTitle {
+  margin: 0;
+  font-family: var(--ui-font-pop);
+  font-weight: var(--ui-weight-head);
+  font-size: var(--ui-fs-16, 16px);
+  color: var(--ui-ink);
+}
+.helperState {
+  margin: 0;
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  color: var(--ui-primary-ink);
+}
+.helperKeep {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--ui-r-md);
+  background: var(--ui-mist);
+  font-size: var(--ui-fs-12);
+  line-height: 1.55;
+  color: var(--ui-ink-2);
+}
+.helperKeep > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--ui-ink-3);
+}
+.texts {
+  display: flex;
+  padding-top: 8px;
+  flex-direction: column;
+  gap: 8px;
+}
+.textsCount {
+  font-size: var(--ui-fs-13);
+  color: var(--ui-ink-2);
+}
+
+.helperBad {
+  margin: 0;
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+  line-height: 1.5;
+  color: var(--ui-danger);
 }

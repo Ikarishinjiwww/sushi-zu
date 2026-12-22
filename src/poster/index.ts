@@ -2,7 +2,7 @@ export { Poster } from './Poster.tsx';
 export type { FitCounter, PosterInternalProps } from './Poster.tsx';
 export { printPoster, preparePrint } from './print.ts';
 export { ensureFonts, fontStack, nearestWeight, FONTS } from './fonts.ts';
-export { parseRich, whoText, plainRich } from './rich.ts';
+export { parseRich, whoText, plainRich, packWithSushi } from './rich.ts';
 export { pruneLayout, presentBlocks, blockWidths } from './layout.ts';
 export { figureScaleFor } from './Figure.tsx';
 export { TITLE_WIDE_MIN } from './Title.tsx';

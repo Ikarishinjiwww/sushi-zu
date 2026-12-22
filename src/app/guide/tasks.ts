@@ -289,7 +289,7 @@ export interface Outlook {
  */
 export function orientationOutlook(r: { typeScale: number; fits: boolean } | null | undefined, base: number): Outlook | null {
   if (!r || !Number.isFinite(r.typeScale) || !Number.isFinite(base)) return null;
-  if (!r.fits) return { text: '文章が入りきりません', ok: false, steps: null };
+  if (!r.fits) return { text: '文章が収まりません', ok: false, steps: null };
   const steps = Math.max(0, Math.round((base - r.typeScale) / TYPE_SCALE.step));
   if (steps === 0) return { text: '文字サイズ：標準', ok: true, steps };
   if (steps === 1) return { text: '文字が1段階小さくなります', ok: true, steps };

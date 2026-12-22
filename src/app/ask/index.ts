@@ -33,3 +33,7 @@
 export { Ask, OFF_HELPER, OFF_NOT_JOINED, OFF_NOT_SET, OFF_NOT_SET_HOST, askOffReason, type AskProps } from './Ask.tsx';
 export { AskResults, type AskResultsProps } from './AskResults.tsx';
 export { optionLikeId } from './logic.ts';
+
+export { AskDock, askDraft, EXAMPLES as ASK_EXAMPLES } from './AskDock.tsx';
+export { StylePick } from './StylePick.tsx';
+export { AskBoard } from './AskBoard.tsx';

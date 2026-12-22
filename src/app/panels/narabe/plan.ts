@@ -53,6 +53,15 @@ export function plannedFor(ctx: AppContextX, design: DesignState): FitPlan | nul
 
 export { planKey };
 
+const packNo = new WeakMap<object, number>();
+let packSeq = 0;
+/** 収まりの答えの鍵: デザインと、文（道具の中で文を直すと、デザインが同じでも収まりが変わる） */
+export function fitStateKey(ctx: AppContextX, d: DesignState, pack: ContentPack = ctx.packs.pack.peek()): string {
+  let n = packNo.get(pack);
+  if (!n) packNo.set(pack, (n = packSeq += 1));
+  return `${n}|${planKey(d)}`;
+}
+
 /**
  * 〔紙におさめる〕: 見つけた目もりを 1 回で当てる（履歴 1 件・「紙におさめた」）。
  * applyLook ではなく applyFit を使う（ふんいきを変えたことにしない。ほかの人には「〇〇が 紙におさめた」と出る）。

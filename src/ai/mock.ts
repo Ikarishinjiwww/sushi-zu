@@ -11,8 +11,8 @@ import { PART_TOKENS } from '../contracts/poster.ts';
 import type { PosterPart } from '../contracts/poster.ts';
 import { THEMES } from '../presets/themes.ts';
 import { Raster, bytesToBase64, encodePng } from './png.ts';
-import type { ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
-import { ART_REPERTOIRE, PAINTER, READER } from './prompts.ts';
+import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
+import { ART_REPERTOIRE, PAINTER, READER, fullPlan } from './prompts.ts';
 import { hexToOklch, oklchToHex } from './repair.ts';
 import { ANTHROPIC_MODELS_URL, ANTHROPIC_URL, OPENAI_MODELS_URL, OPENAI_URL } from './services.ts';
 
@@ -63,8 +63,20 @@ const strip = (t: ThemeTokens): Tokens => {
 
 // ───── 読みとり役のにせもの ─────
 
+interface Geometry {
+  layout?: string;
+  blocks?: { id: string; area: number; scale?: number }[];
+  figure?: { maxScale: number } | null;
+  overflowY?: number | null;
+  minBodyMm?: number | null;
+  stickers?: number;
+  presets?: { name: string; layout: string }[];
+}
+
 interface Situation {
-  request?: { text?: string; target?: string; about?: { part?: string; assetId?: string; card?: unknown } | null };
+  request?: { text?: string; target?: string; about?: { part?: string; assetId?: string; card?: unknown; block?: string } | null };
+  geometry?: Geometry;
+  stampStyle?: string;
   partTokens?: { tokens: string[]; palette: string[] } | null;
   design?: { theme?: Tokens; themeName?: string; artStyle?: { label: string; promptEn: string } | null; assetLabels?: string[] };
 }
@@ -110,7 +122,7 @@ function slightlyOff(hex: string): string {
   return oklchToHex({ ...c, L: Math.min(0.97, c.L + 0.18) });
 }
 
-const HINTS = ['台紙と文字に色味をのせて、やわらかく', '見出しに目がいくように、ほかを控えめに', '語りが目立つように、背景を落ち着かせて'];
+const HINTS = ['紙と文字に色味を加えて、やわらかく', '見出しに目がいくように、ほかを控えめに', '協力者の言葉が目立つように、背景を落ち着かせて'];
 
 function lookPlan(s: Situation): DirectorPlan {
   const text = s.request?.text ?? '';
@@ -121,15 +133,15 @@ function lookPlan(s: Situation): DirectorPlan {
     // おまかせ: いまの見た目を 1 つずつ直す
     const fixes: [string, string, (t: Tokens) => void][] = [
       ['見出し', '見出しに線を引いて、区切りを分かりやすく', (t) => (t.heading = t.heading === 'underline' ? 'tab' : 'underline')],
-      ['語り', '語りにマーカーを引いて、声を目立たせて', (t) => (t.voice = t.voice === 'marker' ? 'tape' : 'marker')],
-      ['和紙', '台紙に和紙の模様を入れて、手ざわりを出して', (t) => (t.background = { kind: 'washi', strength: 0.3 })],
+      ['協力者の言葉', '協力者の言葉にマーカーを引いて目立たせて', (t) => (t.voice = t.voice === 'marker' ? 'tape' : 'marker')],
+      ['和紙', '背景に和紙の模様を入れて、手ざわりを出して', (t) => (t.background = { kind: 'washi', strength: 0.3 })],
     ];
     for (const [label, hint, fix] of fixes) {
       const t = JSON.parse(JSON.stringify(current)) as Tokens;
       fix(t);
       themes.push({ label, hint, tokens: t, typeScale: 0, figureMaxScale: 0 });
     }
-    return { kind: 'themes', say: '今のデザインを3通りに直しました', themes, art: [], choices: [] };
+    return fullPlan({ kind: 'themes', say: '今のデザインを3通りに直しました', themes, art: [], choices: [] });
   }
   const picks = pickThemes(text, current);
   picks.forEach((src, i) => {
@@ -159,7 +171,7 @@ function lookPlan(s: Situation): DirectorPlan {
     if (i === 1) t.palette.accent = slightlyOff(t.palette.accent);
     themes.push({ label: src.name.slice(0, 8), hint: HINTS[i % HINTS.length], tokens: t, typeScale: /大き/.test(text) ? 1.1 : 0, figureMaxScale: 0 });
   });
-  return { kind: 'themes', say: part ? 'この部分を3通りに変えました' : '3つの案を用意しました', themes, art: [], choices: [] };
+  return fullPlan({ kind: 'themes', say: part ? 'この部分を3通りに変えました' : '3つの案を用意しました', themes, art: [], choices: [] });
 }
 
 const SUBJECTS: [RegExp, string, string][] = [
@@ -175,11 +187,14 @@ const SUBJECTS: [RegExp, string, string][] = [
 
 function subjectsOf(text: string): { label: string; subject: string }[] {
   const found = SUBJECTS.filter(([re]) => re.test(text)).map(([, label, subject]) => ({ label, subject }));
-  return found.length > 0 ? found.slice(0, 4) : [{ label: 'すし', subject: 'one piece of nigiri sushi' }];
+  if (found.length > 0) return found.slice(0, 4);
+  // すしのことばが無ければ、すしにしない（たのんだ言葉を名前に、丸や四角の見本を返す）
+  const words = text.replace(/(の)?(イラスト|絵)(がほしい|を描いて|を|が)?$/, '').replace(/[「」『』。、！？]/g, '').trim();
+  return [{ label: Array.from(words || 'イラスト').slice(0, 8).join(''), subject: `a simple placeholder object (practice mode): ${words || 'object'}` }];
 }
 
 /**
- * タッチが無いときの 3 つ: 台本の決まりどおり、ちがう 3 つの group から 1 つずつ（ひとつは solid）。
+ * 画風が無いときの 3 つ: 台本の決まりどおり、ちがう 3 つの group から 1 つずつ（ひとつは solid）。
  * 題材の文字で選び方を変える（同じ 3 つばかりにならないように）
  */
 export function threeApart(text: string): typeof ART_REPERTOIRE {
@@ -193,6 +208,20 @@ export function threeApart(text: string): typeof ART_REPERTOIRE {
       const pool = ART_REPERTOIRE.filter((r) => r.group === g);
       return pool[(h >>> (i * 3)) % pool.length];
     });
+}
+
+/** 言葉で名指しされた画風（練習用。持ち札の名前と、よくある言い方だけ。本物は読みとり役が読む） */
+export function namedStyle(text: string): (typeof ART_REPERTOIRE)[number] | null {
+  const alias: [RegExp, string][] = [
+    [/ドット/, 'pixel'],
+    [/マンガ|漫画/, 'manga'],
+    [/ゆる/, 'yuru'],
+    [/粘土|ねんど/, 'clay'],
+    [/ちぎり/, 'chigiri'],
+    [/浮世絵/, 'ukiyoe'],
+  ];
+  const id = alias.find(([re]) => re.test(text))?.[1];
+  return ART_REPERTOIRE.find((r) => (id ? r.id === id : text.includes(r.label))) ?? null;
 }
 
 function artPlan(s: Situation): DirectorPlan {
@@ -213,49 +242,75 @@ function artPlan(s: Situation): DirectorPlan {
     notes,
   });
   const roomStyle = style ? { label: style.label, style: style.promptEn } : null;
-  if (assetId && (!text || /きれい|しあげ|仕上|清書/.test(text))) {
-    const looks = roomStyle ? [roomStyle] : ART_REPERTOIRE.slice(0, 3);
-    return {
+  const named = namedStyle(text);
+  if (named && !assetId) {
+    // 名指しが先（部屋の画風があっても）
+    const sub = subjectsOf(text)[0];
+    return fullPlan({
       kind: 'art',
-      say: '清書しました',
+      say: `${named.label}で3つ描きました`,
+      themes: [],
+      choices: [],
+      art: ['front view', 'three-quarter view', 'slightly from above'].map((v) => job(sub.label, 'NEW', `${sub.subject}, ${v}`, named)),
+    });
+  }
+  if (assetId && (!text || /きれい|しあげ|仕上|清書/.test(text))) {
+    const looks = named ? [named] : roomStyle ? [roomStyle] : ART_REPERTOIRE.slice(0, 3);
+    return fullPlan({
+      kind: 'art',
+      say: text ? '清書しました' : '描き直しました',
       themes: [],
       choices: [],
       art: looks.map((l) => job('清書', 'FINISH', 'the drawing in the first reference, redrawn cleanly', l)),
-    };
+    });
   }
   if (assetId) {
-    const st = roomStyle ?? ART_REPERTOIRE[0];
-    return {
+    const st = named ?? roomStyle ?? ART_REPERTOIRE[0];
+    return fullPlan({
       kind: 'art',
       say: `「${text.slice(0, 8)}」を3通り`,
       themes: [],
       choices: [],
       art: ['lightly', 'as asked', 'boldly'].map((how, i) => job(['控えめ', '標準', 'しっかり'][i], 'EDIT', `apply this change ${how}: ${text}`, st)),
-    };
+    });
   }
   const subs = subjectsOf(text);
-  if (roomStyle) {
+  if (roomStyle && !/(ほかの|他の|ちがう|違う)画風/.test(text)) {
     const jobs =
       subs.length > 1
         ? subs.map((x) => job(x.label, 'COMPANION', x.subject, roomStyle))
         : ['front view', 'three-quarter view', 'slightly from above'].map((v) => job(subs[0].label, 'COMPANION', `${subs[0].subject}, ${v}`, roomStyle));
-    return { kind: 'art', say: '今のイラストにそろえました', themes: [], choices: [], art: jobs };
+    return fullPlan({ kind: 'art', say: '今のイラストにそろえました', themes: [], choices: [], art: jobs });
   }
-  const looks = threeApart(text);
-  return {
+  // 「ほかの画風で」のときは、部屋の画風と同じものを外す
+  const looks = threeApart(text).map((l) => (l.label === roomStyle?.label ? (ART_REPERTOIRE.find((r) => r.group === l.group && r.id !== l.id) ?? l) : l));
+  return fullPlan({
     kind: 'art',
-    say: '3つのタッチで描きました',
+    say: '3つの画風で描きました',
     themes: [],
     choices: [],
     art: looks.map((l) => job(subs[0].label, 'NEW', subs[0].subject, l)),
-  };
+  });
 }
+
+/** 練習用のスタンプの形（mockPicture が読む） */
+const STAMP_SHAPES = ['circle', 'star', 'arrow'] as const;
 
 export function mockPlan(s: Situation): DirectorPlan {
   const text = s.request?.text ?? '';
   const target = s.request?.target ?? 'theme';
+  if (target === 'stamp') {
+    const label = Array.from(text.trim() || 'スタンプ').slice(0, 8).join('');
+    return fullPlan({
+      kind: 'art',
+      say: 'スタンプを3つ作りました',
+      themes: [],
+      choices: [],
+      art: STAMP_SHAPES.map((shape) => ({ label, job: 'NEW' as const, subject: `practice stamp shape: ${shape}`, styleLabel: 'スタンプ', style: s.stampStyle ?? '', colors: 'black only', notes: '' })),
+    });
+  }
   if (/文字を|文章を|書きかえ|書き換え|消して|題目を変え|タイトルを変え/.test(text)) {
-    return {
+    return fullPlan({
       kind: 'refuse',
       say: '文章はここでは変更できません',
       themes: [],
@@ -264,23 +319,117 @@ export function mockPlan(s: Situation): DirectorPlan {
         { label: '見出しを目立たせる', hint: '飾りで目を引くように', followText: '見出しを目立たせて' },
         { label: '文字を大きく', hint: '遠くから読めるように', followText: '文字を大きくして' },
       ],
-    };
+    });
   }
   if (/どれか|まよう|わからない/.test(text)) {
-    return {
+    return fullPlan({
       kind: 'choices',
       say: 'どれのことですか？',
       themes: [],
       art: [],
       choices: [
-        { label: '色を変える', hint: '台紙と文字の色', followText: '色をあたたかく' },
+        { label: '色を変える', hint: '紙と文字の色', followText: '色をあたたかく' },
         { label: 'フォントを変える', hint: 'タイトルと見出しの文字', followText: 'フォントをやわらかく' },
         { label: 'イラストを追加', hint: 'すしのイラスト', followText: 'まぐろのイラストがほしい' },
       ],
-    };
+    });
+  }
+  if (target === 'auto') {
+    // 鍵が無くても画面を動かせるように、言葉で振り分ける（本物は読みとり役が決める）
+    if (/イラスト|絵|描|画風/.test(text) || namedStyle(text) || s.request?.about?.assetId) return artPlan(s);
+    if (/アドバイス/.test(text)) return advicePlan(s);
+    if (/大き|小さ|目立|並|となり|配置|余|はみ|収ま/.test(text) || s.request?.about?.block) return arrangePlan(s);
+    if (!text.trim() || /アドバイス|どう|足りない/.test(text)) return advicePlan(s);
+    return lookPlan(s);
   }
   if (target !== 'theme') return artPlan(s);
   return lookPlan(s);
+}
+
+// ───── 配置とアドバイスのにせもの ─────
+
+const BLOCK_JA: Record<string, string> = {
+  title: 'タイトル',
+  toi: '問い',
+  houhou: '方法',
+  kekka: '図',
+  dokomade: 'まとめ1',
+  chuumoku: 'まとめ2',
+  kousatsu: '考察',
+  genkai: '限界',
+  anata: 'シール欄',
+  refs: '文献',
+  shaji: '謝辞',
+};
+
+/** 測って入りそうな 3 つを手で作る（流れは本物と同じ道で測られる） */
+function arranges(s: Situation): ArrangeProposal[] {
+  const g = s.geometry ?? {};
+  const block = s.request?.about?.block;
+  const cur = g.layout ?? '';
+  const other = (g.presets ?? []).find((p) => p.layout.replace(/\s/g, '') !== cur.replace(/\s/g, ''));
+  const small = [
+    { block: 'refs' as const, scale: 0.8 },
+    { block: 'shaji' as const, scale: 0.8 },
+  ];
+  const out: ArrangeProposal[] = [
+    { label: '図を主役に', hint: '図を大きく。文献を小さく', why: '', layout: '', blockScale: small, typeScale: 0, figureMaxScale: 1.3 },
+  ];
+  if (block && block !== 'kekka') {
+    out.push({
+      label: `${BLOCK_JA[block] ?? 'ここ'}を大きく`.slice(0, 8),
+      hint: `${BLOCK_JA[block] ?? 'ここ'}の文字を1.2倍に。文献を小さく`,
+      why: '',
+      layout: '',
+      blockScale: [{ block: block as ArrangeProposal['blockScale'][number]['block'], scale: 1.2 }, { block: 'refs', scale: 0.75 }, { block: 'shaji', scale: 0.75 }],
+      typeScale: 0,
+      figureMaxScale: 0,
+    });
+  }
+  if (other) out.push({ label: other.name.slice(0, 8), hint: 'レイアウトの型を変更', why: '', layout: other.layout, blockScale: [], typeScale: 0, figureMaxScale: 0 });
+  out.push({ label: '文献を小さく', hint: '文献と謝辞を小さく。問いを大きく', why: '', layout: '', blockScale: [{ block: 'toi', scale: 1.1 }, { block: 'refs', scale: 0.7 }, { block: 'shaji', scale: 0.7 }], typeScale: 0, figureMaxScale: 0 });
+  out.push({ label: 'すっきり', hint: '文字を1段小さく。図はそのまま', why: '', layout: '', blockScale: [], typeScale: 0.9, figureMaxScale: 0 });
+  // 「全部大きく」: わざと入らない案を 1 つ先頭に（測って直させる道を、練習用でも通すため）
+  if (/全部大きく/.test(s.request?.text ?? '')) {
+    out.unshift({ label: '全部大きく', hint: '文字をすべて大きく', why: '', layout: '', blockScale: (['toi', 'houhou', 'kousatsu', 'genkai', 'dokomade', 'chuumoku'] as const).map((block) => ({ block, scale: 1.6 })), typeScale: 1.15, figureMaxScale: 1.3 });
+  }
+  return out.slice(0, 3);
+}
+
+/** 直しの一言への返事: 入らなかった配置を、控えめなものに入れかえる */
+function revisedPlan(prev: DirectorPlan, report: string): DirectorPlan {
+  const bad = new Set<number>();
+  for (const m of report.matchAll(/^(\d+): (does not fit|fits only after|the layout|\w+ would be)/gm)) bad.add(Number(m[1]) - 1);
+  const arranges = (prev.arranges ?? []).map((a, i) =>
+    bad.has(i) ? { ...a, label: '少し大きく', hint: '問いと考察を少し大きく。文献を小さく', layout: '', blockScale: [{ block: 'toi' as const, scale: 1.1 }, { block: 'kousatsu' as const, scale: 1.05 }, { block: 'refs' as const, scale: 0.75 }], typeScale: 0, figureMaxScale: 0 } : a,
+  );
+  return { ...prev, arranges, say: bad.size ? '入る範囲で大きくしました' : prev.say };
+}
+
+function arrangePlan(s: Situation): DirectorPlan {
+  return fullPlan({ kind: 'arrange', say: '配置を3通り考えました', themes: [], art: [], choices: [], arranges: arranges(s) });
+}
+
+function advicePlan(s: Situation): DirectorPlan {
+  const g = s.geometry ?? {};
+  const fig = g.blocks?.find((b) => b.id === 'kekka');
+  const arr = arranges(s)[0];
+  arr.why = g.overflowY != null && g.overflowY > 0 ? `下が${Math.round(g.overflowY)}pxはみ出しています` : fig ? `図が用紙の${Math.round(fig.area)}%です` : '図をもう少し大きくできます';
+  const look = lookPlan({ ...s, request: { ...s.request, text: '' } }).themes[0];
+  look.why = '見出しと本文の区切りが弱く見えます';
+  const choice =
+    (g.stickers ?? 0) === 0
+      ? { label: 'イラストを置く', hint: 'タイトルの横に1つ', why: 'イラストがまだ1つもありません', followText: 'タイトルの横に置く、まぐろの握りのイラスト' }
+      : { label: '色を落ち着かせる', hint: '全体を大人っぽく', why: '色の数が多く、目が散ります', followText: '落ち着いた大人っぽい感じ' };
+  return fullPlan({
+    kind: 'advice',
+    say: '気になった点が3つあります',
+    themes: [look],
+    art: [],
+    choices: [choice],
+    arranges: [arr],
+    order: ['arrange:0', 'theme:0', 'choice:0'],
+  });
 }
 
 // ───── 描き役のにせもの ─────
@@ -296,6 +445,8 @@ function hexes(s: string): [number, number, number][] {
 
 /** すしらしい形を、透明の上に描く。題材の文字で形と色が決まる（ちがう注文は、ちがう絵になる） */
 export async function mockPicture(brief: string, size = 512): Promise<string> {
+  const stamp = /practice stamp shape: (circle|star|arrow)/.exec(brief)?.[1];
+  if (stamp) return mockStamp(stamp, size);
   const r = new Raster(size, size);
   const h = hash(brief);
   const cols = hexes(brief);
@@ -304,7 +455,9 @@ export async function mockPicture(brief: string, size = 512): Promise<string> {
   const thick = /boldly|thick|太/.test(brief) ? 14 : /lightly/.test(brief) ? 6 : 9;
   const cx = size / 2;
   const cy = size / 2;
-  const kind = h % 4;
+  // 練習用: すし・湯のみ以外をたのまれたら、すしにせず、丸か四角の見本にする
+  const sushiLike = /sushi|nigiri|maki|tea cup|noren|chopstick|clean/i.test(brief);
+  const kind = sushiLike ? h % 4 : 4 + (h % 2);
   const rice: [number, number, number] = [246, 240, 226];
   const ell = (x: number, y: number, ex: number, ey: number, rx: number, ry: number) => ((x - ex) / rx) ** 2 + ((y - ey) / ry) ** 2 <= 1;
   const rrect = (x: number, y: number, x0: number, y0: number, x1: number, y1: number, rad: number) => {
@@ -331,6 +484,14 @@ export async function mockPicture(brief: string, size = 512): Promise<string> {
     r.fill((x, y) => ell(x, y, cx, cy, 175 * s, 175 * s), lineCol);
     r.fill((x, y) => ell(x, y, cx, cy, 150 * s, 150 * s), rice);
     r.fill((x, y) => ell(x, y, cx, cy, 72 * s, 72 * s), main);
+  } else if (kind === 4 || kind === 5) {
+    // 見本の形（丸 / 角の丸い四角）。たのんだものの代わり
+    const t = thick * s;
+    const inShape = (x: number, y: number, g: number) =>
+      kind === 4 ? ell(x, y, cx, cy, 170 * s + g, 170 * s + g) : rrect(x, y, cx - 160 * s - g, cy - 160 * s - g, cx + 160 * s + g, cy + 160 * s + g, 48 * s + g);
+    r.fill((x, y) => inShape(x, y, t), lineCol);
+    r.fill((x, y) => inShape(x, y, 0), main);
+    r.fill((x, y) => ell(x, y, cx - 60 * s, cy - 60 * s, 40 * s, 28 * s), [255, 255, 255]);
   } else {
     // 湯のみ
     const t = thick * s;
@@ -343,6 +504,39 @@ export async function mockPicture(brief: string, size = 512): Promise<string> {
     r.fill((x, y) => cup(x, y, 0), main);
     r.fill((x, y) => Math.abs(y - (cy - 40 * s)) < 16 * s && cup(x, y, -t), rice);
   }
+  return bytesToBase64(await encodePng(r));
+}
+
+/** スタンプの見本: 透明の上に、黒い線だけの形（星は中を白く塗って返す。本物でもあるので、線だけ残る道を通す） */
+async function mockStamp(shape: string, size: number): Promise<string> {
+  const r = new Raster(size, size);
+  const at = (x: number, y: number): [number, number] => [x * size, y * size];
+  const star = Array.from({ length: 10 }, (_, i) => {
+    const a = (Math.PI * i) / 5 - Math.PI / 2;
+    const q = i % 2 ? 0.16 : 0.35;
+    return at(0.5 + Math.cos(a) * q, 0.52 + Math.sin(a) * q);
+  });
+  const lines: [number, number][][] =
+    shape === 'star' ? [[...star, star[0]!]] : shape === 'arrow' ? [[at(0.17, 0.5), at(0.82, 0.5)], [at(0.6, 0.28), at(0.82, 0.5), at(0.6, 0.72)]] : [];
+  const half = 0.025 * size;
+  const near = (x: number, y: number) =>
+    lines.some((l) =>
+      l.slice(1).some((b, i) => {
+        const a = l[i]!;
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
+        return Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy) <= half;
+      }),
+    );
+  if (shape === 'star') {
+    const inside = (x: number, y: number) =>
+      star.reduce((c, a, i) => {
+        const b = star[(i + 9) % 10]!;
+        return a[1] > y !== b[1] > y && x < ((b[0] - a[0]) * (y - a[1])) / (b[1] - a[1]) + a[0] ? !c : c;
+      }, false);
+    r.fill(inside, [255, 255, 255]);
+  }
+  r.fill((x, y) => (shape === 'circle' ? Math.abs(Math.hypot(x - size / 2, y - size / 2) - 0.33 * size) <= half : near(x, y)), [0, 0, 0]);
   return bytesToBase64(await encodePng(r));
 }
 
@@ -369,6 +563,9 @@ export function createMockFetch(opts: MockOptions = {}): typeof fetch {
         // 見直し: 前の答えをそのまま返す（「もう十分よい」）
         await wait((700 + (hash(messages[1].content) % 600)) * speed, signal);
         plan = JSON.parse(messages[1].content) as DirectorPlan;
+        const last = messages[messages.length - 1]?.content as { type: string; text?: string }[];
+        const report = Array.isArray(last) ? (last.find((b) => b.type === 'text')?.text ?? '') : '';
+        if (report.startsWith('Here is what happened')) plan = revisedPlan(plan, report);
       } else {
         const first = messages[0]?.content as { type: string; text?: string }[];
         const raw = first?.find((b) => b.type === 'text')?.text ?? '{}';

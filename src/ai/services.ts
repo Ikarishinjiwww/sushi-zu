@@ -9,6 +9,7 @@ import type { CallTuning } from './http.ts';
 import { callJson } from './http.ts';
 import type { ArtJob } from './prompts.ts';
 import { PAINTER, PAINTER_SYSTEM, PLAN_SCHEMA, READER, READER_REVIEW, painterInput, readerSystem } from './prompts.ts';
+import { arrangeRevise } from './prompts.auto.ts';
 
 export const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 export const ANTHROPIC_MODELS_URL = 'https://api.anthropic.com/v1/models';
@@ -26,7 +27,7 @@ export type ReaderMessage = { role: 'user'; content: UserContent } | { role: 'as
 
 /** 読みとり役にもう一度たのむときの、追いの一言（数の決まりを守らなかったとき） */
 export const REMINDER =
-  '\n\nReminder: answer with the JSON object only. For kind "themes" give exactly three complete proposals; for kind "art" give at least one complete job.';
+  '\n\nReminder: answer with the JSON object only. For kind "themes" give exactly three complete proposals; for kind "arrange" exactly three arrangements; for kind "art" at least one complete job; for kind "advice" fill `order`.';
 
 export function readerHeaders(key: string): Record<string, string> {
   return {
@@ -37,12 +38,12 @@ export function readerHeaders(key: string): Record<string, string> {
   };
 }
 
-export function readerBody(themes: ThemeTokens[], messages: ReaderMessage[]): Record<string, unknown> {
+export function readerBody(themes: ThemeTokens[], messages: ReaderMessage[], effort: string = READER.effort): Record<string, unknown> {
   return {
     model: READER.model,
     max_tokens: READER.maxTokens,
     thinking: { type: 'adaptive' },
-    output_config: { effort: READER.effort, format: { type: 'json_schema', schema: PLAN_SCHEMA } },
+    output_config: { effort, format: { type: 'json_schema', schema: PLAN_SCHEMA } },
     system: [{ type: 'text', text: readerSystem(themes), cache_control: { type: 'ephemeral' } }],
     messages,
   };
@@ -62,6 +63,11 @@ export function firstMessage(situation: unknown, images: LabelledImage[], remind
 
 export function reviewMessages(first: ReaderMessage, answer: string, pngs: ImageBlock[]): ReaderMessage[] {
   return [first, { role: 'assistant', content: answer }, { role: 'user', content: [{ type: 'text', text: READER_REVIEW }, ...pngs] }];
+}
+
+/** 配置の案を本物の文章で測った結果を見せて、1 回だけ直させる（最初のやりとりの続き） */
+export function arrangeMessages(first: ReaderMessage, answer: string, results: string[]): ReaderMessage[] {
+  return [first, { role: 'assistant', content: answer }, { role: 'user', content: [{ type: 'text', text: arrangeRevise(results) }] }];
 }
 
 export function pngBlock(base64: string): ImageBlock {
@@ -110,7 +116,7 @@ export function painterHeaders(key: string): Record<string, string> {
   return { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
 }
 
-export function painterBody(job: ArtJob, refs: string[]): Record<string, unknown> {
+export function painterBody(job: ArtJob, refs: string[], quality: string = PAINTER.quality): Record<string, unknown> {
   return {
     model: PAINTER.model,
     store: false,
@@ -122,7 +128,7 @@ export function painterBody(job: ArtJob, refs: string[]): Record<string, unknown
       },
     ],
     reasoning: { effort: PAINTER.effort },
-    tools: [{ type: 'image_generation', background: 'transparent', quality: PAINTER.quality, size: PAINTER.size }],
+    tools: [{ type: 'image_generation', background: 'transparent', quality, size: PAINTER.size }],
     tool_choice: { type: 'image_generation' },
     // 参照つきだと、1 回のたのみで 2〜3 回描くことがある（80 秒かかり、2 枚目が別の物になる例も見た）。1 回で終わらせる
     max_tool_calls: 1,

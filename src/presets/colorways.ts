@@ -463,7 +463,9 @@ function guessPalette(theme: ThemeTokens, cw: Colorway): ThemeTokens['palette'] 
   const lineLikeInk = sameHex(p.line, p.ink);
   const flat = !isHex(p.ground) || sameHex(p.ground, p.paper);
   const darkGround = !flat && onColor(p.ground, p.paper, p.ink) === p.paper;
-  const accent = first([darkGround ? cw.deepPop : cw.accent, cw.accent, cw.tintAccent], (c) => contrast(c, paper) >= 3, ink);
+  // 強調の色が帯の大きな面になるときは、差し色（deepPop。組と反対の色のことがある）ではなく、組の色そのものを使う
+  const bigAccent = theme.heading === 'band' || theme.titleBand === 'filled';
+  const accent = first([darkGround && !bigAccent ? cw.deepPop : cw.accent, cw.accent, cw.tintAccent], (c) => contrast(c, paper) >= 3, ink);
   const mark = first([cw.mark, cw.markPale, cw.soft], (c) => contrast(c, ink) >= 7, '#ffffff');
   const soft = first([cw.soft, cw.markPale], (c) => contrast(c, ink) >= 7, '#ffffff');
   const line = lineLikeInk ? ink : first([cw.line, mixHex(cw.line, ink, 0.5)], (c) => contrast(c, paper) >= 3 && !sameHex(c, ink), ink);

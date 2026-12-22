@@ -13,7 +13,9 @@
  *   残すもの: applyTheme / applyLook / applyFit / applyPreset / restoreSnapshot / importDesign / importProject / setTitleVariant、
  *   それに、transient でない setLayout / patchTheme / setTypeScale / setFigureMaxScale / setFlag。
  *   同じ人が同じ種類の操作を 10 秒以内に続けたときは、履歴を増やさない（最初の「変える前」を残し、「変えたあと」を最後の値にする）。
- *   絵（ステッカー・場所）の操作は履歴に残さない。
+ *   絵を置く・外す・場所に入れる/外す は、1 回 1 件（kind 'art'）。置いたものを元に戻すと、そのあと動かしていても外れる。
+ *   外したものを元に戻すと、同じ id・場所・大きさ・重なりで戻る。
+ *   絵を動かす・大きさ・回転・重なり・色も、transient でない最後の書きこみで 1 件（引きはじめ → 引きおわり）。つかんだだけで手前に出るのは残さない。
  * - undo() は、3 方向でくらべてもどす（HistoryEntry.after の説明を見る）: その操作が変えた欄のうち、いまもその操作のあとの値のままの欄だけをもどす。
  *   その操作のあとで、ほかの人が置いた絵・動かした絵は、もどしても消えない。書くのは、もどす欄（絵は 1 枚ずつ）だけで、design を丸ごと書かない。
  * - 大きくもどす前には、いまの形を自動でのこす（auto の Snapshot）: restoreSnapshot / importDesign / importProject の前、
@@ -23,8 +25,9 @@
 import type { ReadonlySignal } from '@preact/signals';
 import type { AiOptions, AiRequest, AiTarget } from './ai.ts';
 import type { AssetData, AssetKind, AssetMeta, CutoutResult } from './assets.ts';
-import type { ContentPack, TitleVariantId } from './content.ts';
-import type { DesignState, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from './design.ts';
+import type { BlockId, ContentPack, ParticipantKey, TitleVariantId } from './content.ts';
+import type { SetTextsResult, TextBlocked, TextChange, TextEdits } from './edits.ts';
+import type { DesignState, JobId, LayoutNode, LayoutPreset, ParticipantSushi, SlotId, Sticker, ThemeTokens } from './design.ts';
 import type {
   ArtStyle,
   Cursor,
@@ -52,7 +55,8 @@ export interface Profile {
 }
 
 export type StickerInput = Pick<Sticker, 'assetId' | 'anchor' | 'x' | 'y' | 'w'> & Partial<Pick<Sticker, 'rot' | 'layer'>>;
-export type StickerPatch = Partial<Pick<Sticker, 'anchor' | 'x' | 'y' | 'w' | 'rot' | 'layer'>>;
+/** assetId: 絵の差しかえ（同じルームにある素材だけ。場所・大きさ・重なりはそのまま） */
+export type StickerPatch = Partial<Pick<Sticker, 'assetId' | 'anchor' | 'x' | 'y' | 'w' | 'rot' | 'layer'>>;
 
 export interface RoomStore {
   readonly roomId: string;
@@ -69,6 +73,8 @@ export interface RoomStore {
   readonly me: ReadonlySignal<Member | null>;
   /** 入った順 */
   /** つないだスマホ（owner のある人）の一覧。members には入らない */
+  /** だれがどのタブを開いているか（uid → { tab }）。自分も入る。つないだスマホは入らない */
+  readonly presence: ReadonlySignal<Record<string, { tab?: MissionId; text?: string }>>;
   readonly companions: ReadonlySignal<Member[]>;
   readonly members: ReadonlySignal<Member[]>;
   /** 自分以外のカーソル（10 秒より古いものは入れない） */
@@ -90,6 +96,14 @@ export interface RoomStore {
   /** 新しい順 */
   readonly history: ReadonlySignal<HistoryEntry[]>;
   readonly sealed: ReadonlySignal<SealedPack | null>;
+  /** 文の直し（封を開いたもの。鍵の無い人・開けないものは入らない）。重ねるのは src/content の mergeTextEdits */
+  readonly textEdits: ReadonlySignal<TextEdits>;
+  /** 部屋にある直しの件数（鍵の無い人でも分かる） */
+  readonly textEditsCount: ReadonlySignal<number>;
+  /** 文を変えられない理由。null = 変えられる */
+  readonly textBlocked: ReadonlySignal<TextBlocked>;
+  /** 「自分たちの案」（'jibun'）があるか。無いあいだは、投票・決定・選択の相手にならない */
+  readonly hasOwnTitle: ReadonlySignal<boolean>;
   /** デザインを変えてよいか（部屋に鍵がかかっていて、ホストでなければ false。入室前も false） */
   readonly canEdit: ReadonlySignal<boolean>;
   /** ホストが「ことばのたのみごと」を受けつけているか */
@@ -98,6 +112,21 @@ export interface RoomStore {
   readonly lastError: ReadonlySignal<string | null>;
   /** いま undo() できるか: つながっていて、変えてよくて、履歴が 1 件以上ある */
   readonly canUndo: ReadonlySignal<boolean>;
+  /**
+   * undo() が戻すもの = **自分の**いちばん新しい変更（ほかの人の変更は戻さない）。
+   * もう元の形になっている・ほかの人が消した、など、戻すものが残っていない変更は飛ばす。無ければ null。
+   * 画面の文（「元に戻す：…」「元に戻しました（…）」）は、history の先頭ではなく、これで作る
+   */
+  readonly undoTarget: ReadonlySignal<HistoryEntry | null>;
+  /**
+   * 元に戻せない理由（このとき canUndo は false、undo() は何もしないで false）。戻せるときは null。
+   *   'nothing'       自分の変更が無い
+   *   'host-decision' 戻すと、ホストが決めたタイトル・用紙の向きが変わってしまう（ホストだけが戻せる）
+   *   'overwritten'   自分のあとに、ほかの人が同じ所を変えた。だれかは undoBlockedBy
+   */
+  readonly undoBlocked: ReadonlySignal<'nothing' | 'host-decision' | 'overwritten' | null>;
+  /** 'overwritten' のときの、変えた人（退室していて名前が分からなければ name は null）と、その履歴の文。ほかのときは null */
+  readonly undoBlockedBy: ReadonlySignal<{ uid: string; name: string | null; label: string } | null>;
   /**
    * サーバーにまだ届いていない書きこみの数（0 なら、ぜんぶ届いた）。
    * 回線が切れているあいだは 0 にならない。スマホの「おくっています → とどいた」と、閉じる前の注意に使う。
@@ -124,7 +153,8 @@ export interface RoomStore {
 
   // ───── 進行（ホストだけ。ホストでなければ何もしない） ─────
   /** ミッションを変える。minutes を省くと MISSIONS の標準の長さ。0 なら時間を計らない。前のミッションの終わりに自動保存する */
-  setMission(id: MissionId, minutes?: number): Promise<void>;
+  /** opts.call: 「全員をこのタブに呼ぶ」。同じタブでも missionAt を新しくする（2 回目の呼びかけも届く）。タイマーのときは渡さない */
+  setMission(id: MissionId, minutes?: number, opts?: { call?: boolean }): Promise<void>;
   /** 残り時間をのばす・ちぢめる */
   addMinutes(n: number): void;
   setLocked(locked: boolean): void;
@@ -150,9 +180,31 @@ export interface RoomStore {
    * 範囲の外・数でない値は無視する。渡さなければ今までと同じ書きこみ。
    */
   applyPreset(preset: LayoutPreset, opts?: { density?: number }): void;
-  setLayout(layout: LayoutNode, opts?: { transient?: boolean }): void;
+  /** label: 履歴の文（「「問い」と「考察」を入れ替え」など）。無ければ「ブロックを移動」 */
+  setLayout(layout: LayoutNode, opts?: { transient?: boolean; label?: string }): void;
   setTypeScale(scale: number): void;
+  /**
+   * 配置の案を当てる: ならべ方・ブロックごとの文字の倍率・文字の大きさ・図の大きさを、ひとまとめに変える。
+   * 履歴は 1 件「配置を「◯◯」に変更」（kind は setLayout と同じ 'layout'）。元に戻す 1 回で、ぜんぶ（と、ブロックに付いた絵の場所）が戻る。
+   * 無い欄は変えない。blockScale は入れかえ（{} なら全部ふつうに戻す）。値は normalizeDesign の範囲に収める。
+   */
+  applyArrangement(a: { layout?: LayoutNode; blockScale?: Partial<Record<BlockId, number>>; typeScale?: number; figureMaxScale?: number }, label?: string): void;
   setFigureMaxScale(scale: number): void;
+  /**
+   * ブロックごとの文字の倍率（BLOCK_SCALE の範囲・5% きざみに丸める。1 は「ふつう」= 消す。kekka は持たない）。
+   * 履歴 1 件「「方法」の大きさを変更」（kind 'size'）。同じ人が同じブロックを 10 秒以内に続けて変えたら 1 件にまとめる。
+   * transient: 引いているあいだ（手元はすぐ変わり、ほかの人へは間引いて送る。履歴は書かない）。最後に transient なしで呼ぶ。
+   * label: 履歴に出すブロックの名前（内容包の見出しなど）。無ければ決まった名前
+   */
+  setBlockScale(id: BlockId, scale: number, opts?: { transient?: boolean; label?: string }): void;
+  /**
+   * 「やること」の印を付ける（まだ付いていなければ、自分の uid で。履歴にもお知らせにも出さない）。
+   * いまは、どの画面も使っていない（「やること」のタブをやめた）。店が自分で付けることもしない
+   */
+  markJob(job: JobId): void;
+  /** 自分の「いまのタブ」を全員に知らせる（members/<uid>/tab。切断で消える。300ms より細かくは書かない） */
+  /** text = いま文を直している所（'toi' などのブロック id か 'title/ketsuron'。閉じたら null）。渡さなかった欄はそのまま */
+  setPresence(p: { tab?: MissionId; text?: string | null }): void;
   setFlag<K extends keyof DesignState['flags']>(key: K, value: DesignState['flags'][K]): void;
   /** テーマを丸ごと変える。label は履歴に出す名前（省くと theme.name） */
   applyTheme(theme: ThemeTokens, label?: string): void;
@@ -170,13 +222,25 @@ export interface RoomStore {
   applyFit(fit: { typeScale?: number; density?: number; figureMaxScale?: number }): void;
   /** テーマの一部だけ変える（つまみ）。sanitizeTheme を通し、id を 'custom' にする */
   patchTheme(patch: DeepPartial<ThemeTokens>, opts?: { transient?: boolean }): void;
-  setSlot(slot: SlotId, assetId: string | null): void;
+  /**
+   * 協力者の呼び名（すし）を替える。履歴 1 件「協力者Aさんの呼び名を「サーモン」に変更」。
+   * ほかの協力者が使っているもの（初めの値も含む）・8 種類でないもの・編集できないときは、何もしないで false。もうその名前なら true。
+   * pack: いまの内容包。初めの値が まぐろ・えび・たまご でない内容包でも、重なりを正しく見るために渡す
+   */
+  setParticipantSushi(key: ParticipantKey, kind: ParticipantSushi, pack?: Pick<ContentPack, 'participants'> | null): boolean;
+  /** place: 履歴の文に出す場所の名前（「図の「自分」」など。無ければ決まった名前） */
+  setSlot(slot: SlotId, assetId: string | null, opts?: { place?: string }): void;
   /** 置いたステッカーの id を返す。上限をこえたら null */
   addSticker(input: StickerInput): string | null;
   updateSticker(id: string, patch: StickerPatch, opts?: { transient?: boolean }): void;
   removeSticker(id: string): void;
-  /** いちばん手前に出す */
-  raiseSticker(id: string): void;
+  /**
+   * undo() が戻すものが、「自分がこの絵を置いた・外した」ものか（= 自分の最後の変更が、その絵か）。
+   * お知らせの〔元に戻す〕は、これが true なら undo() を使う（履歴の〔元に戻す〕と同じ 1 回になり、二重に戻らない）
+   */
+  newestIsSticker(id: string): boolean;
+  /** いちばん手前に出す。record: 〔前面へ〕を押したとき（履歴に 1 件）。つかんだついでのときは渡さない */
+  raiseSticker(id: string, opts?: { record?: boolean }): void;
 
   // ───── ロック・カーソル ─────
   /**
@@ -206,6 +270,10 @@ export interface RoomStore {
   /** たのみごとを出す。id を返す。text が空なら「おまかせ」 */
   request(text: string, target: AiTarget, opts?: Pick<AiRequest, 'follow' | 'about'>): string;
   /** 絵のふんいきを決める・外す（だれでも。最初に絵を使った人の画面が呼ぶ） */
+  /**
+   * だれが・いつ・どの画風に変えたか（label が null = 「おまかせ」に戻した）。ほかの人へのお知らせのため。まだだれも変えていなければ null
+   */
+  readonly artStyleChange: ReadonlySignal<{ by: string; at: number; label: string | null } | null>;
   setArtStyle(style: { label: string; promptEn: string; anchorAssetId?: string; sampleId?: string } | null): void;
   // ここから下はホストの処理役（src/ai）だけが使う
   updateRequest(id: string, patch: Partial<Pick<AiRequest, 'status' | 'note' | 'error'>>): void;
@@ -216,18 +284,30 @@ export interface RoomStore {
   // ───── 保存・もどす ─────
   saveSnapshot(name: string, auto?: boolean): string;
   /** のこした形にもどす。その前に、いまの形を自動でのこす（「もどす前の形」） */
-  restoreSnapshot(id: string): void;
+  restoreSnapshot(id: string): boolean;
+  /**
+   * その保存に戻すと、ホストの決定と食いちがうもの（タイトルの案・用紙の向き）。空なら、だれでも戻せる。
+   * 空でないときは、ホストだけが戻せる（ホストが戻すと、食いちがう決定の印も外れる）。メンバーの restoreSnapshot は何もしないで false
+   */
+  restoreConflicts(id: string): ('title' | 'orientation')[];
   removeSnapshot(id: string): void;
   /**
-   * いちばん新しい履歴をもどし、その履歴を消す（3 方向でくらべる。上の約束を見る）。
-   * もどすものが無い・変えてはいけない・つながっていない → 何もしないで false（canUndo と同じ条件）。
+   * 自分のいちばん新しい変更（undoTarget）を戻し、その履歴を消す。そのあとにほかの人が変えた所には、さわらない。
+   * 戻せなければ（undoBlocked）何もしないで false。id を渡すと、undoTarget がその履歴のときだけ戻す（お知らせの〔元に戻す〕のため）
    */
-  undo(): boolean;
+  undo(id?: string): boolean;
+  /**
+   * 文を変える（1 回 = 履歴 1 件。中身は履歴に出ない）。pack は**もとの**内容包（直しを重ねる前）。
+   * value が null・もとの文と同じ = もとの文に戻す。path 'title/jibun' は自分たちの案（null = 削除。投票も消える）
+   */
+  setTexts(changes: TextChange[], pack: ContentPack): Promise<SetTextsResult>;
+  /** もとの内容包（ファイル）が、はじめから「自分たちの案」を持っているか。持っていれば、投票・決定の相手になる */
+  setPackHasOwnTitle(has: boolean): void;
   /**
    * 書き出したファイルから読みこむ（normalizeDesign を通す）。使っている素材が部屋に無ければ、その場所とステッカーは外す。
    * その前に、いまの形を自動でのこす（「読みこむ前の形」）
    */
-  importDesign(design: unknown): void;
+  importDesign(design: unknown): boolean;
   /** いまのデザインを書き出す用の形にする（絵は入らない。絵ごとのこすのは exportProject） */
   exportDesign(): { v: 1; app: 'sushi-studio'; at: number; design: DesignState };
   /**
@@ -270,6 +350,8 @@ export interface OpenRoomOptions {
   uid: string;
   /** 部屋を作る人だけ渡す。部屋がまだ無ければ、これで作ってホストになる。hostKey があれば、合いことばとして 1 回だけ書く */
   create?: { design: DesignState; hostKey?: string };
+  /** 文の直しの封の鍵（招待リンクの k=）。無ければ、直しを読めない・書けない */
+  textKey?: string | null;
 }
 
 /** src/store が実装して export する関数の形 */

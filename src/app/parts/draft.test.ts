@@ -144,7 +144,22 @@ describe('parts: 部分ごとの選択肢', () => {
   });
   it('色の一覧には、いまの色が入っている', () => {
     expect(swatchesFor('accent', '#123456')[0]).toBe('#123456');
-    expect(swatchesFor('paper', '#ffffff')).toEqual([...SWATCHES.paper]);
+    // 一覧にある色なら、足さずに、その場所のまま
+    expect(swatchesFor('paper', '#FFFFFF')[0]).toBe('#ffffff');
+  });
+  it('色の一覧は、ほとんど同じに見える色を 1 つだけ出す（今の色は必ず残る）', () => {
+    // 紙の色: 黒に近い 2 つ（#14161d と #101936）だけが 1 つになり、ほかは順番も数もそのまま
+    expect(swatchesFor('paper', '#ffffff')).toEqual(SWATCHES.paper.filter((c) => c !== '#101936'));
+    // 隠れる側の色を使っているときは、そちらが残って、もう片方が隠れる
+    expect(swatchesFor('paper', '#101936')).toEqual(SWATCHES.paper.filter((c) => c !== '#14161d'));
+    for (const role of ['paper', 'ink', 'accent', 'mark'] as const) {
+      for (const cur of SWATCHES[role]) {
+        const list = swatchesFor(role, cur);
+        expect(list.filter((c) => c === cur), `${role} ${cur}`).toHaveLength(1);
+        expect(new Set(list).size).toBe(list.length);
+        for (const c of list) expect(SWATCHES[role] as readonly string[]).toContain(c);
+      }
+    }
   });
   it('書体は書体そのものの名前、色はふつうの色の名前', () => {
     for (const id of FONT_IDS) expect(FONT_NAMES[id]).toBe(FONTS[id].family);

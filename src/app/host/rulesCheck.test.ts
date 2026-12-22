@@ -36,7 +36,7 @@ describe('部屋のまもり', () => {
     const v = await runRulesCheck(FB, fake({ ruleSet: 'new', essentialsOk: false, protectedOk: true, checks: [ok('join: set members/<uid>'), ng('cursor: set cursors/<uid>'), ng('lock: set locks/theme')] }));
     expect(v.state).toBe('wrong');
     expect(v.text).toBe('ルールの一部が正しくありません。もう一度コピーして貼り直してください');
-    expect(v.failed).toEqual(['カーソル', '操作中マーク']);
+    expect(v.failed).toEqual(['カーソル', '操作中の表示']);
     expect(v.failed.join('')).not.toMatch(/[A-Za-z]/);
   });
   it('つながらない・わからない・こけた → 少し待って、もう一度', async () => {

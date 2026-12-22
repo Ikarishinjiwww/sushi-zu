@@ -74,6 +74,9 @@
   z-index: 2;
   padding: 0 20px 2px;
 }
+.guide:empty {
+  display: none;
+}
 .scroll {
   position: relative;
   flex: 1;
@@ -236,8 +239,10 @@
     font-size: var(--ui-fs-12);
     line-height: 1.5;
   }
+  /* だれが決めるか・だれがするか（「PDFの作成はホストが行います」など）は、低くても 1 行で残す */
   .who {
-    display: none;
+    margin-top: 2px;
+    font-size: var(--ui-fs-12);
   }
   .peek {
     margin-top: 8px;
@@ -265,7 +270,8 @@
     padding-bottom: 6px;
   }
   .goal {
-    display: none;
+    font-size: var(--ui-fs-12);
+    line-height: 1.4;
   }
   .footNote {
     display: none;
@@ -273,5 +279,57 @@
   .foot {
     padding-top: 8px;
     padding-bottom: 8px;
+  }
+}
+
+/* ── タブレットの縦など（幅 900px より狭い縦長の画面）: パネルを下に（役 P2。横長の画面は変えない） ── */
+.roomGrip {
+  display: none;
+}
+@media (max-width: 899px) and (orientation: portrait) {
+  .room {
+    grid-template-rows: var(--ui-bar-h) minmax(0, 1fr) calc(var(--ui-panel-share, 0.45) * (100% - var(--ui-bar-h)));
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .roomPanel {
+    display: flex;
+    flex-direction: column;
+    border-top: 1px solid var(--ui-hair);
+    box-shadow: 0 -8px 24px -18px rgba(30, 32, 40, 0.35);
+  }
+  .roomPanel > :not(.roomGrip) {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .roomPanel .panel {
+    border-left: 0;
+  }
+  /* 上のふちのつまみ（引いて上げ下げ）。押せる範囲は 44px */
+  .roomGrip {
+    position: relative;
+    z-index: 1;
+    flex: none;
+    display: grid;
+    place-items: center;
+    height: 20px;
+    margin-bottom: -6px;
+    background: var(--ui-panel);
+    cursor: ns-resize;
+    touch-action: none;
+  }
+  .roomGrip::before {
+    content: '';
+    position: absolute;
+    inset: -12px 0;
+  }
+  .roomGrip:focus-visible {
+    outline: none;
+    box-shadow: inset 0 0 0 2px var(--ui-sky);
+  }
+  .roomGripBar {
+    width: 44px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--ui-line-2);
   }
 }

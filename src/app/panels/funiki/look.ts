@@ -40,6 +40,6 @@ export function isTryingTheme(trying: ThemeTokens | undefined | null, t: ThemeTo
 }
 
 /** 色の面が広い・濃いスタイルの印（しずく）の文。カードには印だけ、文はプレビューしたときだけ出す */
-export const INK_NOTE = '印刷のインクを多く使います';
+export const INK_NOTE = '印刷するとインクを多く使います';
 /** 古い名前（ほかの所が使っていれば読めるように残す） */
 export const DARK_NOTE = INK_NOTE;

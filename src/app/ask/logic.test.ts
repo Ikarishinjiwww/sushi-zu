@@ -148,7 +148,7 @@ describe('ask: 案 → ためす', () => {
     expect(lookTrialLabel('のれん', 1, 1, true)).toBe('スタイル「のれん」');
     expect(lookTrialLabel('のれん', 1, 0.95, true)).toBe('「のれん」・文字10.6→10.1mm');
     expect(lookTrialLabel('のれん', 0.95, 1, true)).toBe('「のれん」・文字10.1→10.6mm');
-    expect(lookTrialLabel('のれん', 1, 0.85, false)).toContain('入りきりません');
+    expect(lookTrialLabel('のれん', 1, 0.85, false)).toBe('「のれん」は収まりません');
     expect(lookTrialLabel('のれん', 1, 1, null, true)).toContain('確認中');
     for (const n of [0, 1, 2, 3]) expect(lookTrialLabel('のれん', 1, 1 - n * 0.05, true)).not.toContain('段階');
     expect(presetTrialLabel('縦・図が中央', 1, 1, true)).toBe('レイアウト「縦・図が中央」');

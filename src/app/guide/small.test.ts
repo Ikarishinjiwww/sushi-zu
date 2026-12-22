@@ -50,19 +50,19 @@ describe('みんなの♡', () => {
 describe('初回ヒント', () => {
   it('文と指す場所（設計の表のとおり）', () => {
     expect(Object.values(HINTS).map((h) => [h.id, h.target, h.text])).toEqual([
-      ['preview', 'apply-all', 'いまは自分の画面だけのプレビューです。「全員に反映」で、みんなのポスターが変わります'],
-      ['undo', 'undo', '反映した内容は、ここからいつでも元に戻せます'],
-      ['like', 'like', '♡は何個つけてもOK。♡が多いスタイルは上に表示されます'],
-      ['lane', 'lane', 'イラストはここに並びます。ドラッグしてポスターに置けます'],
+      ['preview', 'apply-all', 'プレビュー中です（自分の画面だけ）'],
+      ['undo', 'undo', '変更は、ここからいつでも元に戻せます'],
+      ['like', 'theme-cards', 'カードにカーソルを合わせると、自分の画面だけで試せます。クリックすると、全員のポスターに反映されます'],
+      ['lane', 'stamps', 'スタンプやイラストは、ポスターの上でドラッグして動かせます'],
       ['parts', 'poster', 'ポスターの変えたい部分を選ぶと、その部分だけ調整できます'],
       ['distance', 'zoom', '3m離れて見たときの大きさです'],
     ]);
   });
 
-  it('きっかけで出る。見たものは出さない', () => {
-    expect(nextHint('preview-shown', [], null)).toBe('preview');
-    expect(nextHint('preview-shown', ['preview'], null)).toBeNull();
+  it('きっかけで出る。見たものは出さない。プレビュー・部分ごと・離れて見るでは出さない', () => {
     expect(nextHint('applied', [], null)).toBe('undo');
+    expect(nextHint('applied', ['undo'], null)).toBeNull();
+    for (const e of ['preview-shown', 'parts-opened', 'distance-opened'] as const) expect(nextHint(e, [], null)).toBeNull();
   });
 
   it('何か操作したら消える。「×」でも消える', () => {
@@ -86,7 +86,7 @@ describe('初回ヒント', () => {
 
   it('同じきっかけがくり返し来ても、出ているものは同じ', () => {
     expect(nextHint('lane-filled', ['lane'], 'lane')).toBe('lane');
-    expect(nextHint('parts-opened', ['parts'], 'parts')).toBe('parts');
+    expect(nextHint('applied', ['undo'], 'undo')).toBe('undo');
   });
 
   it('どんな順でできごとが来ても、出すのは 1 つまで、見たものは 2 度出ない', () => {

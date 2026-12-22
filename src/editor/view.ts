@@ -114,7 +114,35 @@ export function wheelPx(delta: number, mode: number, page: number): number {
   return delta;
 }
 
-/** ctrl + ホイール（トラックパッドのつまみもこれ）の量 → 倍率。1 回で 0.5〜2 倍まで */
+/**
+ * トラックパッドのつまみ（ctrl つきの wheel で来る、小さい deltaY）→ 倍率。
+ * ブラウザは deltaY = −100 × log(指の開きの比) で送るので、これで指の開きとちょうど 1:1 になる。
+ */
+export function pinchZoomFactor(deltaPx: number): number {
+  return clamp(Math.exp(-deltaPx * 0.01), 0.5, 2);
+}
+
+/**
+ * wheel がマウスの 1 刻み（大きい量がとびとびに来る）か、トラックパッド（小さい量が続けて来る）か。
+ * 途中で変わらないように、続いているあいだ（200ms 以内）は、始めの見分けを使う（呼ぶ側）。
+ */
+export function isNotchWheel(e: { deltaX: number; deltaY: number; deltaMode: number }): boolean {
+  if (e.deltaMode !== 0) return true;
+  // 横にも動いていれば指。マウスの 1 刻みは 100〜120（画面の拡大が 150% でも 66 くらい）
+  if (e.deltaX !== 0 && e.deltaY !== 0) return false;
+  return Math.max(Math.abs(e.deltaX), Math.abs(e.deltaY)) >= 50;
+}
+
+/** from から to へ e（0〜1）だけ進んだ見え方。倍率は比で進め、位置は倍率に合わせる（途中で中心がぶれない） */
+export function mixView(from: View, to: View, e: number): View {
+  if (e >= 1) return to;
+  const s = from.s * Math.pow(to.s / from.s, e);
+  const d = to.s - from.s;
+  const k = Math.abs(d) < from.s * 1e-4 ? e : (s - from.s) / d;
+  return { s, tx: from.tx + (to.tx - from.tx) * k, ty: from.ty + (to.ty - from.ty) * k };
+}
+
+/** ctrl + マウスのホイールの量 → 倍率。1 回で 0.5〜2 倍まで */
 export function wheelZoomFactor(deltaPx: number): number {
   return clamp(Math.exp(-deltaPx * 0.0022), 0.5, 2);
 }

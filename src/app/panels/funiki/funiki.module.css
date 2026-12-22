@@ -1,6 +1,6 @@
-/* スタイル（ステップ 4）。面とボタンは部品が描く。ここは並べ方と、小さい印だけ */
+/* スタイル。面とボタンは部品が描く。ここは並べ方と、小さい印だけ */
 
-/* 切りかえ（一覧／色／フォント／部分ごと） */
+/* 中の切りかえ（スタイル・色・フォント・部分ごと）。順番は無いので番号は付けない。地のある丸角の帯 */
 .tabs {
   position: sticky;
   top: -4px;
@@ -9,8 +9,210 @@
   margin: 0 -20px;
   padding: 10px 20px 8px;
   background: var(--ui-panel);
+  display: grid;
+  grid-template-columns: 1.1fr 0.8fr 1.1fr 1.1fr;
+  gap: 4px;
+}
+.tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  height: 38px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--ui-mist);
+  color: var(--ui-ink-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tab:hover {
+  color: var(--ui-ink);
+  background: var(--ui-surface-sunk);
+}
+.tab[aria-selected='true'] {
+  background: var(--ui-ink);
+  color: #fff;
+}
+.tab:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+/* 「スタイル一覧」と〔シャッフル〕を横に */
+.listHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0 0 8px;
+}
+.listHead > .subTitle {
+  margin: 0;
+}
+.shuffle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.shuffle:hover:not(:disabled) {
+  background: var(--ui-tip);
+}
+.shuffle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.shuffle:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink), var(--ui-focus-ring);
+}
+.dice {
+  display: inline-grid;
+}
+.dice[data-roll='true'] {
+  animation: roll 0.5s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+@keyframes roll {
+  from {
+    transform: rotate(-200deg) scale(0.7);
+  }
+  to {
+    transform: rotate(0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dice[data-roll='true'] {
+    animation: none;
+  }
+}
+/* プレビューしているカード（自分の画面だけ）: 細い空色の輪 */
+.peeking {
+  border-radius: 10px;
+  box-shadow: 0 0 0 2px var(--ui-sky);
 }
 
+/* 最近使ったスタイル */
+.subTitle {
+  margin: 0 0 6px;
+  font-size: var(--ui-fs-12, 12px);
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.recent {
+  margin: 0 0 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--ui-hair);
+}
+.recentRow {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  /* 絵 + 名前の高さ。縦のポスターでも同じ */
+  height: 70px;
+}
+.recentItem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.recentThumb {
+  display: block;
+  height: 48px;
+  overflow: hidden;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--ui-hair);
+}
+.recentItem:hover .recentThumb {
+  box-shadow: 0 0 0 2px var(--ui-ink-4);
+}
+.recentName {
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.recentWho {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+}
+
+/* 色のいちばん上: 自分で色を作る */
+.bigEntry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  margin: 0 0 12px;
+  padding: 12px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ui-mist);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  color: var(--ui-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.bigEntry:hover {
+  box-shadow: inset 0 0 0 2px var(--ui-ink-4);
+}
+.bigIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--ui-surface);
+}
+.wheel {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: conic-gradient(#ff6b6b, #ffd166, #7bd389, #4cc9f0, #7b6cf6, #f06bc8, #ff6b6b);
+  -webkit-mask: radial-gradient(circle, transparent 6px, #000 6.5px);
+  mask: radial-gradient(circle, transparent 6px, #000 6.5px);
+}
+.bigText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  font-size: var(--ui-fs-12, 12px);
+  color: var(--ui-ink-2);
+  line-height: 1.45;
+}
+.bigText b {
+  font-size: 15px;
+  color: var(--ui-ink);
+}
 .body {
   min-width: 0;
   padding-top: 6px;
@@ -31,6 +233,7 @@
 }
 .choice {
   position: relative;
+  cursor: pointer;
   min-width: 0;
   display: flex;
 }
@@ -51,6 +254,111 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+/* スタイルの一覧: タイトルのあたりを大きく切り出す（全体の姿は、カーソルを合わせるとポスターで見える）。
+   できた絵を css で拡大するだけなので、作る手間は増えない */
+.close {
+  overflow: hidden;
+}
+.close > * {
+  transform: scale(1.75);
+  transform-origin: 0 0;
+}
+.close[data-orientation='portrait'] > * {
+  height: auto;
+  aspect-ratio: 3179 / 4494;
+  transform: scale(1.15);
+}
+
+/* 一覧の上の 1 行（文字だけ。押すと最後のカードまで動く） */
+.makeJump {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  height: 18px;
+  margin: 0 0 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--ui-ink-2);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+.makeJump > :first-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.makeJump:hover {
+  color: var(--ui-ink);
+}
+.makeJump:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+
+/* 一覧の最後の 1 枚「ここにないスタイル」。大きさ・角は、ほかのカード（絵 + 名前の行）と同じ */
+.make {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  min-height: 148px;
+  padding: 9px 9px 8px;
+  border-radius: var(--ui-r-sm);
+  background: var(--ui-mist);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+}
+.makeTitle {
+  font-size: 12.5px;
+  line-height: 1.3;
+  color: var(--ui-ink);
+}
+.makeLine {
+  min-height: 30px;
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.42;
+  color: var(--ui-ink-2);
+}
+.makeLine[data-tone='warn'] {
+  color: var(--ui-danger);
+}
+.makeInput {
+  box-sizing: border-box;
+  flex: 1;
+  width: 100%;
+  min-height: 40px;
+  padding: 5px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.35;
+  resize: none;
+}
+.makeInput::placeholder {
+  color: var(--ui-ink-3);
+}
+.makeInput:focus {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.makeInput:disabled {
+  background: transparent;
+  cursor: not-allowed;
+}
+.makeFoot {
+  display: flex;
+  justify-content: flex-end;
 }
 
 /* インクを多く使うスタイルの印: 絵の右上のしずく */
@@ -89,18 +397,40 @@
   flex-wrap: wrap;
   gap: 6px;
 }
-.partsHint {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 12px 2px 0;
-  font-size: var(--ui-fs-12);
-  font-weight: 700;
+.partsNote {
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--ui-ink-3);
 }
 
-.picker {
-  min-width: 0;
+/* フォントの見本（そのフォントで書いた文字） */
+.fontSample {
+  display: flex;
+  flex-direction: column;
+  /* 上に寄せる（左下は「適用中」の札の場所） */
+  justify-content: flex-start;
+  gap: 3px;
+  width: 100%;
+  height: 100%;
+  padding: 8px 10px 0;
+  box-sizing: border-box;
+  overflow: hidden;
+  background: #fff;
+  color: #16181f;
+  text-align: left;
+}
+.fontTitle {
+  font-size: 23px;
+  line-height: 1.2;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.fontBody {
+  font-size: 11px;
+  line-height: 1.4;
+  letter-spacing: 0;
+  white-space: nowrap;
 }
 
 /* 高さ 584px 以下のパネル（1280×600 など）: 一覧を 2 段見せるため、切りかえの上下と段の間を詰める */
@@ -118,7 +448,7 @@
 }
 
 /* 低い画面（1093×520 など）: 一覧を 1 段でも多く見せる。
-   「みんなの♡」の段は出さない（上位 2 つは「いまやること」の添え書きが言う）。切りかえの上下も詰める */
+   「みんなの♡」の段は出さない。切りかえの上下も詰める */
 @container panel (max-height: 480px) {
   .likes {
     display: none;
@@ -127,10 +457,27 @@
     padding-top: 4px;
     padding-bottom: 4px;
   }
+  .tab {
+    height: 32px;
+    font-size: 12.5px;
+  }
+  /* 低い画面: カードの 2 段目を見せるため、「最近使ったスタイル」の段は出さない（出したり消したりしない＝一覧はずれない） */
+  .recent {
+    display: none;
+  }
+  /* カードの名前の行を低く（2 段目の名前まで見せる）。部品の中は data-testid で指す */
+  .grid [data-testid='theme-card'] > :last-child {
+    margin-top: 2px;
+    min-height: 26px;
+  }
+  .grid [data-testid='theme-card'] > :last-child button {
+    min-height: 26px;
+    height: 26px;
+  }
   .body {
     padding-top: 2px;
   }
   .grid {
-    row-gap: 10px;
+    row-gap: 4px;
   }
 }

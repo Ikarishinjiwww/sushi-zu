@@ -223,6 +223,24 @@
 }
 .p-fl[data-fit='broken'] {
   white-space: normal;
+  /* 言葉の途中で折らない（文節で折る。使えないブラウザでは、今までどおり） */
+  word-break: auto-phrase;
+  text-wrap: balance;
+}
+/* 協力者の呼び名が入った行が折れるときは、「〜さん」のすぐ後ろ（<wbr>）か、句読点で折る。1 字だけ次の行に落とさない */
+.p-fl[data-fit='broken']:has(.p-who-full) {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+/* <wbr> は nowrap の行でも折れてしまうので、入りきらなかった行のときだけ出す */
+.p-who-br {
+  display: none;
+}
+.p-fl[data-fit='broken'] .p-who-br {
+  display: inline;
+}
+.poster[data-measuring] .p-who-br {
+  display: none;
 }
 .p-fi {
   display: inline;
@@ -688,10 +706,14 @@
 }
 .p-sushi-line {
   fill: none;
-  stroke: var(--ink);
-  stroke-width: 1.3;
+  /* ねたの色の上で見える色（白黒のスタイルでは、ねたも黒いので） */
+  stroke: var(--on-mk);
+  stroke-width: 1.5;
   stroke-linecap: round;
-  opacity: 0.6;
+  opacity: 0.8;
+}
+.poster[data-mono='1'] .p-sushi-line {
+  stroke: var(--ink);
 }
 .p-sushi-nori {
   fill: var(--ink);
@@ -1069,6 +1091,8 @@
   margin-right: 0.12em;
 }
 .p-count-n {
+  /* 数字の足もとで、となりの文字とそろえる（1 つ目だけ高くならないように） */
+  align-self: baseline;
   font-variant-numeric: tabular-nums;
   font-weight: var(--w-bold);
 }
@@ -1399,4 +1423,82 @@
   /* となりの字のふちがくっつかないように、少しだけ字間をあける（幅は 1 行に収める測りが見る） */
   letter-spacing: 0.03em;
   text-shadow: var(--title-outline);
+}
+
+/* ───────────── タイトルの横の大きい絵（slots.hero） ───────────── */
+/* 題字と小見出し（.p-title-main）と絵を横に並べる箱。絵が無いときは、今までの .p-title-main と同じふるまい */
+.p-title-head {
+  flex: 1 1 0px;
+  min-width: 0;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: calc(60px * var(--s));
+}
+.p-title[data-wide='0'] .p-title-head {
+  flex: none;
+}
+.p-hero {
+  flex: none;
+  align-self: stretch;
+  min-height: calc(var(--title-min, 490px) * 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.p-hero > .p-art {
+  width: 100%;
+  height: 100%;
+  max-height: var(--title-min, 490px);
+  object-fit: contain;
+}
+/* 強調の色のスタンプ（Art.tsx）: 色はスタイルの強調の色 */
+.p-lineart[data-tint='accent'] {
+  background-color: var(--accent);
+}
+.p-lineart[data-tint='white'] {
+  background-color: #fff;
+}
+/* 協力者のすしのしるし: 足した 5 つのぶん */
+.p-sushi-neta circle {
+  fill: inherit;
+}
+.p-sushi-stripe {
+  fill: none;
+  stroke: var(--paper);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+/* いか: ねたは紙の色に、協力者の色をうすく */
+.p-sushi-neta.p-sushi-pale {
+  fill: color-mix(in srgb, var(--mk) 22%, var(--paper));
+}
+/* いくら: 1 粒ずつ分かれて見えるように、ふちは紙の色 */
+.p-sushi-roe circle {
+  stroke: var(--paper);
+  stroke-width: 1.6;
+}
+.poster[data-mono='1'] .p-sushi-roe circle {
+  stroke: var(--ink);
+}
+.p-sushi-cut {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.75;
+}
+.p-sushi-tare {
+  fill: none;
+  stroke: var(--on-mk);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.poster[data-mono='1'] .p-sushi-tare,
+.poster[data-mono='1'] .p-sushi-stripe {
+  stroke: var(--ink);
+}
+.poster[data-mono='1'] .p-sushi-neta.p-sushi-pale {
+  fill: var(--paper);
 }

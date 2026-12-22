@@ -7,6 +7,7 @@
  */
 import type { AssetMeta } from './assets.ts';
 import type { BlockId, ContentPack, Rect } from './content.ts';
+import type { SlotId } from './design.ts';
 import type { DesignState } from './design.ts';
 import type { RoomStore } from './store.ts';
 import type { ReadonlySignal } from '@preact/signals';
@@ -113,7 +114,11 @@ export interface PosterMetrics {
   tooNarrow: BlockId[];
   /** 図の倍率（図が無ければ 0） */
   figureScale: number;
-  fit: { shrunk: number; broken: number };
+  /**
+   * 1 行に収める処理の結果（ポスター全体の行の数）。
+   * titleBroken = 題の行が 1 行に入りきらず、途中で折れている（broken には図のカードなども混ざるので、題だけを見るときはこちら）
+   */
+  fit: { shrunk: number; broken: number; titleBroken?: boolean };
   /** いちばん小さい本文（40px の組: 段落・表の行・対の b）の大きさ（mm、実寸）。無ければ 0 */
   minBodyMm: number;
   /**
@@ -203,12 +208,12 @@ export const PART_NAMES: Record<PosterPart, string> = {
   heading: '見出し',
   label: '番号ラベル',
   body: '本文',
-  voice: '語り',
+  voice: '協力者の言葉',
   panel: 'ブロックの枠',
   card: '図のカード',
   relation: '図の線と矢印',
   place: '図の行ラベル',
-  paper: '台紙と配色',
+  paper: '紙の色と配色',
 };
 
 /**
@@ -232,13 +237,18 @@ export const PART_TOKENS: Record<PosterPart, { tokens: string[]; palette: string
 
 /** どの操作を受けるか（ミッションで変わる） */
 export type EditorTool =
-  /** 見るだけ（動かせない） */
+  /** 見るだけ（動かせない）。離れて見る・ロック中・閲覧のみ・参加前 */
   | 'view'
+  /**
+   * ブロックの操作（動かす・幅・大きさ）と、イラストの操作（選ぶ・動かす・大きさ・回す）を同時に受ける。
+   * タイトル・レイアウト・イラスト・仕上げ（全体表示）のタブがこれ。
+   */
+  | 'free'
   /** ブロックをならべかえる・境目を動かす */
   | 'layout'
   /** 絵を置く・動かす・大きさと向きを変える */
   | 'stickers'
-  /** 部分を指さす（さわって変える）。なぞると部分が光り、タップで onPickPart */
+  /** free + 文字の部分をクリックで選ぶ（引いたらブロックの操作）。タップで onPickPart */
   | 'style';
 
 /** 指さした部分 */
@@ -255,6 +265,13 @@ export interface PickedPart {
 /** 見る距離。実寸 = 画面の 1px をポスターの 1px にする */
 export type ViewDistance = 'fit' | '3m' | '1.5m' | 'actual';
 
+/** 入力中の文（自分の画面のポスターにだけ映す）。path は直しの path（AI-FIRST 11-2） */
+export interface TextPreview {
+  path: string;
+  /** 自分たちの案（title/jibun）だけは、題・サブタイトル・横の文をまるごと */
+  value: string | string[] | { h1: string[]; sub: string; lead: string[] };
+}
+
 export interface PosterEditorProps {
   store: RoomStore;
   pack: ReadonlySignal<ContentPack>;
@@ -262,7 +279,7 @@ export interface PosterEditorProps {
   /** 'fit' 以外のときは、その距離から見た大きさで表示する（操作はできるが、主に見るため） */
   distance?: ViewDistance;
   /** テーマなどをためしに当てて見せる（手元だけ。同期しない）。無ければ store.design のまま */
-  preview?: ReadonlySignal<Partial<Pick<DesignState, 'theme' | 'titleVariant' | 'layout' | 'orientation' | 'type' | 'figure'>> | null>;
+  preview?: ReadonlySignal<(Partial<Pick<DesignState, 'theme' | 'titleVariant' | 'layout' | 'orientation' | 'type' | 'figure' | 'blockScale'>> & { texts?: readonly TextPreview[] }) | null>;
   /** 素材だなからドラッグしてきた素材（ドロップでステッカーになる） */
   dragAsset?: ReadonlySignal<{ assetId: string; clientX: number; clientY: number } | null>;
   onMetrics?: (m: PosterMetrics) => void;
@@ -277,6 +294,21 @@ export interface PosterEditorProps {
    * （onSelect は呼ばない）。undefined なら舞台が自分で決める。
    */
   selected?: string | null;
+  /** 「できること」の札を重ねる */
+  affordances?: boolean;
+  /** 空いている「絵を置ける場所」に点線の枠と「＋」を出す */
+  slotHints?: boolean;
+  /** 点線の枠（絵を置ける場所）が押された */
+  onSlotPick?: (slot: SlotId) => void;
+  /** ブロックの道具の帯の〔スタイル〕が押された */
+  onBlockStyle?: (block: BlockId) => void;
+  /**
+   * 選んだブロック・イラストの道具の帯の〔言葉で変える〕が押された。
+   * ブロックなら { block, label: '「方法」について' }、イラストなら { assetId, label: 'このイラストについて' }
+   */
+  onAsk?: (about: { block?: BlockId; assetId?: string; label: string }) => void;
+  /** 選んだブロックの道具の帯の〔文を直す〕が押された（タイトルのブロックなら 'title'） */
+  onEditText?: (block: BlockId) => void;
 }
 
 /** src/editor が外へ出す操作（親が ref 経由で呼ぶ） */
@@ -288,4 +320,11 @@ export interface PosterEditorHandle {
   toPoster(clientX: number, clientY: number): { x: number; y: number };
   /** ドラッグしてきた素材をその場所に置く。置けたらステッカーの id */
   dropAsset(assetId: string, clientX: number, clientY: number): string | null;
+  /** 見本の動き（データは変えない。自分の画面だけ） */
+  demo(kind: 'move' | 'width' | 'size'): void;
+  /**
+   * その点（クライアント座標）にある、空いている「絵を置ける場所」。絵を引いて落とすとき、
+   * ここが SlotId を返したら、ステッカーにせずに、その場所に入れる（store.setSlot）。無ければ null
+   */
+  slotAt?(clientX: number, clientY: number): SlotId | null;
 }

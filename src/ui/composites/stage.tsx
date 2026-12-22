@@ -40,6 +40,8 @@ export interface StageProps {
 /** お知らせを帯と同じ行に置くのに要る、右のあきの幅（px）。これより せまければ、帯のすぐ上に出す */
 const NOTICE_MIN_W = 220;
 const NOTICE_MAX_W = 520;
+/** 左下の小さい札（文章・収まり）だけのときに、下を空ける高さ（px） */
+const CHROME_RESERVE = 40;
 
 /** 舞台の下の列のぶん空ける高さ（px）。列が無ければ 0 */
 export const STAGE_RESERVE_VAR = '--ui-stage-reserve-bottom';
@@ -83,6 +85,8 @@ export function Stage({ children, chrome, top, dock, notices, class: cls, ...res
     };
   }, [hasTop]);
   const hasDock = !!dock || !!notices;
+  const chromeOn = useRef(false);
+  chromeOn.current = !!chrome;
   useLayoutEffect(() => {
     const el = root.current;
     const d = dockEl.current;
@@ -118,14 +122,18 @@ export function Stage({ children, chrome, top, dock, notices, class: cls, ...res
       placeNotices();
       // 下の列の高さ（帯の高さ＋ふちの余白）。帯がまだ無くても同じだけ空ける（帯が出ても紙を動かさない）。
       // お知らせだけのとき（帯も道具も無い）は空けない
-      const kids = d ? [...d.children].filter((c) => !(c as HTMLElement).hasAttribute('data-ui-notices')) : [];
+      // 右のふちの縦の帯（見え方の道具）は横を空けるだけで、下の高さには数えない。
+      // 下を空けるのは、プレビューの帯があるときだけ。無いときは、左下の小さい札（chrome）のぶんだけ少し
+      const kids = d
+        ? [...d.children].filter((c) => !(c as HTMLElement).hasAttribute('data-ui-notices') && (c as HTMLElement).getAttribute('data-testid') !== 'stage-controls')
+        : [];
       let h = 0;
       if (d && kids.length > 0) {
         const cs = getComputedStyle(d);
         const band = parseFloat(cs.getPropertyValue('--ui-dock-h')) || 58;
         const pad = parseFloat(cs.bottom) || 16;
         h = Math.ceil(band + pad + 8);
-      }
+      } else if (chromeOn.current) h = CHROME_RESERVE;
       if (h === last) return;
       last = h;
       el.style.setProperty(STAGE_RESERVE_VAR, `${h}px`);
@@ -142,7 +150,7 @@ export function Stage({ children, chrome, top, dock, notices, class: cls, ...res
       ro.disconnect();
       mo?.disconnect();
     };
-  }, [hasDock]);
+  }, [hasDock, !!chrome]);
   return (
     <section ref={root} class={cx(s.stage, cls)} aria-label="ポスター" data-ui-stage="" data-guide="poster" {...rest}>
       <div class={s.layer}>{children}</div>
@@ -328,7 +336,7 @@ export function TryBar({ what, onApply, onCancel, busy, applyDisabled, step, onC
           {/* 折り返すときは 2 つのかたまりの間だけ（3 行に崩れない） */}
           <span class={s.tryMain}>
             <span class={s.nw}>プレビュー中</span>
-            <span class={s.nw}>（自分だけに表示）</span>
+            <span class={s.nw}>（自分の画面だけ）</span>
           </span>
           {what && <span class={s.trySub}>{what}</span>}
         </span>
@@ -350,7 +358,7 @@ export function TryBar({ what, onApply, onCancel, busy, applyDisabled, step, onC
       )}
       <span class={s.tryActions}>
         {onCompare && (
-          <Tooltip text="押しているあいだ、反映前のポスターを表示します">
+          <Tooltip text="押している間、反映前のポスターを表示します">
             <button
               type="button"
               class={cx(s.compare, comparing && s.compareOn)}

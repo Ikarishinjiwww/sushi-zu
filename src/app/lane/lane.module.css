@@ -41,6 +41,10 @@
   opacity: 0.55;
   transform: rotate(0deg) scale(0.9);
 }
+/* 舞台が同じ絵を描いているあいだ（drag.ts の hideOverStage） */
+.ghost[data-hidden] {
+  visibility: hidden;
+}
 .ghostLabel {
   max-width: 96px;
   padding: 1px 8px;
@@ -79,6 +83,9 @@
 }
 
 /* ── メニュー ── */
+.menu {
+  padding: 12px 10px 10px;
+}
 .menuHead {
   display: flex;
   align-items: center;
@@ -146,7 +153,7 @@
   text-align: left;
   cursor: pointer;
 }
-.menuRow > span:first-of-type,
+.menuRow > .rowText,
 .menuRow > .slotText {
   flex: 1;
   min-width: 0;
@@ -222,5 +229,12 @@
 .slotText small {
   font-size: var(--ui-fs-12);
   font-weight: 500;
+  color: var(--ui-ink-3);
+}
+
+.menuNote {
+  margin: 6px 8px 2px;
+  font-size: var(--ui-fs-11);
+  line-height: 1.5;
   color: var(--ui-ink-3);
 }

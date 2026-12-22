@@ -10,11 +10,12 @@
 import { effect, signal } from '@preact/signals';
 import { useEffect } from 'preact/hooks';
 import type { HistoryEntry, Snapshot, SushiAvatar } from '../../contracts/room.ts';
-import { MISSIONS } from '../../contracts/room.ts';
+import { HISTORY_KEEP, MISSIONS } from '../../contracts/room.ts';
 import type { AppContextX } from '../context.ts';
 import { readJson, writeLocal } from '../boot.ts';
 import { historyLabel, snapshotName } from './legacy.ts';
-import { localUndo, undoMine } from './undoMark.ts';
+import { undoFailText, undoMine } from './undoMark.ts';
+import { isQuietArt } from '../../store/artLabel.ts';
 import { packFor } from '../../content/orientation.ts';
 
 export interface CelebrationEvent {
@@ -96,7 +97,25 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
 
     /** 履歴 id ごとに、何回知らせたか（続けた操作がまとめられたかを知るため） */
     const times = new Map<string, number>();
+    /** ホストが「決定」した時刻（タイトル・向き）。決定にともなう変更は「…に変更」「全員に反映しました」と言わず、決定の言い方 1 つにする */
+    const decidedAt: { title: number; orientation: number } = { title: 0, orientation: 0 };
+    const decisionTopic = (h: HistoryEntry): 'title' | 'orientation' | null =>
+      h.kind === 'title' ? 'title' : h.kind === 'layout' ? 'orientation' : null;
     const onHistory = (h: HistoryEntry) => {
+      // 絵の小さな手直し（移動・大きさ・回転・重なり）は知らせない（動かすたびに全員へ出ると、うるさい）
+      if (isQuietArt(h)) return;
+      const topic = decisionTopic(h);
+      if (topic && h.by === store.meta.peek()?.hostUid) {
+        // 決定は「デザインを変える → 決定を書く」の順で届く。少し待って、決定にともなうものか見る
+        setTimeout(() => {
+          if (Date.now() - decidedAt[topic] < 4000) return;
+          tellHistory(h);
+        }, 900);
+        return;
+      }
+      tellHistory(h);
+    };
+    const tellHistory = (h: HistoryEntry) => {
       if (h.by === store.uid) {
         if (!appliedToAll(h, ctx.appliedAt.current, Date.now())) return;
         sweepTick.value += 1;
@@ -104,7 +123,8 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
         const n = (times.get(h.id) ?? 0) + 1;
         times.set(h.id, n);
         ctx.toast({
-          text: '全員に反映しました',
+          // 作り直し 2: 「全員に反映」はもう無い。何を変えたかを言う（「スタイルを「ゆうやけ」に変更しました」）
+          text: didText(h.label),
           tone: 'info',
           // 「元に戻す」を押しに行くあいだに消えないように
           ttl: 8000,
@@ -114,8 +134,8 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
             // 続けて当てたものは 1 つにまとめられている。もどす先は、はじめの前
             label: n > 1 ? 'まとめて元に戻す' : '元に戻す',
             run: () => {
-              if (store.history.peek()[0]?.id !== h.id) return;
-              if (!undoMine(store)) ctx.toast({ text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
+              if (store.undoTarget.peek()?.id !== h.id) return;
+              if (!undoMine(store, h.id)) ctx.toast({ text: undoFailText(store), tone: 'info', ttl: 3000 });
             },
           },
         });
@@ -123,30 +143,25 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
       }
       const w = who(h.by);
       if (appliedToAll(h, 0, Date.now())) sweepTick.value += 1;
-      ctx.toast({ text: `${w ? `${w.name}さん` : 'ほかのメンバー'}が${historyLabel(h.label)}しました`, who: w, tone: 'info', ttl: 4000, key: `peer:${h.by}` });
+      ctx.toast({ text: `${w ? `${w.name}さん` : 'ほかのメンバー'}が${didText(h.label)}`, who: w, tone: 'info', ttl: 4000, key: `peer:${h.by}` });
     };
 
     const offs: (() => void)[] = [];
     /** 最後に「決まった」を祝った時刻（同じ決定を 2 回祝わない） */
     let lastDecidedAt = 0;
 
-    // ほかの人が元に戻したことを知らせる（反映は知らされるのに、戻したことが知らされないと、ポスターが黙って変わる）。
-    // 履歴にはだれが戻したかが残らないので、何が戻されたかを言う。自分が戻したものは知らせない
-    let prevTop: HistoryEntry | null = store.history.peek()[0] ?? null;
+    // ほかの人が元に戻したことを知らせる（変更は知らされるのに、戻したことが知らされないと、ポスターが黙って変わる）。
+    // 元に戻せるのは自分の変更だけなので、消えた履歴の人 = 戻した人。いちばん新しいものとはかぎらない
+    let prevList: readonly HistoryEntry[] = store.history.peek();
     offs.push(
       effect(() => {
         const list = store.history.value;
-        const top = prevTop;
-        prevTop = list[0] ?? null;
-        if (!top || list.some((h) => h.id === top.id)) return;
-        // 消えたのが、いちばん新しいもの（古いものが押し出されたのではない）
-        if (list[0] && list[0].at > top.at) return;
-        if (localUndo.id === top.id) {
-          localUndo.id = null;
-          return;
-        }
-        const w = who(top.by);
-        ctx.toast({ text: `${w ? `${w.name}さん` : 'ほかのメンバー'}の変更（${historyLabel(top.label)}）が元に戻されました`, tone: 'info', ttl: 5000, key: `undone:${top.id}` });
+        const prev = prevList;
+        prevList = list;
+        const h = undoneEntry(prev, list);
+        if (!h || h.by === store.uid || isQuietArt(h)) return;
+        const w = who(h.by);
+        ctx.toast({ text: `${w ? `${w.name}さん` : 'ほかのメンバー'}が元に戻しました（${historyLabel(h.label)}）`, who: w, tone: 'info', ttl: 5000, key: `undone:${h.id}` });
       }),
     );
 
@@ -202,12 +217,48 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
     // ホストの「決定」（meta.decided.title）が新しく書かれたら、全員の画面でお祝い（1 回だけ）。
     // 古いルームの「タイトル「…」」の自動保存によるお祝いと重ならないよう、近い時刻のお祝いは 1 つにする
     let lastDecided = store.meta.peek()?.decided?.title ?? null;
+    let titleReady = !!store.meta.peek();
+    offs.push(
+      effect(() => {
+        if (store.meta.value && !titleReady) queueMicrotask(() => (titleReady = true));
+      }),
+    );
+    // ルームを読みこむ前（meta が無い）は undefined。読みこんだときの値は、知らせない（前からの決定）
+    let lastOrient: string | null | undefined = store.meta.peek() ? (store.meta.peek()?.decided?.orientation ?? null) : undefined;
+    offs.push(
+      effect(() => {
+        const m = store.meta.value;
+        if (!m) return;
+        const o = m.decided?.orientation ?? null;
+        if (lastOrient === undefined) {
+          lastOrient = o;
+          return;
+        }
+        if (o === lastOrient) return;
+        lastOrient = o;
+        if (!o) return;
+        decidedAt.orientation = Date.now();
+        const name = o === 'portrait' ? '縦' : '横';
+        ctx.toast({
+          text: store.isHost.peek() ? `用紙の向きを「${name}」に決定しました` : `ホストが用紙の向きを「${name}」に決定しました`,
+          tone: 'good',
+          ttl: 5000,
+          key: 'decided:orientation',
+        });
+      }),
+    );
     offs.push(
       effect(() => {
         const d = store.meta.value?.decided?.title ?? null;
         if (d === lastDecided) return;
         lastDecided = d;
         if (!d) return;
+        decidedAt.title = Date.now();
+        // ホストには、決めた本人として 1 行（メンバーには、お祝いのカードだけ）
+        if (titleReady && store.isHost.peek()) {
+          const tv = packFor(ctx.packs.pack.peek(), store.design.peek().orientation).blocks.title.variants.find((x) => x.id === d);
+          ctx.toast({ text: `タイトルを「${tv?.label ?? d}」に決定しました`, tone: 'good', ttl: 5000, key: 'decided:title' });
+        }
         const k = `d:${d}:${Math.floor(store.now() / 60_000)}`;
         if (seen.has(k)) return;
         seen.add(k);
@@ -221,25 +272,39 @@ export function watchRoomEvents(ctx: AppContextX): () => void {
       }),
     );
 
-    let lastMission = store.meta.peek()?.mission ?? null;
+    // だれかが画風を変えた（履歴には入らない。以後のイラスト全部に効くので、ほかの人にも言う）
+    let lastStyleAt = store.artStyleChange.peek()?.at ?? 0;
+    offs.push(
+      effect(() => {
+        const c = store.artStyleChange.value;
+        if (!c || c.at === lastStyleAt) return;
+        lastStyleAt = c.at;
+        if (c.by === store.uid || !fresh(c.at)) return;
+        const w = who(c.by);
+        ctx.toast({ text: `${w ? `${w.name}さん` : 'ほかのメンバー'}が画風を「${c.label ?? 'おまかせ'}」に変更しました`, who: w, tone: 'info', ttl: 4000, key: 'art-style' });
+      }),
+    );
+
+    const meta0 = store.meta.peek();
+    let lastCall: string | null = meta0 ? `${meta0.mission}:${meta0.missionAt ?? 0}` : null;
     let lastLocked = store.meta.peek()?.locked ?? null;
     offs.push(
       effect(() => {
         const m = store.meta.value;
         if (!m) return;
-        if (lastMission !== null && m.mission !== lastMission) {
-          const i = MISSIONS.findIndex((x) => x.id === m.mission);
-          const def = MISSIONS[i];
-          // パソコンでは、まん中に出るカード（GuideLayer の StepCard）で伝える。お知らせはスマホだけ
-          if (def) ctx.toast({ text: `ステップ${i + 1}「${def.name}」に進みました。${def.goal}`, tone: 'good', ttl: 6000, phone: true, phoneOnly: true });
+        const call = `${m.mission}:${m.missionAt ?? 0}`;
+        if (lastCall !== null && call !== lastCall && m.mission !== 'lobby') {
+          const def = MISSIONS.find((x) => x.id === m.mission);
+          // ホストの「全員をこのタブに呼ぶ」をスマホにも知らせる（パソコンは context.ts の〔開く〕つきのお知らせ）
+          if (def) ctx.toast({ text: `ホストが「${def.name}」を開いています`, tone: 'info', ttl: 6000, phone: true, phoneOnly: true });
         }
-        lastMission = m.mission;
+        lastCall = call;
         if (lastLocked !== null && m.locked !== lastLocked) {
           const host = store.isHost.peek();
           ctx.toast(
             m.locked
               ? // メンバーのパソコンには、舞台の上に「ホストがロック中です」の 1 行がずっと出るので、お知らせはスマホだけ
-                { text: host ? '編集をロックしました。ホスト以外は閲覧のみになります' : 'ホストが編集をロックしました。いまは閲覧のみです', tone: 'info', ttl: 6000, phone: true, phoneOnly: !host }
+                { text: host ? '編集をロックしました。ホスト以外は編集できません' : 'ホストが編集をロックしました。今は閲覧のみです', tone: 'info', ttl: 6000, phone: true, phoneOnly: !host }
               : { text: host ? 'ロックを解除しました。全員が編集できます' : 'ロックが解除されました。また編集できます', tone: 'good', ttl: 6000, phone: true },
           );
         }
@@ -260,22 +325,31 @@ export function appliedToAll(h: Pick<HistoryEntry, 'kind' | 'label'>, appliedAt:
   if (appliedAt > 0 && now - appliedAt >= 0 && now - appliedAt < APPLIED_WINDOW_MS) return true;
   // のこした形にもどした・ファイルから読みこんだ
   if (h.kind === 'restore' || h.kind === 'title') return true;
+  // 文を直した（保存 1 回 = 1 件。中身の文字は履歴にも入っていない）
+  if (h.kind === 'text') return true;
   // 名前のある 1 つを当てた（ふんいき「のれん」・ならべ方「…」）。つまみ・ならべかえ・大きさは小さい手直し
   if ((h.kind === 'theme' || h.kind === 'layout') && /「.+」/.test(h.label)) return true;
   return false;
 }
 
-/** 「もどす」の説明: だれの、なにをもどすか（「みつ の『ならべ方を…に変えた』をもどす」） */
-export function undoText(h: HistoryEntry | undefined, members: { uid: string; name: string }[], me: string): string | undefined {
-  if (!h) return undefined;
-  // 名前があるときだけ「さん」を付ける（「ほかのメンバーさん」にしない）
-  const name = h.by === me ? '' : members.find((m) => m.uid === h.by)?.name;
-  const who = h.by === me ? '自分' : name ? `${name}さん` : 'ほかのメンバー';
-  // かぎかっこを入れ子にしない（説明の中に「」がある）: 「元に戻す（自分：タイトルを「結論」に変更）」
-  return `元に戻す（${who}：${historyLabel(h.label)}）`;
+/** 前の履歴と比べて、「元に戻す」で消えた 1 件（なければ null）。HISTORY_KEEP 件をこえて押し出された古いものは、数えない */
+export function undoneEntry(prev: readonly HistoryEntry[], list: readonly HistoryEntry[]): HistoryEntry | null {
+  const ids = new Set(list.map((h) => h.id));
+  const oldest = list[list.length - 1];
+  const gone = prev.filter((h) => !ids.has(h.id) && !(prev.length >= HISTORY_KEEP && oldest && h.at <= oldest.at));
+  return gone.length === 1 ? gone[0]! : null;
 }
 
-export { localUndo } from './undoMark.ts';
+/** 履歴の説明を「〜しました」に（「…の文をもとに戻す」→「…の文をもとに戻しました」） */
+export function didText(label: string): string {
+  const t = historyLabel(label);
+  return /戻す$/.test(t) ? t.replace(/戻す$/, '戻しました') : `${t}しました`;
+}
+
+/** 「元に戻す」の説明: 何を戻すか（戻るのは、いつも自分の最後の変更） */
+export function undoText(h: Pick<HistoryEntry, 'label'> | null | undefined): string | undefined {
+  return h ? `元に戻す：${historyLabel(h.label)}` : undefined;
+}
 
 /** いちばん新しい「題目を決めた」保存（なければ null） */
 export function latestDecision(snaps: Snapshot[], hostUid: string | undefined): { label: string; at: number; by: string } | null {

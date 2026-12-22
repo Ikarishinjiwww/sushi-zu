@@ -50,7 +50,16 @@ export async function goNextStep(ctx: AppContextX): Promise<void> {
   await ctx.store.setMission(n.id);
 }
 
-export function GuideCard({ ctx, actions }: GuideCardProps) {
+/**
+ * 作り直し 2: 「いまやること」はやめた（各タブのいちばん上は「このタブでできること」= ui の TabAbilities）。
+ * まだ GuideCard を置いているパネルでも、何も出さない（パネルの持ち主が TabAbilities に置きかえる）。
+ */
+export function GuideCard(_props: GuideCardProps) {
+  return null;
+}
+
+/** 前の「いまやること」（残しておく。使わない） */
+export function OldGuideCard({ ctx, actions }: GuideCardProps) {
   const g = useGuide(ctx);
   const { store } = ctx;
   const isHost = store.isHost.value;

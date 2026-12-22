@@ -492,7 +492,7 @@ describe('向きのカードの見こみ', () => {
     expect(orientationOutlook({ typeScale: 1, fits: true }, 1)).toEqual({ text: '文字サイズ：標準', ok: true, steps: 0 });
     expect(orientationOutlook({ typeScale: 0.95, fits: true }, 1)).toEqual({ text: '文字が1段階小さくなります', ok: true, steps: 1 });
     expect(orientationOutlook({ typeScale: 0.85, fits: true }, 1)?.text).toBe('文字がかなり小さくなります（読みにくくなります）');
-    expect(orientationOutlook({ typeScale: 0.85, fits: false }, 1)).toEqual({ text: '文章が入りきりません', ok: false, steps: null });
+    expect(orientationOutlook({ typeScale: 0.85, fits: false }, 1)).toEqual({ text: '文章が収まりません', ok: false, steps: null });
     expect(orientationOutlook(null, 1)).toBeNull();
     expect(orientationOutlook({ typeScale: Number.NaN, fits: true }, 1)).toBeNull();
     // いまより大きくできる答えでも「標準」

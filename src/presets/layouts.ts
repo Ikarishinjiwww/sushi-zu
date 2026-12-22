@@ -62,6 +62,62 @@ const TATE_ZU_CHUO: LayoutNode = {
   ],
 };
 
+/**
+ * 横・図が左: 「3 段」と同じ量の入れ物を、図とまとめを左いっぱいに出して並べかえたもの（左に図、右に 1・2 の列と 4・5・6 の列）。
+ * ひと目で「3 段」とちがうと分かり、見本の内容（本物と同じ文字数）でも同じ文字の大きさで収まる（作り直し 2）。
+ * 図が上・文章が下の形は、図の高さに文章の高さが足されるので、見本の内容では 0.85 でも入らなかった（測った: 104〜306px はみ出す）。
+ */
+const YOKO_ZU_HIDARI: LayoutNode = {
+  id: 'root',
+  dir: 'col',
+  weights: [1, 1, 1],
+  children: [
+    { block: 'title' },
+    {
+      id: 'main',
+      dir: 'row',
+      weights: [2380, 880, 880],
+      children: [
+        {
+          id: 'fig',
+          dir: 'col',
+          weights: [1, 1],
+          children: [
+            { block: 'kekka' },
+            { id: 'matome', dir: 'row', weights: [1036, 1284], children: [{ block: 'dokomade' }, { block: 'chuumoku' }] },
+          ],
+        },
+        { id: 'left', dir: 'col', weights: [1, 1], children: [{ block: 'toi' }, { block: 'houhou' }] },
+        { id: 'right', dir: 'col', weights: [1, 1, 1], children: [{ block: 'kousatsu' }, { block: 'genkai' }, { block: 'anata' }] },
+      ],
+    },
+    { id: 'foot', dir: 'row', weights: [3444, 760], children: [{ block: 'refs' }, { block: 'shaji' }] },
+  ],
+};
+
+/**
+ * 縦・図が上: タイトルのすぐ下に図とまとめ。その下に 1・2、4・5・6、文献（「図が中央」と同じ入れ物の並べかえ）。
+ * 縦で図の下に 2 列にする形は、見本の内容では 0.85 でも入らなかった（98〜257px はみ出す）。
+ */
+const TATE_ZU_UE: LayoutNode = {
+  id: 'root',
+  dir: 'col',
+  weights: [1, 1, 1, 1, 1, 1],
+  children: [
+    { block: 'title' },
+    { block: 'kekka' },
+    { id: 'matome', dir: 'row', weights: [1292, 1600], children: [{ block: 'dokomade' }, { block: 'chuumoku' }] },
+    { id: 'top', dir: 'row', weights: [1, 1], children: [{ block: 'toi' }, { block: 'houhou' }] },
+    {
+      id: 'bottom',
+      dir: 'row',
+      weights: [1.3, 1, 1],
+      children: [{ block: 'kousatsu' }, { block: 'genkai' }, { id: 'side', dir: 'col', weights: [1, 1], children: [{ block: 'anata' }, { block: 'shaji' }] }],
+    },
+    { block: 'refs' },
+  ],
+};
+
 export const LAYOUT_PRESETS: LayoutPreset[] = [
   {
     id: 'yoko-3dan',
@@ -80,6 +136,25 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
     layout: TATE_ZU_CHUO,
     // たての始まりの文字の倍率。いまのダミー（よこ用に書いた文章と図）では、たてで 1.0 には入らない（測った表は役 F の報告）。
     // 画面の側は向きのカードで 1.0 から探して当てる。内容包がたて用のならべ方・図を持てば、そちらが先（presetFor）
+    type: { scale: 0.85 },
+    figure: { maxScale: 1 },
+  },
+  // ── 作り直し 2 で足した型（向きごとの「最初の 1 つ」は上の 2 つのまま。presetFor はそれを使う）。文字の倍率は見本の内容包で測った値
+  {
+    id: 'yoko-zu-hidari',
+    name: '横・図が左',
+    hint: '図を左に大きく。文章は右に2列',
+    orientation: 'landscape',
+    layout: YOKO_ZU_HIDARI,
+    type: { scale: 1 },
+    figure: { maxScale: 1.3 },
+  },
+  {
+    id: 'tate-zu-ue',
+    name: '縦・図が上',
+    hint: 'タイトルのすぐ下に図。文章はその下',
+    orientation: 'portrait',
+    layout: TATE_ZU_UE,
     type: { scale: 0.85 },
     figure: { maxScale: 1 },
   },

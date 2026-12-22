@@ -755,3 +755,30 @@ export function hasEveryBlockOnce(tree: LayoutNode): boolean {
   walk(tree);
   return seen.length === BLOCK_IDS.length && new Set(seen).size === BLOCK_IDS.length && BLOCK_IDS.every((b) => seen.includes(b));
 }
+
+// ───────────── 入れ替え（ほかのブロックのまんなかに落とす） ─────────────
+
+/**
+ * block と other の場所を取りかえた木。取りかえると幅の下限を割る（図や題字のせまい所に入る）なら null。
+ * 文章でいっぱいのポスターでは「入れる」と列の長さが大きく変わってはみ出しやすい。入れ替えは列の長さがあまり変わらない。
+ */
+export function swapBlocks(tree: LayoutNode, block: BlockId, other: BlockId, env: TreeEnv): LayoutNode | null {
+  if (block === other) return null;
+  const t = clone(normalizeLayout(tree));
+  let a: { block: BlockId } | null = null;
+  let b: { block: BlockId } | null = null;
+  const walk = (n: LayoutNode) => {
+    if (isLeaf(n)) {
+      if (n.block === block) a = n as { block: BlockId };
+      else if (n.block === other) b = n as { block: BlockId };
+      return;
+    }
+    n.children.forEach(walk);
+  };
+  walk(t);
+  if (!a || !b) return null;
+  (a as { block: BlockId }).block = other;
+  (b as { block: BlockId }).block = block;
+  if (!fitsMin(t, env)) return null;
+  return t;
+}

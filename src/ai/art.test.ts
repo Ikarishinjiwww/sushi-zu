@@ -191,7 +191,7 @@ describe('門番（描いた絵をイラスト一覧に入れる前）', () => {
 
 describe('参照は白地にのせて渡す', () => {
   it('COMPANION・EDIT・FINISH のどれも、参照は不透明（ルームの絵は透明つき）', async () => {
-    const jobs = [job({ job: 'COMPANION', subject: 'c' }), job({ job: 'EDIT', subject: 'e' }), job({ job: 'FINISH', subject: 'f' })];
+    const jobs = [job({ job: 'COMPANION', subject: 'c' }), job({ job: 'EDIT', subject: 'e' }), job({ job: 'FINISH', subject: 'f' })].map((j) => ({ ...j, styleLabel: '水彩' }));
     const s = await room({ reader: () => readerOk(artPlan(jobs)) });
     const anchor = await s.p.host.addAsset({ kind: 'drawing', label: 'みほん', mock: false }, await transparentAsset());
     const sketch = await s.p.host.addAsset({ kind: 'drawing', label: 'らくがき', mock: false }, await transparentAsset());
@@ -216,7 +216,7 @@ describe('タッチの見本（sampleId）', () => {
   it('見本だけのタッチでも COMPANION で、見本を白地にして 1 枚添える', async () => {
     const asked: string[] = [];
     const s = await room({
-      reader: () => readerOk(artPlan([job({ job: 'COMPANION' })])),
+      reader: () => readerOk(artPlan([job({ job: 'COMPANION', styleLabel: 'ねんど' })])),
       deps: { loadSample: async (id) => (asked.push(id), sampleUrl()) },
     });
     s.p.guests[0].setArtStyle(styleFromSample('clay'));
@@ -236,21 +236,25 @@ describe('タッチの見本（sampleId）', () => {
   });
 
   it('見本が読めなければ、参照なしで描く（落とさない）', async () => {
-    const s = await room({ reader: () => readerOk(artPlan([job({ job: 'COMPANION' })])), deps: { loadSample: async () => null } });
+    const asked: string[] = [];
+    const s = await room({ reader: () => readerOk(artPlan([job({ job: 'COMPANION', styleLabel: 'ドット絵' })])), deps: { loadSample: async (id) => (asked.push(id), null) } });
     s.p.host.setArtStyle(styleFromSample('pixel'));
     await s.p.settle();
     s.h.start();
     const id = s.p.guests[0].request('えび', 'participant:B');
     expect(await until(() => ended(s.p, id))).toBe(true);
     expect(reqOf(s.p, id)?.status).toBe('done');
+    expect(asked).toEqual(['pixel']);
     expect(painterCalls(s.f).flatMap(refsOf)).toHaveLength(0);
   });
 
   it('見本を読む途中で例外が出ても、参照なしで描く', async () => {
+    let tried = 0;
     const s = await room({
-      reader: () => readerOk(artPlan([job({ job: 'COMPANION' })])),
+      reader: () => readerOk(artPlan([job({ job: 'COMPANION', styleLabel: 'ドット絵' })])),
       deps: {
         loadSample: async () => {
+          tried += 1;
           throw new Error('x');
         },
       },
@@ -261,11 +265,31 @@ describe('タッチの見本（sampleId）', () => {
     const id = s.p.guests[0].request('えび', 'participant:B');
     expect(await until(() => ended(s.p, id))).toBe(true);
     expect(reqOf(s.p, id)?.status).toBe('done');
+    expect(tried).toBe(1);
+  });
+
+  it('言葉で名指しした画風が部屋とちがえば、部屋の手本を添えない（清書は、もとの絵だけ）', async () => {
+    const asked: string[] = [];
+    let kind: 'COMPANION' | 'FINISH' = 'COMPANION';
+    const s = await room({ reader: () => readerOk(artPlan([job({ job: kind, styleLabel: 'ドット絵' })])), deps: { loadSample: async (id) => (asked.push(id), sampleUrl()) } });
+    const sketch = await s.p.host.addAsset({ kind: 'drawing', label: 'らくがき', mock: false }, await transparentAsset());
+    s.p.host.setArtStyle(styleFromSample('watercolor'));
+    await s.p.settle();
+    s.h.start();
+    const a = s.p.guests[0].request('ドット絵でえび', 'sticker');
+    expect(await until(() => ended(s.p, a))).toBe(true);
+    expect(painterCalls(s.f).flatMap(refsOf)).toHaveLength(0);
+    kind = 'FINISH';
+    const b = s.p.guests[0].request('ドット絵できれいにして', 'sticker', { about: { assetId: sketch } });
+    expect(await until(() => ended(s.p, b))).toBe(true);
+    expect(reqOf(s.p, b)?.status).toBe('done');
+    expect(painterCalls(s.f).flatMap(refsOf)).toHaveLength(1);
+    expect(asked).toEqual([]);
   });
 
   it('決めた絵（anchorAssetId）があれば、見本より先にそれ。消されたら見本にもどる', async () => {
     const asked: string[] = [];
-    const s = await room({ reader: () => readerOk(artPlan([job({ job: 'COMPANION' })])), deps: { loadSample: async (id) => (asked.push(id), sampleUrl()) } });
+    const s = await room({ reader: () => readerOk(artPlan([job({ job: 'COMPANION', styleLabel: 'フェルト' })])), deps: { loadSample: async (id) => (asked.push(id), sampleUrl()) } });
     const anchor = await s.p.host.addAsset({ kind: 'request', label: 'えび', mock: true }, await transparentAsset());
     s.p.host.setArtStyle({ ...styleFromSample('felt')!, anchorAssetId: anchor });
     await s.p.settle();

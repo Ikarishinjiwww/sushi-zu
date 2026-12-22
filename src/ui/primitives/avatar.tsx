@@ -93,6 +93,7 @@ const ARROW: Record<SushiAvatar, string> = {
   salmon: '#f59a72',
   ika: '#5fafF6',
   anago: '#b98a5c',
+  shari: '#8b93a7',
 };
 
 /** みんなのカーソル。矢印の先に、すしの乗った丸い台と名札。先っぽが (x, y) */

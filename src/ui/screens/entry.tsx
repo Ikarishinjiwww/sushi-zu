@@ -1,10 +1,9 @@
 import { Fragment } from 'preact';
 import { useState } from 'preact/hooks';
-import { SUSHI_AVATARS, SUSHI_LABEL, type SushiAvatar } from '../../contracts/room.ts';
+import { HOST_AVATAR, SUSHI_AVATARS, SUSHI_LABEL, type SushiAvatar } from '../../contracts/room.ts';
 import { Sushi } from '../art/sushi.tsx';
 import { Button } from '../primitives/Button.tsx';
 import { TextField, countChars } from '../primitives/inputs.tsx';
-import { PROMISES } from '../guide/HelpSheet.tsx';
 import s from './screens.module.css';
 
 /** 粘土の白いお皿（すしが並ぶ台）。CSS で描く */
@@ -59,22 +58,6 @@ export function PromiseText({ text }: { text: string }) {
   );
 }
 
-/** 3 つの約束（入る画面の左。ヘルプと同じ文。番号は、ミントの輪に数字） */
-function Promises() {
-  return (
-    <ol class={s.promises}>
-      {PROMISES.map((p, i) => (
-        <li key={p}>
-          <span class={s.promiseNo} aria-hidden="true">
-            {i + 1}
-          </span>
-          <PromiseText text={p} />
-        </li>
-      ))}
-    </ol>
-  );
-}
-
 // ───────── 入口 ─────────
 
 export interface LandingScreenProps {
@@ -96,7 +79,7 @@ export function LandingScreen({ onCreate, onSolo, busy }: LandingScreenProps) {
         <h1 class={s.brandTitle}>
           すしーず<span class={s.brandSub}>ポスター工房</span>
         </h1>
-        <p class={s.pitch}>同じ1枚を全員で見ながら、ポスターのデザインを決めましょう。</p>
+        <p class={s.pitch}>1枚のポスターを全員で見ながら、デザインを決めましょう</p>
         <div class={s.cta}>
           <Button variant="primary" size="lg" icon="plus" busy={busy} onClick={onCreate} data-testid="create-room">
             ルームを作成
@@ -108,7 +91,7 @@ export function LandingScreen({ onCreate, onSolo, busy }: LandingScreenProps) {
             <Button variant="quiet" onClick={onSolo} disabled={busy} data-testid="create-solo">
               ひとりで試す
             </Button>
-            <p class={s.soloNote}>このパソコンだけで試せます。ほかの人とはつながりません</p>
+            <p class={s.soloNote}>このパソコンだけで試せます。ほかの人とは共有されません</p>
           </div>
         )}
       </div>
@@ -131,12 +114,17 @@ export interface JoinScreenProps {
   busy?: boolean;
   /** ルームの名前など、上に小さく */
   roomNote?: string;
+  /** 練習用のルームのときの 1 行（カードの下に、いつも見える形で） */
+  practiceNote?: string;
+  /** ホストの画面か（ホストにだけ、シャリを列の先頭に出す） */
+  host?: boolean;
 }
 
 const PLATE5: SushiAvatar[] = ['maguro', 'ebi', 'tamago', 'ikura', 'kappa'];
 
 /** 入る画面。左に 3 つの約束、右に名前とアイコン。選んだアイコンが、お皿のまんなかに乗る */
-export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy, roomNote }: JoinScreenProps) {
+export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy, roomNote, practiceNote, host = false }: JoinScreenProps) {
+  const kinds: readonly SushiAvatar[] = host ? [HOST_AVATAR, ...SUSHI_AVATARS] : SUSHI_AVATARS;
   const n = countChars(name.trim());
   const ready = n > 0 && n <= NAME_MAX && !!avatar && !taken[avatar];
   const missing = !avatar ? 'アイコンを1つ選んでください' : n === 0 ? '名前を入力してください' : n > NAME_MAX ? `名前は${NAME_MAX}文字までです` : '';
@@ -150,7 +138,8 @@ export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy
             すしーず<span class={s.brandSub}>ポスター工房</span>
           </h1>
           <Plate kinds={PLATE5} big={avatar} />
-          <Promises />
+          {/* 入ったあとの「はじめのカード」（役 P）が、できることを言う。ここは 1 行だけ（同じことを 2 回言わない） */}
+          <p class={s.joinPitch}>みんなで1枚のポスターをデザインします。名前とアイコンを選ぶと、すぐに始められます</p>
         </section>
         <form
           class={s.joinCard}
@@ -172,8 +161,8 @@ export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy
                 {takenNote}
               </p>
             </div>
-            <div class={s.picks} role="radiogroup" aria-labelledby="pick-label">
-              {SUSHI_AVATARS.map((k) => {
+            <div class={host ? `${s.picks} ${s.picks5}` : s.picks} role="radiogroup" aria-labelledby="pick-label">
+              {kinds.map((k) => {
                 const who = taken[k];
                 return (
                   <button
@@ -207,6 +196,11 @@ export function JoinScreen({ name, onName, avatar, onAvatar, taken, onJoin, busy
           <Button type="submit" variant="primary" size="lg" block disabled={!ready} busy={busy} class={s.joinGo} data-testid="join-submit">
             {ready ? '参加する' : missing}
           </Button>
+          {practiceNote && (
+            <p class={s.practiceNote} data-testid="practice-note">
+              {practiceNote}
+            </p>
+          )}
         </form>
       </div>
     </div>

@@ -561,6 +561,29 @@ await withServer(PORT, async (base) => {
   await dismissToasts(host);
   await dismissToasts(mem);
 
+  // 同じ人が 2 回続けて「全員に反映」: 2 回とも、反映した本人に「全員に反映しました〔元に戻す〕」が出る
+  // （文字サイズの知らせが同じ席を押しのけて消していた不具合の確かめ。12/22 I1 の 16:52）。〔元に戻す〕で 1 つ前に戻る
+  {
+    const appliedToast = () => [...document.querySelectorAll('[data-testid=toasts] [role=status]')].some((e) => e.textContent.includes('全員に反映しました') && e.textContent.includes('元に戻す'));
+    const applyBy = async (id, label) => {
+      await mem.click(`[data-theme=${id}] button[aria-label="${label}をプレビュー"]`);
+      await until(mem, (t) => window.__app.ctx.trying.value?.patch.theme?.id === t && !/確認中/.test(window.__app.ctx.trying.value?.label ?? ''), id, 20000);
+      await mem.click('[data-testid=try-bar] [data-testid=try-apply]');
+      // 入りきらないときの確認の窓が出たら、反映する
+      if (await mem.locator('[data-testid=overflow-apply]').isVisible().catch(() => false)) await mem.click('[data-testid=overflow-apply]');
+      return until(mem, appliedToast, null, 8000);
+    };
+    check('ふんいき: 1 回目の「全員に反映」で、本人に「全員に反映しました〔元に戻す〕」', await applyBy('mint', 'ミント'));
+    const before2 = await mem.evaluate(() => window.__app.store.design.value.theme.id);
+    check('ふんいき: 続けて 2 回目の「全員に反映」でも、本人に「全員に反映しました〔元に戻す〕」', await applyBy('cobalt', 'コバルト'));
+    await shot(mem, 'funiki-applied-twice');
+    await mem.click('[data-testid=toasts] [role=status] button:has-text("元に戻す")');
+    check('ふんいき: お知らせの〔元に戻す〕で、1 つ前（1 回目に反映したスタイル）に戻る', await until(host, (t) => window.__app.store.design.value.theme.id === t, before2, 8000), before2);
+    check('ふんいき: 自分で戻したときは「…が元に戻されました」を自分には出さない', !(await mem.evaluate(() => document.body.textContent.includes('元に戻されました'))));
+    await dismissToasts(host);
+    await dismissToasts(mem);
+  }
+
   // いいね
   await mem.click('[data-theme=lemon] button[aria-pressed][aria-label*="♡をつける"]');
   check('ふんいき: いいねが ほかの人にそろう', await until(host, () => /（1）/.test(document.querySelector('[data-theme=lemon] button[aria-label*="♡をつける"]')?.getAttribute('aria-label') ?? '')));

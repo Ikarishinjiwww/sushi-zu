@@ -13,6 +13,8 @@
   -webkit-touch-callout: none;
   outline: none;
   contain: strict;
+  /* 舞台の上の 2 本指で、ブラウザの「戻る」やページの引っぱりを起こさない */
+  overscroll-behavior: none;
   /* 選んだもの・つまみ・並べ替えの印はミント（いちご色は「いま」と♡だけ）。白い文字を載せる所は濃いミント */
   --ed-ink: var(--ui-primary, #0c866c);
   --ed-ink-soft: rgba(25, 179, 148, 0.55);
@@ -35,14 +37,20 @@
 /* 紙の影（画面の大きさで一定。紙の後ろ） */
 .shadow {
   position: absolute;
-  left: var(--ed-sx, 0);
-  top: var(--ed-sy, 0);
-  width: var(--ed-sw, 0);
-  height: var(--ed-sh, 0);
+  left: 0;
+  top: 0;
   box-shadow: var(--ui-lift-poster, 0 10px 30px rgba(0, 0, 0, 0.2));
   pointer-events: none;
 }
 
+/* 動いているあいだだけ、紙をまとめて拡大・移動する層（controller の paintView が書く） */
+.cam {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
 .world {
   position: absolute;
   left: 0;
@@ -68,10 +76,8 @@
 /* 紙のふち: 白い紙が白っぽい台でも見えるように */
 .edge {
   position: absolute;
-  left: var(--ed-sx, 0);
-  top: var(--ed-sy, 0);
-  width: var(--ed-sw, 0);
-  height: var(--ed-sh, 0);
+  left: 0;
+  top: 0;
   box-shadow: 0 0 0 1px rgba(30, 32, 40, 0.1);
   pointer-events: none;
 }
@@ -82,24 +88,6 @@
   height: 0;
   border-top: 2px dashed var(--ui-danger, #c0354f);
   pointer-events: none;
-}
-.spillTag {
-  position: absolute;
-  /* 浮いている部品と重なるときは、PosterEditor の SpillTag が上へずらす（--ed-spill-dy） */
-  transform: translate(calc(-50% + var(--ed-spill-dx, 0px)), var(--ed-spill-dy, 0px));
-  transition: transform 180ms var(--ui-ease, ease);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: var(--ui-r-pill, 999px);
-  background: var(--ui-danger, #c0354f);
-  color: #fff;
-  font-size: var(--ui-fs-13, 13.5px);
-  font-weight: 700;
-  white-space: nowrap;
-  box-shadow: var(--ui-lift-2);
 }
 
 /* ───── ならべかえ ───── */
@@ -561,7 +549,8 @@
 .caption {
   position: absolute;
   left: 16px;
-  bottom: 14px;
+  /* 舞台の下に浮いている札（「用紙に収まっています」など）の、すぐ上 */
+  bottom: calc(max(0px, var(--ui-stage-reserve-bottom, 0px)) + 10px);
   max-width: calc(100% - 32px);
   padding: 4px 10px;
   border-radius: var(--ui-r-sm, 10px);
@@ -607,4 +596,380 @@
   height: 20px;
   margin: 0 3px;
   background: var(--ui-hair);
+}
+
+/* ───── 'free' のブロックの印（のせる → うすい枠・札・つまみ。選ぶ → 濃い枠 + 道具の帯） ───── */
+/* 左上の札「⠿ 方法」: つかむ所。上のふちにまたがる（見出しの文字をかくしすぎない） */
+.blockTag {
+  position: absolute;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 10px 0 7px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-surface, #fff);
+  color: var(--ed-ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1.5px var(--ed-ink-soft), var(--ui-lift-2);
+  animation: tagIn var(--ui-d-fast, 120ms) var(--ui-ease, ease-out) both;
+}
+.blockTagOn,
+.blockTagSel {
+  background: var(--ed-ink);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--ed-halo), var(--ui-lift-2);
+}
+@keyframes tagIn {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+/* 左右のふちのつまみ: いつもの境目の印を、ブロックのふちで濃く・太く */
+.edgeGrip {
+  width: 8px;
+  opacity: 0.85;
+  border-radius: 4px;
+  box-shadow: 0 0 0 2px var(--ed-halo), var(--ui-lift-2);
+}
+/* 右下の角のつまみ（大きさ） */
+.corner {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  transform: translate(-50%, -50%);
+  box-sizing: border-box;
+  border-radius: 5px;
+  background: var(--ui-surface, #fff);
+  border: 3px solid var(--ed-ink);
+  box-shadow: 0 0 0 1.5px var(--ed-halo), var(--ui-lift-2);
+  transition: transform var(--ui-d-fast, 120ms) var(--ui-ease);
+}
+.cornerOn {
+  transform: translate(-50%, -50%) scale(1.25);
+  background: var(--ed-ink);
+}
+.sizeTag {
+  height: auto;
+  min-height: 28px;
+  padding: 4px 11px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sizeTagLimit {
+  box-shadow: 0 0 0 2px var(--ui-warn-fill, #ffd95a), var(--ui-lift-2);
+}
+.sizeTagNote {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ui-ink-2, #59607a);
+}
+.blockTools {
+  align-items: center;
+}
+.toolLabel {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 4px;
+  min-width: 92px;
+  justify-content: center;
+  font-size: var(--ui-fs-12, 12.5px);
+  font-weight: 700;
+  color: var(--ui-ink, #2a2f45);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* ほかの人が動かしている・大きさを変えているブロック（その人の色） */
+.otherFrame {
+  position: absolute;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 4px var(--who, #ff8fa3);
+  pointer-events: none;
+}
+.otherTag {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px 0 3px;
+  border-radius: var(--ui-r-pill, 999px);
+  background: var(--ui-surface, #fff);
+  color: var(--ui-ink, #2a2f45);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: 0 0 0 2px var(--who, #ff8fa3), var(--ui-lift-2);
+}
+/* ───── 絵を置ける場所（点線の枠と＋） ───── */
+.slotHint {
+  all: unset;
+  position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--ed-ink);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--ed-ink);
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 0 0 1.5px var(--ed-halo);
+  transition: background-color var(--ui-d-fast, 120ms) var(--ui-ease), transform var(--ui-d-fast) var(--ui-ease);
+}
+.slotHint:hover {
+  background: var(--ed-mint-fill);
+  background-color: rgba(220, 245, 238, 0.95);
+  transform: scale(1.04);
+}
+.slotHint:focus-visible {
+  box-shadow: var(--ui-focus-ring);
+}
+/* ───── 「できること」の札 ───── */
+.callout {
+  position: absolute;
+  z-index: 3;
+  display: inline-block;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: var(--ui-ink, #2a2f45);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: nowrap;
+  box-shadow: var(--ui-lift-2);
+  pointer-events: none;
+  animation: tagIn var(--ui-d, 220ms) var(--ui-ease, ease-out) both;
+}
+.calloutAbs {
+  box-sizing: border-box;
+  white-space: normal;
+  line-height: 18px;
+}
+.guide {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 3;
+}
+.guideLines {
+  position: absolute;
+  inset: 0;
+}
+.guideLine {
+  stroke: var(--ui-ink, #2a2f45);
+  stroke-width: 2;
+}
+.guideLineHalo {
+  stroke: var(--ed-halo);
+  stroke-width: 5;
+}
+.guideDot {
+  fill: var(--ui-ink, #2a2f45);
+  stroke: var(--ed-halo);
+  stroke-width: 2.5;
+}
+.slotHintSmall {
+  border-width: 1.5px;
+  border-radius: 6px;
+}
+.slotHintSoft {
+  opacity: 0.75;
+}
+/* ───── 見本の動き ───── */
+.demo {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+}
+.demoGhost {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2.5px dashed var(--ed-ink);
+  border-radius: 6px;
+  background: rgba(25, 179, 148, 0.1);
+}
+.demoHand {
+  position: absolute;
+  margin: -4px 0 0 -12px;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.25));
+}
+.demoMove,
+.demoHandMove {
+  animation: demoMove 2.2s var(--ui-ease, ease-in-out) both;
+}
+.demoWidth {
+  animation: demoWidth 2.2s var(--ui-ease, ease-in-out) both;
+}
+.demoSize {
+  animation: demoSize 2.2s var(--ui-ease, ease-in-out) both;
+}
+.demoHandDrag {
+  animation: demoMove 2.2s var(--ui-ease, ease-in-out) both;
+}
+@keyframes demoMove {
+  0%, 18% {
+    transform: translate(0, 0);
+  }
+  55%, 72% {
+    transform: translate(var(--dx), var(--dy));
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+@keyframes demoWidth {
+  0%, 18% {
+    width: var(--w0);
+  }
+  55%, 72% {
+    width: var(--w1);
+  }
+  100% {
+    width: var(--w0);
+  }
+}
+@keyframes demoSize {
+  0%, 18% {
+    height: var(--h0);
+  }
+  55%, 72% {
+    height: var(--h1);
+  }
+  100% {
+    height: var(--h0);
+  }
+}
+.demoStill .demoGhost,
+.demoStill .demoHand {
+  animation: none;
+}
+.demoArrow {
+  position: absolute;
+  font-size: 28px;
+  font-weight: 800;
+  color: var(--ed-ink);
+  text-shadow: 0 0 3px #fff, 0 0 6px #fff;
+}
+/* 入れ替え（ほかのブロックのまんなかに落とす） */
+.swapFill {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 6px;
+  background: rgba(25, 179, 148, 0.22);
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 4px var(--ed-ink);
+  pointer-events: none;
+}
+.swapTag {
+  transform: translate(-50%, -50%);
+  background: var(--ed-ink);
+  color: #fff;
+  z-index: 4;
+}
+.zoneTag {
+  height: 24px;
+  padding: 0 9px;
+  font-size: 12.5px;
+  background: var(--ed-ink);
+  color: #fff;
+  z-index: 4;
+}
+.slotHint {
+  flex-direction: column;
+  gap: 4px;
+}
+.slotHintText {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  padding: 0 6px;
+}
+.slotHintOver {
+  background: rgba(25, 179, 148, 0.28);
+  border-style: solid;
+  transform: scale(1.08);
+  box-shadow: 0 0 0 2px var(--ed-halo), 0 0 0 5px rgba(25, 179, 148, 0.35);
+}
+/* 帯は折り返さない（せまいときは、帯の位置を横にずらす: keepToolsInside） */
+.tools {
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}
+
+/* 紙に重ねた印の層。移動のあいだはこの層ごとずらし、拡大のあいだは引っこめる（止まったら描き直して出す） */
+.marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transform-origin: 0 0;
+  transition: opacity 110ms var(--ui-ease, ease-out);
+}
+.marks[data-mode='shift'] {
+  will-change: transform;
+}
+/* すっかり消えてから、見えなくする（描く仕事を無くす） */
+.marks[data-mode='away'] {
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 90ms linear,
+    visibility 0s linear 90ms;
+}
+.marks[data-mode='away'] * {
+  pointer-events: none;
+}
+/* 拡大のあいだ、選んでいるものについて動く枠 */
+.live {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 110ms linear,
+    visibility 0s linear 110ms;
+  border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--ed-halo), 0 0 0 3px var(--ed-ink);
+  pointer-events: none;
+}
+.live[data-on='1'] {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity 60ms linear;
+}
+/* cam の外の箱（controller の holdRoll） */
+.roll {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: none;
+}
+/* 引いているあいだの線の絵・スタンプ（Art.tsx と同じく、色の面を絵の形で切り抜く） */
+.liftedLine {
+  display: block;
+  width: 100%;
+  height: 100%;
+  mask-size: 100% 100%;
+  mask-repeat: no-repeat;
+}
+.partTagBelow {
+  transform: none;
+  border-radius: 2px 6px 6px 6px;
+  z-index: 3;
+}
+.swatch {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(30, 32, 40, 0.28);
 }

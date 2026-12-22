@@ -9,7 +9,7 @@
  *
  * 決まり:
  * - store.isHost が true で、start() されていて、鍵が 2 つあるときだけ、たのみごとを受ける。
- * - 待っているたのみごとを古い順に、同時に 2 つまで。描き役は全部で同時に 4 枚まで。
+ * - 待っているたのみごとを古い順に、同時に 3 つまで（待っているものには「順番を待っています…」）。描き役は全部で同時に 4 枚まで。
  * - 受けたら、外を呼ぶ前に必ず working にする。同じたのみごとを 2 回やらない。
  * - どのたのみごとも、最後は必ず done か error になる（止めたとき・読みこみ直したときも）。
  * - 鍵はこの端末の localStorage にだけ。部屋・ログ・例外に出さない。
@@ -18,18 +18,19 @@
 import { computed, effect, signal } from '@preact/signals';
 import type { AiCard, AiRequest, HelperHost, HostSettings, SelfTestItem, SelfTestReport } from '../contracts/ai.ts';
 import type { CutoutApi } from '../contracts/assets.ts';
+import type { ContentPack } from '../contracts/content.ts';
 import type { ThemeTokens } from '../contracts/design.ts';
 import type { PosterProbe } from '../contracts/poster.ts';
 import type { RoomStore } from '../contracts/store.ts';
 import { THEMES } from '../presets/themes.ts';
-import { AiFailure, SAY, SELF_TEST_SAY, codeOf, friendly, isConnectionProblem } from './errors.ts';
+import { AiFailure, SAY, SELF_TEST_SAY, STALE_SAY, codeOf, friendly, isConnectionProblem } from './errors.ts';
 import type { CallTuning } from './http.ts';
 import { createMockFetch } from './mock.ts';
 import { PAINTER, READER } from './prompts.ts';
 import { listModels } from './services.ts';
 import { loadSampleRef } from './styles.ts';
 import { MOCK_KEY, cleanKey, makeLedger, makeVault, normalizeSettings } from './vault.ts';
-import { NOTE, processRequest, sayPartial } from './work.ts';
+import { NOTE, firstNote, processRequest, sayPartial } from './work.ts';
 import type { GateInfo, WorkContext } from './work.ts';
 
 export { repairColors } from './repair.ts';
@@ -69,7 +70,7 @@ export const DEFAULT_TUNING: HelperTuning = {
   staleMs: 180_000,
   // 受けつけを止めていたあいだにたまったものを、始めた瞬間にまとめて処理しない（古いものは「時間がたった」で返す）
   queuedMaxAgeMs: 3 * 60_000,
-  maxRequests: 2,
+  maxRequests: 3,
   maxPainters: 4,
   probeTimeoutMs: 25_000,
   requestDeadlineMs: 9 * 60_000,
@@ -86,10 +87,15 @@ export interface HelperDeps {
   now?: () => number;
   storage?: Storage;
   tuning?: Partial<HelperTuning>;
-  /** タッチの見本の参照（public/art-styles/ref/<id>.webp）を読む。テストで差しかえる */
+  /** 画風の見本の参照（public/art-styles/ref/<id>.webp）を読む。テストで差しかえる */
   loadSample?: (id: string, signal: AbortSignal) => Promise<string | null>;
   /** 門番が測った値（確かめ用のページ・テストだけが使う） */
   onGate?: (info: GateInfo) => void;
+  /**
+   * いま部屋で見せている内容包（P が渡す）。配置の数字を本物の文章で測るのに使う。
+   * 外へは出さない（絵はマスクしたもの、数字だけを渡す）。無ければダミーで測る。
+   */
+  pack?: () => ContentPack | null;
 }
 
 type HelperState = 'off' | 'needs-keys' | 'ready' | 'busy' | 'error';
@@ -141,6 +147,11 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
   const lockHeld = signal(false);
   const active = signal(0);
   const failed = signal(false);
+  /**
+   * 状態（failed）の世代。キーを替えたとき・接続の確認が通ったときに進める。
+   * それより前に始めたリクエストの成り行きでは、いまの状態を変えない（前のキーの失敗で「接続できません」に戻さない）。
+   */
+  let epoch = 0;
   let destroyed = false;
 
   const hasKeys = computed(() => settings.value.anthropicKey.length > 0 && settings.value.openaiKey.length > 0);
@@ -165,6 +176,8 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
   /** この処理役が手をつけた（あるいは片づけた）たのみごと */
   const seen = new Set<string>();
   const inflight = new Map<string, AbortController>();
+  /** 「順番を待っています」を書いたもの */
+  const waitNoted = new Set<string>();
 
   const finishWith = (id: string, patch: Partial<Pick<AiRequest, 'status' | 'note' | 'error'>>) => {
     store.updateRequest(id, patch);
@@ -178,6 +191,8 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
     let ended = false;
     let timedOut = false;
     const saved: Extract<AiCard, { kind: 'image' }>[] = [];
+    let lastNote: string = firstNote(req);
+    const born = epoch;
     const end = (patch: Partial<Pick<AiRequest, 'status' | 'note' | 'error'>>) => {
       if (ended) return;
       ended = true;
@@ -198,13 +213,17 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
         painter: painterTuning(),
         painterSlot,
         note: (text) => {
-          if (!ended && !ctl.signal.aborted) store.updateRequest(req.id, { note: text });
+          // 同じ言葉を続けて書かない（画面は出た言葉を積んで見せる）
+          if (ended || ctl.signal.aborted || text === lastNote) return;
+          lastNote = text;
+          store.updateRequest(req.id, { note: text });
         },
         signal: ctl.signal,
         probeTimeoutMs: tune.probeTimeoutMs,
         pointedWaitMs: tune.pointedWaitMs,
         loadSample,
         onGate: deps.onGate,
+        pack: deps.pack,
         onSaved: (card) => {
           // 終わったあと（止めた・こけた）に届いた絵は、カードにならないので片づける
           if (ended) store.removeAsset(card.assetId);
@@ -231,16 +250,17 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
       if (ctl.signal.aborted) throw new AiFailure(timedOut ? 'timeout' : 'stopped');
       store.publishOptions(options);
       end({ status: 'done', note: '', error: '' });
-      failed.value = false;
+      if (born === epoch) failed.value = false;
     } catch (e) {
       const code = timedOut ? 'timeout' : ctl.signal.aborted ? 'stopped' : codeOf(e);
-      if (isConnectionProblem(code)) failed.value = true;
+      const stale = born !== epoch;
+      if (isConnectionProblem(code) && !stale) failed.value = true;
       if (saved.length > 0) {
         // 途中まで描けた絵は、カードにして出す（カードのない絵を残さない）
         store.publishOptions({ reqId: req.id, say: sayPartial(saved.length), cards: [...saved], at: store.now() });
         end({ status: 'done', note: '', error: '' });
       } else {
-        end({ status: 'error', note: '', error: SAY[code] ?? friendly(e) });
+        end({ status: 'error', note: '', error: stale && isConnectionProblem(code) ? STALE_SAY : (SAY[code] ?? friendly(e)) });
       }
     } finally {
       // ここまで来れば end は呼ばれている。念のため
@@ -251,7 +271,7 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
     }
   }
 
-  function claim(req: AiRequest, note: string = NOTE.reading) {
+  function claim(req: AiRequest, note: string = firstNote(req)) {
     seen.add(req.id);
     store.updateRequest(req.id, { status: 'working', note, error: '' });
     ledger.claim(req.id, clock());
@@ -286,7 +306,14 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
         finishWith(r.id, { status: 'error', note: '', error: SAY.expired });
         continue;
       }
-      if (inflight.size >= tune.maxRequests) break;
+      if (inflight.size >= tune.maxRequests) {
+        // 順番待ち（全員の画面に出る）。1 つに 1 回だけ書く
+        if (!waitNoted.has(r.id) && r.note !== NOTE.waiting) {
+          waitNoted.add(r.id);
+          store.updateRequest(r.id, { note: NOTE.waiting });
+        }
+        continue;
+      }
       claim(r);
     }
   }
@@ -448,20 +475,31 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
         openaiKey: patch.openaiKey !== undefined ? cleanKey(patch.openaiKey) : cur.openaiKey,
         enabled: typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled,
       });
-      if (next.anthropicKey !== cur.anthropicKey || next.openaiKey !== cur.openaiKey) failed.value = false;
+      if (next.anthropicKey !== cur.anthropicKey || next.openaiKey !== cur.openaiKey) {
+        epoch += 1;
+        failed.value = false;
+      }
       vault.write(next);
       settings.value = next;
     },
     async selfTest(): Promise<SelfTestReport> {
+      const before = settings.peek();
       const [reader, painter] = await Promise.all([testOne('reader'), testOne('painter')]);
+      const now = settings.peek();
+      // 確かめているあいだにキーが替わったら、その結果で状態を変えない
+      const same = before.anthropicKey === now.anthropicKey && before.openaiKey === now.openaiKey;
       const strip = (i: SelfTestItem & { code?: string }): SelfTestItem => {
         const out: SelfTestItem = { ok: i.ok, ms: Math.max(0, Math.round(i.ms)) };
         if (i.detail) out.detail = i.detail;
         return out;
       };
       const codes = [reader, painter].map((i) => (i as { code?: string }).code).filter((c): c is string => !!c);
-      if (reader.ok && painter.ok) failed.value = false;
-      else if (codes.some((c) => isConnectionProblem(c as never)) || reader.detail === SELF_TEST_SAY.noModel || painter.detail === SELF_TEST_SAY.noModel) {
+      if (!same) {
+        /* 前のキーの結果 */
+      } else if (reader.ok && painter.ok) {
+        epoch += 1;
+        failed.value = false;
+      } else if (codes.some((c) => isConnectionProblem(c as never)) || reader.detail === SELF_TEST_SAY.noModel || painter.detail === SELF_TEST_SAY.noModel) {
         failed.value = true;
       }
       return { reader: strip(reader), painter: strip(painter) };

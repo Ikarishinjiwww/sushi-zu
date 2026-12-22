@@ -13,7 +13,6 @@ import type { AppContext } from '../../contracts/app.ts';
 import type { PosterAssets, PosterMetrics } from '../../contracts/poster.ts';
 import { Poster, printPoster } from '../../poster/index.ts';
 import { Button, Dialog, Icon, ProgressDots, Spinner } from '../../ui/index.ts';
-import { useFilePicker } from '../shared/PackControls.tsx';
 import { NOT_CHROMIUM_NOTE, assetsInUse, createPrintRunner, isChromium, waitSettled, type Mounted, type PrintStage } from './flow.ts';
 import s from './print.module.css';
 
@@ -72,18 +71,6 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
   const busy = !!stage || runner.busy;
   // Chrome・Edge 以外では、紙の大きさが A0 にならないことがある（止めはしない。先にそう言う）
   const chromium = isChromium();
-  // サンプルの文章のままなら、この確認の中から本番の文章を読み込める（集合のパネル・ホストメニューと同じ読み込み）
-  const [loading, setLoading] = useState(false);
-  const picker = useFilePicker('.json,application/json', async (f) => {
-    setLoading(true);
-    try {
-      const r = await ctx.packs.loadFile(f);
-      if (r.ok) ctx.toast({ text: '本番の文章を読み込みました（このパソコンだけに表示）', tone: 'good' });
-      else ctx.toast({ text: r.reason, tone: 'warn', ttl: 8000 });
-    } finally {
-      setLoading(false);
-    }
-  });
 
   const start = () => {
     if (runner.busy || stage) return;
@@ -187,11 +174,20 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
                 <span>
                   <b>サンプルの文章のままです。</b>PDFを作る前に、本番の文章を読み込んでください
                 </span>
-                <Button size="sm" variant="plain" icon="sheet" busy={loading} onClick={picker.open} data-testid="pdf-load-pack">
-                  本番の文章を読み込む
+                <Button
+                  size="sm"
+                  variant="plain"
+                  iconEnd="chevronRight"
+                  onClick={() => {
+                    // 読み込む所は、ホストメニューの 1 か所だけ（ここからは、そこを開く）
+                    setConfirm(false);
+                    ctx.hostDrawer.value = true;
+                  }}
+                  data-testid="pdf-load-pack"
+                >
+                  ホストメニューを開く
                 </Button>
               </span>
-              {picker.el}
             </div>
           )}
           {problems.length > 0 && (
@@ -205,7 +201,7 @@ export function PdfButton({ ctx, problems, variant = 'primary', block = true }: 
             </div>
           )}
           <div class={s.tips}>
-            <span class={s.label}>このあと開く印刷画面で</span>
+            <span class={s.label}>このあと開く印刷画面での設定</span>
             <ol class={s.tipList} data-testid="pdf-tips">
               {PRINT_TIPS.map((t, i) => (
                 <li>

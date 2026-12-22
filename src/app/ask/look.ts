@@ -15,10 +15,11 @@ import type { DesignState, LayoutPreset } from '../../contracts/design.ts';
 import { normalizeLayout } from '../../contracts/design.ts';
 import type { PreviewPatch, TryState } from '../../contracts/app.ts';
 import type { AppContextX } from '../context.ts';
-import { markOverflowTrial, markVoteTrial, type VoteTrial } from '../guide/voteTrial.ts';
+import { isOverflowTrial, markOverflowTrial, markVoteTrial, type VoteTrial } from '../guide/voteTrial.ts';
 import { undoMine } from '../room/undoMark.ts';
 import type { PosterProbeEx } from '../../poster/index.ts';
 import { lookTrialLabel, presetTrialLabel, sizeChangeText, type Look, type LookWhat } from './logic.ts';
+import { lookComboLabel, lookHistoryLabel } from '../../store/lookLabel.ts';
 
 export interface FitAnswer {
   typeScale: number;
@@ -88,6 +89,8 @@ export function fittingKey(ctx: AppContextX): ReadonlySignal<string | null> {
 }
 
 let seq = 0;
+/** クリックで当てる順番（あとからのクリックだけが、前のクリックを打ち切る） */
+let applySeq = 0;
 
 interface TrialPlan {
   /** 押したもの（くるくるを出す場所の印） */
@@ -105,6 +108,8 @@ interface TrialPlan {
   vote?: VoteTrial;
   /** false なら測らずに startScale のまま見せる（色だけを替えるとき。文字の幅は変わらない） */
   measure?: boolean;
+  /** のぞき見（カードにのせているあいだだけ。帯を出さず、舞台の左上の札だけ）。label は名前だけにする */
+  peek?: boolean;
 }
 
 /**
@@ -137,10 +142,18 @@ async function startFittedTrial(ctx: AppContextX, plan: TrialPlan): Promise<void
   const show = (scale: number, fits: boolean | null, checking: boolean) => {
     const raw = () => plan.apply(scale, fits);
     const apply = plan.vote ? markVoteTrial(raw, plan.vote) : fits === false ? markOverflowTrial(raw) : raw;
+    if (plan.peek) peekApplies.add(apply);
+    if (plan.peek && checking) peekChecking.add(apply);
     shown = apply;
     // 帯は「いま反映されている大きさ」とくらべて言う（探しはじめた値とはくらべない）
     const from = ctx.store.design.peek().type.scale;
-    ctx.tryOut({ label: plan.label(from, scale, fits, checking), patch: { ...plan.patch, type: { scale } }, apply, ...(plan.step ? { step: plan.step } : {}) });
+    ctx.tryOut({
+      label: plan.label(from, scale, fits, checking),
+      patch: { ...plan.patch, type: { scale } },
+      apply,
+      ...(plan.step ? { step: plan.step } : {}),
+      ...(plan.peek ? { peek: true } : {}),
+    });
   };
   // パネルを替えたら（ミッションが進んだら）、あとから届いた答えでためしを始めない
   const panelAtStart = ctx.panel.peek();
@@ -190,11 +203,20 @@ export function lookStartScale(current: number, look: Look, canMeasure: boolean,
   return canMeasure ? Math.max(current, 1) : current;
 }
 
+/** プレビュー中の見た目が、何を重ねたものか（そのテーマを見せているあいだだけ使う） */
+const lookStack = new WeakMap<object, { theme: unknown; parts: { what: LookWhat; name: string }[] }>();
+
 /** 見た目（テーマと大きさ）をためす。当てるときは applyLook（履歴 1 件） */
 export function tryLook(ctx: AppContextX, opts: { key: string; name: string; look: Look; step?: TryState['step']; what?: LookWhat }): Promise<void> {
   const { store } = ctx;
   const d = store.design.peek();
   const what: LookWhat = opts.what ?? 'style';
+  // 色・フォントは、プレビュー中のテーマに重ねて選べる。重ねたものは、反映の履歴（お知らせ・元に戻すの確認）に全部の名前を出す
+  const prev = lookStack.get(ctx);
+  const stacked = what !== 'style' && !!prev && ctx.trying.peek()?.patch.theme === prev.theme;
+  const parts = [...(stacked ? prev!.parts.filter((p) => p.what !== what) : []), { what, name: opts.name }];
+  lookStack.set(ctx, { theme: opts.look.theme, parts });
+  const historyName = parts.length > 1 ? lookComboLabel(parts) : opts.name;
   const start = lookStartScale(d.type.scale, opts.look, !!ctx.probe.peek(), what);
   const fig = opts.look.figureMaxScale ?? d.figure.maxScale;
   return startFittedTrial(ctx, {
@@ -205,35 +227,174 @@ export function tryLook(ctx: AppContextX, opts: { key: string; name: string; loo
     measure: !(what === 'color' && typeof opts.look.typeScale !== 'number'),
     label: (from, to, fits, checking) => lookTrialLabel(opts.name, from, to, fits, checking, what),
     apply: (scale, fits) => {
-      const cur = store.design.peek();
-      const look: { theme: typeof opts.look.theme; typeScale?: number; figureMaxScale?: number } = { theme: opts.look.theme };
-      if (Math.abs(scale - cur.type.scale) > 1e-6) look.typeScale = scale;
-      if (Math.abs(fig - cur.figure.maxScale) > 1e-6) look.figureMaxScale = fig;
-      store.applyLook(look, opts.name, what);
-      const said = sizeChangeText(cur.type.scale, scale);
-      if (said) {
-        // お知らせの席は 1 つなので、文字サイズの知らせを別に出すと、反映した本人の「全員に反映しました〔元に戻す〕」を
-        // 押しのけて消してしまう。いま当てた自分の履歴があれば、同じお知らせ（同じ key）に 1 文として足す
-        const h = store.history.peek()[0];
-        if (h && h.by === store.uid) {
-          ctx.toast({
-            text: `全員に反映しました。${said}`,
-            tone: 'info',
-            ttl: 8000,
-            key: `mine:${h.id}`,
-            undoOf: h.id,
-            action: {
-              label: '元に戻す',
-              run: () => {
-                if (!undoMine(store)) ctx.toast({ text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
-              },
-            },
-          } as Parameters<typeof ctx.toast>[0]);
-        } else ctx.toast({ text: said, tone: 'info', ttl: 6000 });
-      }
-      if (fits === false) ctx.toast({ text: 'まだ用紙からはみ出しています。「レイアウト」で調整できます', tone: 'warn', ttl: 7000 });
+      commitLook(ctx, opts.look.theme, fig, historyName, what, scale, fits);
+      lookStack.delete(ctx);
     },
   });
+}
+
+/**
+ * 見た目をみんなのポスターに当てる（履歴 1 件）。本人には「スタイルを「ゆうやけ」に変更しました〔元に戻す〕」。
+ * 文字の大きさも変えたら、同じお知らせに 1 文足す（お知らせの席は 1 つなので、別に出すと〔元に戻す〕を押しのける）。
+ */
+function commitLook(ctx: AppContextX, theme: Look['theme'], fig: number, historyName: string, what: LookWhat, scale: number, fits: boolean | null, toastText?: string): void {
+  const { store } = ctx;
+  const cur = store.design.peek();
+  const look: { theme: Look['theme']; typeScale?: number; figureMaxScale?: number } = { theme };
+  if (Math.abs(scale - cur.type.scale) > 1e-6) look.typeScale = scale;
+  if (Math.abs(fig - cur.figure.maxScale) > 1e-6) look.figureMaxScale = fig;
+  store.applyLook(look, historyName, what);
+  const said = sizeChangeText(cur.type.scale, scale);
+  let h: { id: string; by: string } | undefined;
+  try {
+    h = store.history?.peek()[0];
+  } catch {
+    h = undefined; // 履歴を読めない（試験用の店など）ときは、文字サイズの知らせだけ
+  }
+  // 部屋の見はり（room/events.ts）も同じ key でお知らせを出す。こちらが後から同じ席に上書きする
+  if (h && h.by === store.uid) {
+    ctx.toast({
+      text: `${toastText ?? `${lookHistoryLabel(what, historyName)}しました`}${said ? `。${said}` : ''}`,
+      tone: 'info',
+      ttl: 8000,
+      key: `mine:${h.id}`,
+      undoOf: h.id,
+      action: {
+        label: '元に戻す',
+        run: () => {
+          if (!undoMine(store)) ctx.toast({ text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
+        },
+      },
+    } as Parameters<typeof ctx.toast>[0]);
+  } else if (said) ctx.toast({ text: said, tone: 'info', ttl: 6000 });
+  if (fits === false) ctx.toast({ text: 'まだ用紙からはみ出しています。「レイアウト」で調整できます', tone: 'warn', ttl: 7000 });
+}
+
+/** いちばん新しい履歴が自分のものなら、その説明で「〜しました〔元に戻す〕」を出す（部屋の見はりと同じ席に上書き） */
+export function toastMine(ctx: AppContextX, text?: string): void {
+  const { store } = ctx;
+  let h: { id: string; by: string; label: string } | undefined;
+  try {
+    h = store.history?.peek()[0];
+  } catch {
+    h = undefined;
+  }
+  if (!h || h.by !== store.uid) return;
+  ctx.toast({
+    text: text ?? `${h.label}しました`,
+    tone: 'info',
+    ttl: 8000,
+    key: `mine:${h.id}`,
+    undoOf: h.id,
+    action: {
+      label: '元に戻す',
+      run: () => {
+        if (!undoMine(store)) ctx.toast({ text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
+      },
+    },
+  } as Parameters<typeof ctx.toast>[0]);
+}
+
+// ───── のぞき見（のせる）とクリック（みんなのポスターが変わる）─────
+
+export interface LookPick {
+  /** 押したもの（くるくるを出す場所の印） */
+  key: string;
+  name: string;
+  look: Look;
+  what?: LookWhat;
+  /** 本人へのお知らせ（無ければ「スタイルを「◯◯」に変更しました」） */
+  toast?: string;
+}
+
+/**
+ * のぞき見: 自分の画面のポスターだけ、その見た目にする（帯は出さない。舞台の左上の札だけ）。
+ * 文字の大きさは、クリックしたときと同じ答えを先に探して見せる（のぞいたものと、押したあとが同じになるように）。
+ */
+export function peekLook(ctx: AppContextX, pick: LookPick): Promise<void> {
+  const d = ctx.store.design.peek();
+  const what: LookWhat = pick.what ?? 'style';
+  const start = lookStartScale(d.type.scale, pick.look, !!ctx.probe.peek(), what);
+  const fig = pick.look.figureMaxScale ?? d.figure.maxScale;
+  return startFittedTrial(ctx, {
+    key: pick.key,
+    startScale: start,
+    patch: { theme: pick.look.theme, figure: { maxScale: fig } },
+    measure: !(what === 'color' && typeof pick.look.typeScale !== 'number'),
+    peek: true,
+    label: () => pick.name,
+    apply: (scale, fits) => commitLook(ctx, pick.look.theme, fig, pick.name, what, scale, fits),
+  });
+}
+
+/** のぞき見で出したもの（ctx.tryOut が peek の印を写さなくても、のぞき見と分かるように apply で覚える） */
+const peekApplies = new WeakSet<object>();
+/** のぞき見のうち、文字の大きさをまだ探している途中のもの（クリックしたら測り直す） */
+const peekChecking = new WeakSet<object>();
+export function isPeekTrial(t: TryState | null | undefined): boolean {
+  return !!t && (!!t.peek || peekApplies.has(t.apply));
+}
+
+/** のぞき見をやめる（探している途中の答えも捨てる）。のぞき見でないプレビュー（タイトルの帯など）は消さない */
+export function endPeek(ctx: AppContextX): void {
+  seq += 1;
+  pendingOf(ctx).value = null;
+  if (isPeekTrial(ctx.trying.peek())) ctx.stopTrying();
+}
+
+/**
+ * クリック: みんなのポスターを、その見た目に変える。用紙に収まる文字の大きさを探してから当てる。
+ * どうしても入りきらないときは confirm で聞く（false ならやめる）。当てたら true。
+ */
+export async function applyLookNow(ctx: AppContextX, pick: LookPick, confirm?: (name: string) => Promise<boolean>): Promise<boolean> {
+  const { store } = ctx;
+  if (!store.canEdit.peek()) return false;
+  // のせ直し（のぞき見）では打ち切らない。打ち切るのは、あとから別のものをクリックしたときだけ
+  const my = (applySeq += 1);
+  seq += 1; // 探している途中ののぞき見の答えは捨てる
+  const pending = pendingOf(ctx);
+  const d = store.design.peek();
+  const what: LookWhat = pick.what ?? 'style';
+  const start = lookStartScale(d.type.scale, pick.look, !!ctx.probe.peek(), what);
+  const fig = pick.look.figureMaxScale ?? d.figure.maxScale;
+  // のぞき見で、もう同じものの答えが出ていれば、それを使う（待たせない）
+  const t = ctx.trying.peek();
+  let scale = start;
+  let fits: boolean | null = null;
+  const measure = !!ctx.probe.peek() && !(what === 'color' && typeof pick.look.typeScale !== 'number');
+  if (t && isPeekTrial(t) && t.patch.theme === pick.look.theme && t.patch.type && !peekChecking.has(t.apply)) {
+    scale = t.patch.type.scale;
+    fits = isOverflowTrial(t) ? false : null;
+  } else if (measure) {
+    pending.value = pick.key;
+    try {
+      const design: DesignState = { ...d, theme: pick.look.theme, figure: { maxScale: fig }, type: { scale: start } };
+      // のせ直しで測る係が別の測りを始めると、こちらは打ち切られる。そのときは測り直す（3 回まで）
+      let ans: Awaited<ReturnType<typeof fitFor>> = 'cancelled';
+      for (let i = 0; i < 3 && ans === 'cancelled'; i += 1) {
+        ans = await fitFor(ctx, design, 'apply');
+        if (my !== applySeq) return false;
+      }
+      if (ans && ans !== 'cancelled') {
+        scale = ans.typeScale;
+        fits = ans.fits;
+      }
+    } finally {
+      if (pending.peek() === pick.key) pending.value = null;
+    }
+  }
+  if (my !== applySeq) return false;
+  if (fits === false && confirm && !(await confirm(pick.name))) return false;
+  try {
+    commitLook(ctx, pick.look.theme, fig, pick.name, what, scale, fits, pick.toast);
+  } catch (e) {
+    console.warn('[look] 反映できなかった', e);
+    ctx.toast({ text: '変更できませんでした。もう一度お試しください', tone: 'warn' });
+    return false;
+  }
+  // のぞき見は、当てたものと同じなので、もう要らない
+  if (isPeekTrial(ctx.trying.peek())) ctx.stopTrying();
+  return true;
 }
 
 /**

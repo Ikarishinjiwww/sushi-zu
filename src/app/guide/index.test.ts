@@ -85,8 +85,8 @@ describe('guideFor / useGuide の中身', () => {
     // 1 つでもプレビューしたら ✓（「あと1つ」は出さない。R の 11）
     expect(g.tasks.value[0]!.state).toBe('done');
     expect(g.tasks.value[0]!.sub).toBeUndefined();
-    // プレビューの帯のヒント
-    expect(g.hint.value?.id).toBe('preview');
+    // プレビューのヒントは出さない（帯に「プレビュー中（自分の画面だけ）」と書いてある）
+    expect(g.hint.value).toBeNull();
     ctx.trying.value = tryTitle('katari');
     expect(g.tasks.value[0]!.state).toBe('done');
     release();
@@ -113,14 +113,15 @@ describe('guideFor / useGuide の中身', () => {
     expect(g.local.themePreviews.value).toBe(2);
   });
 
-  it('離れて見る・部分ごとの調整を拾う。ヒントは 1 回だけ', async () => {
+  it('離れて見る・部分ごとの調整を拾う。どちらもヒントは出さない', async () => {
     const p = await room(0);
     const ctx = fakeCtx(p.host);
     const g = guideFor(ctx, { session: memoryKV(), local: memoryKV() });
     const release = g.retain();
     ctx.distance.value = '3m';
     expect(g.local.distanceUsed.value).toBe(true);
-    expect(g.hint.value?.text).toBe('3m離れて見たときの大きさです');
+    // 「離れて見る」のヒントは出さない（下の帯が同じことを言う。P2 のたのみ）
+    expect(g.hint.value).toBeNull();
     g.event('action');
     expect(g.hint.value).toBeNull();
     ctx.distance.value = 'fit';
@@ -128,8 +129,6 @@ describe('guideFor / useGuide の中身', () => {
     expect(g.hint.value).toBeNull();
     ctx.tool.value = 'style';
     expect(g.local.partsOpened.value).toBe(true);
-    expect(g.hint.value?.target).toBe('poster');
-    g.event('close');
     expect(g.hint.value).toBeNull();
     release();
   });
@@ -152,7 +151,7 @@ describe('guideFor / useGuide の中身', () => {
     release();
   });
 
-  it('スタイルのパネルで♡のヒント、イラストのパネルでレーンにあればレーンのヒント', async () => {
+  it('スタイルのタブと、イラストのタブで、それぞれのヒント（スタンプはいつもあるので、イラストが 1 枚も無くても出る）', async () => {
     const p = await room(0);
     const ctx = fakeCtx(p.host);
     const g = guideFor(ctx, { session: memoryKV(), local: memoryKV() });
@@ -161,7 +160,7 @@ describe('guideFor / useGuide の中身', () => {
     expect(g.hint.value?.id).toBe('like');
     g.event('action');
     ctx.panel.value = 'sushi';
-    expect(g.hint.value).toBeNull(); // まだレーンが空
+    expect(g.hint.value?.id).toBe('lane');
     release();
   });
 

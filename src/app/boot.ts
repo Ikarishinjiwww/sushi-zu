@@ -5,7 +5,7 @@
  * - だれか（uid）: getUid()。開発のときだけ ?as=<uid> で別の人のふりができる（e2e 用）。
  * - その部屋に入ったときの呼び名とすし: 部屋 × uid ごとに覚える（読みこみ直しても同じ人で入り直すため）。
  */
-import { SUSHI_AVATARS, isRoomId, newRoomId, type SushiAvatar } from '../contracts/room.ts';
+import { HOST_AVATAR, SUSHI_AVATARS, isRoomId, newRoomId, type SushiAvatar } from '../contracts/room.ts';
 import type { Profile, RoomLink } from '../contracts/store.ts';
 import type { FirebaseConfig } from '../contracts/sync.ts';
 import { encodeFirebase, formatLink, getUid, loadProfile, newKey, parseLink } from '../store/index.ts';
@@ -76,7 +76,8 @@ export function cleanName(v: unknown): string {
 }
 
 export function isAvatar(v: unknown): v is SushiAvatar {
-  return typeof v === 'string' && (SUSHI_AVATARS as readonly string[]).includes(v);
+  // ホストだけのシャリも通す（ホストが読み込み直したとき、同じアバターで入り直せるように。ホストかどうかは店が見る）
+  return v === HOST_AVATAR || (typeof v === 'string' && (SUSHI_AVATARS as readonly string[]).includes(v));
 }
 
 export function readProfileLike(v: unknown): Profile | null {

@@ -7,25 +7,61 @@ import type { ComponentType } from 'preact';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { POSTER_SIZE } from '../../contracts/design.ts';
 import { Poster } from '../../poster/index.ts';
-import { Button, EmptyState, HelpSheet, Icon, PhoneBar, PhoneHome, PhoneSection, Spinner, ToastStack, VoteCard, type HelpFaq, type ToastItem } from '../../ui/index.ts';
-import { MISSIONS, type MissionId, type SushiAvatar } from '../../contracts/room.ts';
+import { Button, EmptyState, Icon, PhoneBar, PhoneHome, PhoneSection, Sheet, Spinner, ToastStack, VoteCard, type ToastItem } from '../../ui/index.ts';
+import type { MissionId, SushiAvatar } from '../../contracts/room.ts';
 
-const MISSION_IDS: readonly MissionId[] = MISSIONS.map((m) => m.id);
 import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { TitleSample, useDecided, useTitleVotes } from '../panels/daimoku/index.tsx';
+import { isTitleDecided } from '../guide/facts.ts';
 import { loadCutoutSheet, type CutoutSheetProps } from '../seams.ts';
 import { posterAssets, withPreview } from '../stage/Fallback.tsx';
 import { toKitToast } from '../stage/StageArea.tsx';
 import s from '../app.module.css';
 import ph from './phone.module.css';
 
-/** スマホの「？」の「困ったときは」（スマホでできることだけ） */
-export const PHONE_FAQ: readonly HelpFaq[] = [
-  { q: '撮ったイラストはどこに行く？', a: 'パソコンのイラスト一覧に追加されます。ポスターへの配置はパソコンで行います' },
-  { q: 'うまく切り抜けない', a: '白い紙に濃いペンで描いて、明るい場所で真上から撮影してください' },
-  { q: '画面が動かなくなった', a: 'ページを再読み込みしてください。続きから再開できます' },
+/**
+ * スマホの「使い方」。スマホでできることだけを書く
+ * （パソコンの「使い方」は、タブ・ドラッグ・カーソルの話なので、スマホでは当てはまらない）
+ */
+const PHONE_HELP: { title: string; rows: { q: string; a: string }[] }[] = [
+  {
+    title: 'スマホでできること',
+    rows: [
+      { q: 'イラストを撮影', a: '紙に描いた絵を撮影すると、周りを切り抜いて、全員のイラスト一覧に追加します。ポスターにはパソコンで配置します' },
+      { q: 'ポスターを見る', a: '全員と同じポスターが表示されます。2本の指で拡大できます' },
+    ],
+  },
+  {
+    title: '困ったときは',
+    rows: [
+      { q: 'うまく切り抜けない', a: '白い紙に濃いペンで描いて、明るい場所で真上から撮影してください' },
+      { q: '画面が動かなくなった', a: 'ページを再読み込みしてください。続きから再開できます' },
+    ],
+  },
 ];
+/** スマホだけで参加しているメンバーに足す 1 行（接続したスマホでは、投票はパソコンでする） */
+const PHONE_HELP_VOTE = { q: '投票する', a: 'タイトルと用紙の向きに投票できます。決定するのはホストです' };
+
+function PhoneHelp({ open, onClose, companion }: { open: boolean; onClose: () => void; companion: boolean }) {
+  return (
+    <Sheet open={open} onClose={onClose} title="使い方" data-testid="phone-help-sheet">
+      {PHONE_HELP.map((g, i) => (
+        <section class={ph.help} key={g.title}>
+          <h3>{g.title}</h3>
+          <dl>
+            {[...g.rows, ...(i === 0 && !companion ? [PHONE_HELP_VOTE] : [])].map((r) => (
+              <div key={r.q}>
+                <dt>{r.q}</dt>
+                <dd>{r.a}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ))}
+    </Sheet>
+  );
+}
 
 export function PhoneRoom({ ctx }: { ctx: AppContextX }) {
   const [step, setStep] = useState<'home' | 'cam'>(ctx.link.mode === 'cam' ? 'cam' : 'home');
@@ -57,22 +93,19 @@ export function PhoneRoom({ ctx }: { ctx: AppContextX }) {
       ) : (
         <PhoneMain ctx={ctx} me={who} mission={mission} locked={locked} companion={companion} onShoot={() => !locked && setStep('cam')} onHelp={() => setHelp(true)} />
       )}
-      <HelpSheet open={help} onClose={() => setHelp(false)} faq={PHONE_FAQ} current={Math.max(0, MISSION_IDS.indexOf(mission)) + 1} data-testid="phone-help-sheet" />
+      <PhoneHelp open={help} onClose={() => setHelp(false)} companion={companion} />
       <ToastStack toasts={toasts} onDismiss={(id) => ctx.dismissToast(id)} placement="screen" max={1} class={step === 'cam' ? ph.toastLift : undefined} />
     </div>
   );
 }
 
 /**
- * スマホのはじめの画面。1 画面に 1 つのことを大きく（ステップで変える）:
- *   集合・イラスト … いちばん上に大きな「イラストを撮影」（スマホを使う、いちばんの理由）
- *   タイトル     … ポスター → 投票（自分の票を入れる）。撮影は下に小さく
- *   そのほか     … ポスターを見る。撮影は下に小さく
+ * スマホのはじめの画面（タブもステップも無い。1 枚にまとめる）:
+ *   つないだスマホ（その人のカメラ）… 大きな「イラストを撮影」と、ポスター
+ *   スマホだけのメンバー … ポスター →〔イラストを撮影〕→（まだ決まっていなければ）タイトルと用紙の向きの投票
  */
-const SHOOT_FIRST: readonly MissionId[] = ['lobby', 'sushi'];
-
-function PhoneMain({ ctx, me, mission, locked, companion, onShoot, onHelp }: { ctx: AppContextX; me: { kind: SushiAvatar; name: string }; mission: MissionId; locked: boolean; companion: boolean; onShoot: () => void; onHelp: () => void }) {
-  const blocked = locked ? 'ホストがロック中です。編集はできません' : undefined;
+function PhoneMain({ ctx, me, locked, companion, onShoot, onHelp }: { ctx: AppContextX; me: { kind: SushiAvatar; name: string }; mission: MissionId; locked: boolean; companion: boolean; onShoot: () => void; onHelp: () => void }) {
+  const blocked = locked ? 'ホストが編集をロックしています' : undefined;
   const sheet = (
     <ErrorBoundary where="phone:sheet">
       <PhoneSection title="ポスター">
@@ -81,33 +114,106 @@ function PhoneMain({ ctx, me, mission, locked, companion, onShoot, onHelp }: { c
       </PhoneSection>
     </ErrorBoundary>
   );
-  // つないだスマホは、どのステップでも撮影がいちばん上（投票はパソコンでする）
-  if (SHOOT_FIRST.includes(mission) || companion) {
+  if (companion) {
     return (
-      <PhoneHome me={me} mission={mission} onShoot={onShoot} shootBlocked={blocked} onHelp={onHelp} sub={companion ? `${me.name}さんのスマホ` : undefined}>
+      <PhoneHome me={me} mission="sushi" onShoot={onShoot} shootBlocked={blocked} onHelp={onHelp} sub={`${me.name}さんのスマホ`}>
         {sheet}
       </PhoneHome>
     );
   }
+  const title = decidedLine(ctx, 'daimoku');
+  const orient = decidedLine(ctx, 'narabe');
   return (
     <div class={ph.page} data-testid="phone-home">
-      <PhoneBar me={me} mission={mission} onHelp={onHelp} />
+      <PhoneBar me={me} onHelp={onHelp} />
       <div class={ph.body}>
         {sheet}
-        {mission === 'daimoku' && (
+        <div class={ph.shoot}>
+          <Button variant="primary" size="lg" block icon={locked ? 'lock' : 'camera'} disabled={locked} onClick={onShoot} data-testid="shoot">
+            イラストを撮影
+          </Button>
+          {blocked ? <p class={ph.blocked}>{blocked}</p> : <p class={ph.shootNote}>紙に描いた絵を撮影すると、周りを切り抜いてイラスト一覧に追加します</p>}
+        </div>
+        {title ? (
+          <p class={ph.decided} role="status" data-testid="phone-decided">
+            <Icon name="check" size={16} stroke={3} />
+            {title}
+          </p>
+        ) : (
           <ErrorBoundary where="phone:vote">
             <PhoneVote ctx={ctx} />
           </ErrorBoundary>
         )}
-        <div class={ph.shoot}>
-          <Button variant="plain" size="lg" block icon={locked ? 'lock' : 'camera'} disabled={locked} onClick={onShoot} data-testid="shoot">
-            イラストを撮影
-          </Button>
-          {blocked && <p class={ph.blocked}>{blocked}</p>}
-        </div>
+        {orient ? (
+          <p class={ph.decided} role="status" data-testid="phone-decided-orientation">
+            <Icon name="check" size={16} stroke={3} />
+            {orient}
+          </p>
+        ) : (
+          <ErrorBoundary where="phone:orient">
+            <PhoneOrientVote ctx={ctx} />
+          </ErrorBoundary>
+        )}
       </div>
     </div>
   );
+}
+
+/** 用紙の向きの投票（スマホ）。押すと自分の票、もう一度押すと取り消す */
+function PhoneOrientVote({ ctx }: { ctx: AppContextX }) {
+  const { store } = ctx;
+  const { counts, mine } = useComputed(() => {
+    const votes = store.votes.value.orientation ?? {};
+    const ids = new Set(store.members.value.map((m) => m.uid));
+    const c: Record<'landscape' | 'portrait', number> = { landscape: 0, portrait: 0 };
+    for (const [uid, v] of Object.entries(votes)) if (ids.has(uid) && (v === 'landscape' || v === 'portrait')) c[v] += 1;
+    const my = votes[store.uid];
+    return { counts: c, mine: my === 'landscape' || my === 'portrait' ? my : null };
+  }).value;
+  const now = store.design.value.orientation;
+  return (
+    <PhoneSection title="用紙の向きに投票">
+      <div class={ph.orient} role="group" aria-label="用紙の向き">
+        {(['landscape', 'portrait'] as const).map((o) => (
+          <button
+            type="button"
+            class={ph.orientCard}
+            aria-pressed={mine === o ? 'true' : 'false'}
+            onClick={() => store.vote('orientation', mine === o ? null : o)}
+            data-testid={`phone-orient-${o}`}
+            key={o}
+          >
+            <span class={ph.orientPaper} data-o={o} aria-hidden="true" />
+            <span class={ph.orientName}>{o === 'landscape' ? '横向き' : '縦向き'}</span>
+            <span class={ph.orientMeta}>
+              {counts[o]}票{now === o ? '・今の向き' : ''}
+            </span>
+            <span class={ph.orientAct}>{mine === o ? '投票済み' : '投票する'}</span>
+          </button>
+        ))}
+      </div>
+    </PhoneSection>
+  );
+}
+
+/**
+ * いまのステップで決まったことの 1 行（決まっていなければ null）。
+ * タイトル: パソコンと同じ isTitleDecided（決定の記録が、いまの案と同じ）。向き: 決定の記録がある（orientationDecidedNow と同じ決まり）
+ */
+export function decidedLine(ctx: AppContextX, mission: MissionId): string | null {
+  try {
+    if (mission === 'daimoku' && isTitleDecided(ctx)) {
+      const id = ctx.store.design.value.titleVariant;
+      const v = ctx.packs.pack.value.blocks.title.variants.find((x) => x.id === id);
+      return v ? `タイトルは「${v.label}」に決まりました` : 'タイトルが決まりました';
+    }
+    if (mission === 'narabe' && ctx.store.meta.value?.decided?.orientation) {
+      return `用紙の向きは「${ctx.store.design.value.orientation === 'portrait' ? '縦向き' : '横向き'}」に決まりました`;
+    }
+  } catch {
+    /* 分からなければ、いつもの形 */
+  }
+  return null;
 }
 
 /** 絵を送ったあとの届きぐあい: 「おくっています…」→「とどいた」、8 秒こえたら「つながりが弱い」 */
@@ -180,7 +286,7 @@ function PhoneVote({ ctx }: { ctx: AppContextX }) {
       {tryingId && (
         <div class={s.phoneTry}>
           <span>
-            <Icon name="eye" size={16} /> 上のポスターで、自分だけにプレビュー中です
+            <Icon name="eye" size={16} /> プレビュー中（自分の画面だけ）
           </span>
           <Button size="sm" variant="quiet" onClick={() => ctx.stopTrying()}>
             やめる
@@ -320,8 +426,8 @@ function CutoutSeam({ ctx, onClose, me, mission }: { ctx: AppContextX; onClose: 
         <PhoneBar me={me} mission={mission} />
         <div class={s.phoneFallbackBody}>
           <EmptyState
-            title="撮影機能はまもなく使えます"
-            text="準備中です。紙に描いたイラストは、そのまま手元に置いておいてください"
+            title="撮影機能を準備しています"
+            text="もう少しお待ちください。描いた絵は、手元に置いておいてください"
             action={
               <Button variant="primary" icon="arrowBack" onClick={onClose}>
                 戻る
