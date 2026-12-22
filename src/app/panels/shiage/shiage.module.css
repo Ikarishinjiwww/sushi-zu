@@ -445,3 +445,46 @@
 .saveRow[hidden] {
   display: none;
 }
+
+/* ── たたんだまとまり（チェック・保存したデザイン・色覚シミュレーション） ── */
+.fold {
+  border-top: 1px solid var(--ui-hair);
+}
+.fold:last-of-type {
+  border-bottom: 1px solid var(--ui-hair);
+}
+.foldHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--ui-ink);
+  text-align: left;
+  cursor: pointer;
+}
+.foldHead:focus-visible {
+  outline: 2px solid var(--ui-sky);
+  outline-offset: 2px;
+  border-radius: var(--ui-r-sm);
+}
+.foldTitle {
+  flex: 1 1 auto;
+  font-size: var(--ui-fs-14);
+  font-weight: 700;
+}
+.foldNote {
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  color: var(--ui-ink-3);
+}
+.foldWarn {
+  color: var(--ui-warn);
+}
+.foldBody {
+  padding-bottom: 8px;
+}

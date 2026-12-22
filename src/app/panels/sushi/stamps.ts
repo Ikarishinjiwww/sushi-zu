@@ -94,7 +94,7 @@ export const STAMPS: StampDef[] = [
     w: 24,
     h: 24,
     body: `<path d="M12 4.4L11.8 13.6"/>${dot(11.8, 18.6, 1.7)}`,
-    tint: 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z',
+    tint: 'M4.6 13a8.6 8.6 0 1 0 17.2 0a8.6 8.6 0 1 0 -17.2 0Z',
   },
   {
     id: 'question',
@@ -103,7 +103,7 @@ export const STAMPS: StampDef[] = [
     w: 24,
     h: 24,
     body: `<path d="M8.2 8.6C8.4 6 10 4.4 12.2 4.4C14.5 4.4 16 6 16 8C16 10.8 12.3 11.2 12.2 14"/>${dot(12.2, 18.6, 1.7)}`,
-    tint: 'M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z',
+    tint: 'M4.6 13a8.6 8.6 0 1 0 17.2 0a8.6 8.6 0 1 0 -17.2 0Z',
   },
   // ───── かこむ・ひく ─────
   {
@@ -112,7 +112,7 @@ export const STAMPS: StampDef[] = [
     group: 'frame',
     w: 40,
     h: 24,
-    body: '<path d="M29.2 4.6C19.4 1.6 4.4 4.2 3 11.4C1.8 18.2 11.4 21.4 20.6 21C30.6 20.6 37.6 16.8 37 11.4C36.5 6.4 29.4 3.2 18.6 3.6C15.8 3.7 13.4 4.1 11.4 4.7"/>',
+    body: '<path d="M30.4 5.2C20.6 1.8 4.6 4.4 3 11.6C1.6 18.4 11.4 21.4 20.6 21C30.6 20.6 37.6 16.6 37 11.2C36.4 5.8 28.6 3.4 19.6 3.6C15.6 3.7 12.2 2.9 9.6 1.6"/>',
   },
   {
     id: 'oval',
@@ -138,7 +138,7 @@ export const STAMPS: StampDef[] = [
     w: 48,
     h: 12,
     back: true,
-    body: '<path d="M3.4 3.6C15 2.6 31 2.4 45.2 3.1L44.4 9.2C31 8.8 16 9.2 2.6 10.3Z" fill="currentColor" fill-opacity="0.38" stroke="none"/>',
+    body: '<path d="M4.2 3.4C16 2.4 31 2.2 45.6 2.9L44.6 6.2L45 9.1C31 8.6 16.4 9 2.4 10.2L3.4 6.8Z" fill="currentColor" fill-opacity="0.38" stroke="none"/>',
   },
   { id: 'brackets', label: 'かっこ', group: 'frame', w: 32, h: 24, body: '<path d="M9.5 3H3.5V10"/><path d="M22.5 21H28.5V14"/>' },
   {

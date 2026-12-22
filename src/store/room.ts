@@ -112,6 +112,8 @@ const SCOPE_OF: Record<HistoryEntry['kind'], DesignKey[]> = {
 export const HISTORY_MERGE_MS = 10_000;
 /** これより長く履歴が増えていなければ、入ったときに「作業の前」を自動保存する */
 export const WORK_GAP_MS = 30 * 60_000;
+/** だれがどのタブにいるかを書く間隔の下限 */
+export const PRESENCE_MS = 300;
 /** 履歴に出すブロックの名前（内容包の見出しを渡されなかったとき） */
 const BLOCK_NAME: Record<BlockId, string> = {
   title: 'タイトル',
@@ -271,6 +273,15 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     }, ms);
     timers.add(t);
   };
+  /** later と同じ（片づけで止まる）。止めたいときのために id を返す */
+  const later2 = (ms: number, fn: () => void): ReturnType<typeof setTimeout> => {
+    const t = setTimeout(() => {
+      timers.delete(t);
+      if (!destroyed) safe(fn);
+    }, ms);
+    timers.add(t);
+    return t;
+  };
 
   // ───── 状態 ─────
   const lastError = signal<string | null>(null);
@@ -315,14 +326,36 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
   // つないだスマホ（owner のある人）は、メンバーに数えない（人数・投票・♡・並べる所が、ぜんぶそのまま正しくなる）
   const members = computed(() => allMembers.value.filter((m) => !m.owner));
   const companions = computed(() => allMembers.value.filter((m) => !!m.owner));
-  /** だれがどのタブにいるか（自分も入る。つないだスマホは入れない） */
+  /** setPresence で最後に頼まれたタブ（入る前に呼ばれた分も、ここに残す） */
+  let wantTab: MissionId | undefined;
+  const presenceTick = signal(0);
+  /** だれがどのタブにいるか（自分も入る。つないだスマホは入れない）。自分の行は、頼まれたタブをすぐ出す */
   const presence = computed(() => {
+    void presenceTick.value;
     const out: Record<string, { tab?: MissionId }> = {};
     for (const m of members.value) out[m.uid] = m.tab ? { tab: m.tab } : {};
     const mine = joined.value;
-    if (mine && !mine.owner) out[uid] = mine.tab ? { tab: mine.tab } : {};
+    if (!mine?.owner && (mine || out[uid])) {
+      const t = wantTab ?? mine?.tab;
+      out[uid] = t ? { tab: t } : {};
+    }
     return out;
   });
+  // 300ms より細かくは書かない。続けて呼ばれたら、最後の 1 つを必ず書く（間引きで最後が落ちない）
+  let presenceLast = 0;
+  let presenceTimer: ReturnType<typeof setTimeout> | null = null;
+  function writePresence(): void {
+    presenceTimer = null;
+    if (destroyed) return;
+    presenceLast = Date.now();
+    void wSet(`${P.member(uid)}/tab`, wantTab ?? null);
+  }
+  function schedulePresence(): void {
+    if (presenceTimer !== null) return;
+    const wait = PRESENCE_MS - (Date.now() - presenceLast);
+    if (wait <= 0) writePresence();
+    else presenceTimer = later2(wait, writePresence);
+  }
   /** このタブが、だれかのつないだスマホか */
   const isCompanion = (): boolean => !!joined.peek()?.owner;
   const assets = computed(() => Object.values(assetsMap.value).sort(byNewest));
@@ -1432,7 +1465,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       // つないだスマホとして入る（持ち主のカメラ）。自分を指す・形のおかしい owner は無視して、ふつうのメンバー
       if (isUid(p.owner) && p.owner !== uid) m.owner = p.owner;
       // 入り直し（名前を変えて join し直す）でも、いま開いているタブは残す
-      const tab0 = joined.peek()?.tab;
+      const tab0 = wantTab ?? joined.peek()?.tab;
       if (tab0 && !m.owner) m.tab = tab0;
       joined.value = m;
       ax.removeOnDisconnect(P.member(uid));
@@ -1723,16 +1756,21 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
 
     setPresence(p: { tab?: MissionId }) {
       safe(() => {
-        const cur = joined.peek();
-        if (destroyed || !cur || cur.owner) return;
+        if (destroyed) return;
         const tab = p && isMissionId(p.tab) ? p.tab : undefined;
-        if (cur.tab === tab) return;
-        const nextMe: Member = { ...cur };
-        if (tab) nextMe.tab = tab;
-        else delete nextMe.tab;
-        joined.value = nextMe;
-        // 300ms より細かくは書かない（タブを続けて押しても、最後の 1 つだけ）
-        throttled('presence', true, () => void wSet(`${P.member(uid)}/tab`, joined.peek()?.tab ?? null));
+        // 入る前に呼ばれても覚えておき、入ったときに書く（P は、入ったあとと、タブを替えるたびに呼ぶ）
+        wantTab = tab;
+        presenceTick.value += 1;
+        const cur = joined.peek();
+        if (cur?.owner) return;
+        if (cur && cur.tab !== tab) {
+          const nextMe: Member = { ...cur };
+          if (tab) nextMe.tab = tab;
+          else delete nextMe.tab;
+          joined.value = nextMe;
+        }
+        // 入っている（このタブで join した、か、データベースに自分の記録がある）ときだけ書く
+        if (cur || membersMap.peek()[uid]) schedulePresence();
       });
     },
 

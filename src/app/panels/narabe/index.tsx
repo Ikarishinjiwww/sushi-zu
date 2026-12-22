@@ -25,6 +25,7 @@ import { guideFor, isOrientationDecided, orientationOutlook, reportOrientationFi
 import type { Outlook } from '../../guide/index.ts';
 import { DENSITY, FIGURE_STEP, bodyMm, densityText, figureStepper, figureText, fitTolerance, growCandidate, overflowCm, round2, snapTo } from './fix.ts';
 import { FitPlanView, useFitPlan } from './FitPlan.tsx';
+import { LayoutTypes } from './LayoutTypes.tsx';
 import { applyPresetWith, planFor } from './plan.ts';
 import { decideHooks } from '../../guide/voteTrial.ts';
 import type { FitKnobs } from '../../../poster/fitplan.ts';
@@ -614,11 +615,13 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
         )}
       </PanelSection>
 
+      <LayoutTypes ctx={ctx} />
+
       <PanelSection title="ブロックを動かす・大きさを変える">
         <ul class={s.howto} data-guide="blocks-howto" data-testid="blocks-howto">
           {(
             [
-              ['move', 'ブロックをつかんで、好きな場所へ動かせます'],
+              ['move', 'ブロックをつかんで、好きな場所へ動かせます。ほかのブロックの上に落とすと、入れ替わります'],
               ['width', '左右のふちを引くと、幅が変わります'],
               ['size', '角を引くと、そのブロックの文字が大きく・小さくなります'],
             ] as const

@@ -18,6 +18,8 @@ import { Button, Dialog, Icon, Stage, StageControls, ToastStack, TryBar, cx, typ
 import { sharedMetrics } from '../guide/facts.ts';
 import { overflowCm } from '../panels/narabe/fix.ts';
 import { runFitFromNudge } from '../room/overflow.ts';
+import { undoMine } from '../room/undoMark.ts';
+import { planFor, planKey } from '../panels/narabe/plan.ts';
 import { SinceLast } from '../room/SinceLast.tsx';
 import type { AppContextX, ToastX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
@@ -388,6 +390,26 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   // その右に、どのタブでも「用紙に収まっているか」（レイアウトのパネルと同じ測りもの）
   const fitM = sharedMetrics(ctx);
   const fitOver = fitM && fitM.fontsReady && Number.isFinite(fitM.overflowY) ? fitM.overflowY : null;
+  // はみ出しているとき、自動調整で収まるかを先に調べる。収まらないと分かっていて、いちばん新しい変更が自分のものなら、札のボタンは〔元に戻す〕
+  const [noFit, setNoFit] = useState<string | null>(null);
+  const designNow = store.design.value;
+  const fitKey = fitOver !== null && fitOver > 0 ? planKey(designNow) : '';
+  useEffect(() => {
+    if (!fitKey || !store.canEdit.peek()) return;
+    let alive = true;
+    const t = setTimeout(() => {
+      void planFor(ctx, store.design.peek()).then((plan) => {
+        if (!alive) return;
+        setNoFit(plan && plan.fits && plan.changes.length > 0 ? null : fitKey);
+      });
+    }, 600);
+    return () => {
+      alive = false;
+      clearTimeout(t);
+    };
+  }, [fitKey]);
+  const topMine = store.history.value[0]?.by === store.uid;
+  const fitUndo = !!fitKey && noFit === fitKey && topMine;
   const textNote = (
     <div class={s.stageChips}>
       <p class={s.textSource} data-testid="text-source" data-source={source === 'dummy' ? 'sample' : 'real'}>
@@ -399,9 +421,22 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
           <Icon name={fitOver > 0 ? 'alert' : 'check'} size={14} stroke={2.6} />
           {fitOver > 0 ? `${overflowCm(fitOver).toFixed(1)}cm はみ出しています` : '用紙に収まっています'}
           {fitOver > 0 && store.canEdit.value && (
-            <button type="button" class={s.fitChipBtn} onClick={() => void runFitFromNudge(ctx)} data-testid="fit-chip-fix">
-              自動調整
-            </button>
+            fitUndo ? (
+              <button
+                type="button"
+                class={s.fitChipBtn}
+                onClick={() => {
+                  if (!undoMine(store)) ctx.toast({ text: '元に戻せる操作がありません', tone: 'info', ttl: 3000 });
+                }}
+                data-testid="fit-chip-undo"
+              >
+                元に戻す
+              </button>
+            ) : (
+              <button type="button" class={s.fitChipBtn} onClick={() => void runFitFromNudge(ctx)} data-testid="fit-chip-fix">
+                自動調整
+              </button>
+            )
           )}
         </p>
       )}

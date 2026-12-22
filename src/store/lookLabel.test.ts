@@ -21,6 +21,13 @@ describe('lookHistoryLabel ↔ lookHistoryKind', () => {
     expect(lookHistoryLabel('style', '', 'プレーン')).toBe('スタイルを「プレーン」に変更');
   });
 
+  it('部分だけ変えた言い方は、そのまま。種類は null（部分の調整）', () => {
+    expect(lookHistoryLabel('style', '見出しの色を変更')).toBe('見出しの色を変更');
+    expect(lookHistoryLabel('style', '本文のフォントと文字サイズを変更')).toBe('本文のフォントと文字サイズを変更');
+    expect(lookHistoryKind('見出しの色を変更')).toBeNull();
+    expect(lookHistoryLabel('style', 'プレーン＋')).toBe('スタイルを「プレーン＋」に変更');
+  });
+
   it('部分ごとの調整・ほかの履歴・古い言い方', () => {
     expect(lookHistoryKind('タイトルの色を変更')).toBeNull();
     expect(lookHistoryKind('レイアウトを「横」に変更')).toBeNull();

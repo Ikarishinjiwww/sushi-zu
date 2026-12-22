@@ -63,8 +63,9 @@ const TATE_ZU_CHUO: LayoutNode = {
 };
 
 /**
- * 横・図が左・大きく: 図とまとめを左の 6 割に上から下まで。文章は右に 2 列（1・2・4 | 5・6・謝辞）。
- * ひと目で「3 段」とちがうと分かる形（ならびを変えられることに気づくための型。作り直し 2）。
+ * 横・図が左: 「3 段」と同じ量の入れ物を、図とまとめを左いっぱいに出して並べかえたもの（左に図、右に 1・2 の列と 4・5・6 の列）。
+ * ひと目で「3 段」とちがうと分かり、見本の内容（本物と同じ文字数）でも同じ文字の大きさで収まる（作り直し 2）。
+ * 図が上・文章が下の形は、図の高さに文章の高さが足されるので、見本の内容では 0.85 でも入らなかった（測った: 104〜306px はみ出す）。
  */
 const YOKO_ZU_HIDARI: LayoutNode = {
   id: 'root',
@@ -75,7 +76,7 @@ const YOKO_ZU_HIDARI: LayoutNode = {
     {
       id: 'main',
       dir: 'row',
-      weights: [2460, 840, 840],
+      weights: [2380, 880, 880],
       children: [
         {
           id: 'fig',
@@ -83,60 +84,35 @@ const YOKO_ZU_HIDARI: LayoutNode = {
           weights: [1, 1],
           children: [
             { block: 'kekka' },
-            { id: 'matome', dir: 'row', weights: [1, 1.2], children: [{ block: 'dokomade' }, { block: 'chuumoku' }] },
+            { id: 'matome', dir: 'row', weights: [1036, 1284], children: [{ block: 'dokomade' }, { block: 'chuumoku' }] },
           ],
         },
-        { id: 'colA', dir: 'col', weights: [1, 1, 1], children: [{ block: 'toi' }, { block: 'houhou' }, { block: 'kousatsu' }] },
-        { id: 'colB', dir: 'col', weights: [1, 1, 1], children: [{ block: 'genkai' }, { block: 'anata' }, { block: 'shaji' }] },
+        { id: 'left', dir: 'col', weights: [1, 1], children: [{ block: 'toi' }, { block: 'houhou' }] },
+        { id: 'right', dir: 'col', weights: [1, 1, 1], children: [{ block: 'kousatsu' }, { block: 'genkai' }, { block: 'anata' }] },
       ],
-    },
-    { block: 'refs' },
-  ],
-};
-
-/**
- * 横・図が上: 図を上に大きく（右にまとめ 2 つ）。文章は下に横 5 つ（1・2・4・5・6）、いちばん下に文献と謝辞。
- */
-const YOKO_ZU_UE: LayoutNode = {
-  id: 'root',
-  dir: 'col',
-  weights: [1, 1, 1, 1],
-  children: [
-    { block: 'title' },
-    {
-      id: 'top',
-      dir: 'row',
-      weights: [2680, 1460],
-      children: [{ block: 'kekka' }, { id: 'matome', dir: 'col', weights: [1, 1], children: [{ block: 'dokomade' }, { block: 'chuumoku' }] }],
-    },
-    {
-      id: 'texts',
-      dir: 'row',
-      weights: [1, 1, 1, 1, 1],
-      children: [{ block: 'toi' }, { block: 'houhou' }, { block: 'kousatsu' }, { block: 'genkai' }, { block: 'anata' }],
     },
     { id: 'foot', dir: 'row', weights: [3444, 760], children: [{ block: 'refs' }, { block: 'shaji' }] },
   ],
 };
 
 /**
- * 縦・2段: 図を上に用紙の幅いっぱい。その下に 2 列（左 1・2・まとめ | 右 4・5・6・謝辞）、いちばん下に文献。
+ * 縦・図が上: タイトルのすぐ下に図とまとめ。その下に 1・2、4・5・6、文献（「図が中央」と同じ入れ物の並べかえ）。
+ * 縦で図の下に 2 列にする形は、見本の内容では 0.85 でも入らなかった（98〜257px はみ出す）。
  */
-const TATE_2DAN: LayoutNode = {
+const TATE_ZU_UE: LayoutNode = {
   id: 'root',
   dir: 'col',
-  weights: [1, 1, 1, 1],
+  weights: [1, 1, 1, 1, 1, 1],
   children: [
     { block: 'title' },
     { block: 'kekka' },
+    { id: 'matome', dir: 'row', weights: [1292, 1600], children: [{ block: 'dokomade' }, { block: 'chuumoku' }] },
+    { id: 'top', dir: 'row', weights: [1, 1], children: [{ block: 'toi' }, { block: 'houhou' }] },
     {
-      id: 'cols',
+      id: 'bottom',
       dir: 'row',
-      weights: [1, 1],
-      children: [
-        { id: 'colL', dir: 'col', weights: [1, 1, 1, 1], children: [{ block: 'toi' }, { block: 'houhou' }, { block: 'dokomade' }, { block: 'chuumoku' }] },
-        { id: 'colR', dir: 'col', weights: [1, 1, 1, 1], children: [{ block: 'kousatsu' }, { block: 'genkai' }, { block: 'anata' }, { block: 'shaji' }] },
-      ],
+      weights: [1.3, 1, 1],
+      children: [{ block: 'kousatsu' }, { block: 'genkai' }, { id: 'side', dir: 'col', weights: [1, 1], children: [{ block: 'anata' }, { block: 'shaji' }] }],
     },
     { block: 'refs' },
   ],
@@ -174,21 +150,12 @@ export const LAYOUT_PRESETS: LayoutPreset[] = [
     figure: { maxScale: 1.3 },
   },
   {
-    id: 'yoko-zu-ue',
-    name: '横・図が上',
-    hint: '図を上に大きく。文章は下に横並び',
-    orientation: 'landscape',
-    layout: YOKO_ZU_UE,
-    type: { scale: 1 },
-    figure: { maxScale: 1 },
-  },
-  {
-    id: 'tate-2dan',
-    name: '縦・2段',
-    hint: '図の下に、文章を2列',
+    id: 'tate-zu-ue',
+    name: '縦・図が上',
+    hint: 'タイトルのすぐ下に図。文章はその下',
     orientation: 'portrait',
-    layout: TATE_2DAN,
-    type: { scale: 0.9 },
+    layout: TATE_ZU_UE,
+    type: { scale: 0.85 },
     figure: { maxScale: 1 },
   },
 ];

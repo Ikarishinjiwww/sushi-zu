@@ -34,7 +34,7 @@ import {
   stickerToBox,
 } from './sticker.ts';
 import type { Box, Corner } from './sticker.ts';
-import { moveDivider, previewRects, shapeKey, validDrops } from './tree.ts';
+import { moveDivider, previewRects, shapeKey, swapBlocks, validDrops } from './tree.ts';
 import type { Drop, TreeEnv } from './tree.ts';
 import {
   centeredView,
@@ -87,6 +87,8 @@ export interface BlockDragView {
   preview: Partial<Record<BlockId, Rect>> | null;
   /** 置けるところが近くに無い */
   refused: boolean;
+  /** ほかのブロックのまんなかの上: 落とすと入れ替え（相手のブロックと、その四角。画面 px） */
+  swap: { block: BlockId; rect: SRect } | null;
 }
 
 export interface DividerView {
@@ -177,6 +179,9 @@ type Gesture =
       layoutKey: string;
       /** 当たりを作ったときの見え方（変わったら作りなおす） */
       zv: View;
+      /** 入れ替えられる相手と、入れ替えたあとの木 */
+      swaps: Map<BlockId, LayoutNode>;
+      swapWith: BlockId | null;
     }
   | { k: 'divider'; pid: number; split: string; gap: number; startTree: LayoutNode; x0: number; last: LayoutNode | null; layoutKey: string }
   | { k: 'sticker'; pid: number; sid: string; mode: 'move' | 'resize' | 'rotate'; corner: Corner | null; start: Box; startSticker: Sticker; grab: Pt; aspect: number }
@@ -1076,6 +1081,16 @@ export function createController(getProps: () => PosterEditorProps) {
     const e = env();
     const drops = validDrops(store().design.peek().layout, block, Object.fromEntries(Object.entries(m.blocks).map(([k, v]) => [k, v!.w])), e);
     const { zones, bars } = buildZones(drops, m);
+    // 入れ替えの相手（題字・図は、入れ替えると幅の下限を割りやすく、形も大きく変わるので的にしない）
+    const swaps = new Map<BlockId, LayoutNode>();
+    if (block !== 'title' && block !== 'kekka') {
+      const base = store().design.peek().layout;
+      for (const other of Object.keys(m.blocks) as BlockId[]) {
+        if (other === block || other === 'title' || other === 'kekka') continue;
+        const t = swapBlocks(base, block, other, e);
+        if (t) swaps.set(other, t);
+      }
+    }
     const grab = toPoster(g.x0, g.y0);
     const v = view.peek();
     const kTarget = Math.max(0.28, Math.min(1, 300 / (r.w * v.s), 230 / (r.h * v.s)));
@@ -1101,6 +1116,8 @@ export function createController(getProps: () => PosterEditorProps) {
       bg,
       layoutKey: layoutKey(),
       zv: view.peek(),
+      swaps,
+      swapWith: null,
     };
     gesture = gb;
     if (navigator.vibrate && g.type === 'touch') {
@@ -1208,12 +1225,28 @@ export function createController(getProps: () => PosterEditorProps) {
     const k = liftK(g);
     const gr = ghostRect(g, p, k);
     applyGhost(g, gr, k);
-    const z = pickZone(g.zones, p.x, p.y, g.zoneKey);
+    const m = metrics.peek();
+    // ほかのブロックのまんなか（ふちから 22% より内側）の上なら「入れ替え」。ふち・すき間は今までどおり「そこに入れる」
+    let swapB: BlockId | null = null;
+    if (m && g.swaps.size) {
+      const pp = toPoster(p.x, p.y);
+      for (const [id, r] of Object.entries(m.blocks) as [BlockId, Rect][]) {
+        if (!r || id === g.block || !g.swaps.has(id)) continue;
+        const ix = r.w * 0.22;
+        const iy = Math.min(r.h * 0.22, 260);
+        if (pp.x > r.x + ix && pp.x < r.x + r.w - ix && pp.y > r.y + iy && pp.y < r.y + r.h - iy) {
+          swapB = id;
+          break;
+        }
+      }
+    }
+    g.swapWith = swapB;
+    const z = swapB ? null : pickZone(g.zones, p.x, p.y, g.zoneKey);
     g.zoneKey = z ? z.key : null;
     const drop = z ? g.drops.find((d) => d.key === z.key) ?? null : null;
-    const m = metrics.peek();
     let preview: BlockDragView['preview'] = null;
-    if (drop && m) preview = previewRects(drop.tree, env(), m.blocks) as Partial<Record<BlockId, Rect>>;
+    if (swapB && m) preview = previewRects(g.swaps.get(swapB)!, env(), m.blocks) as Partial<Record<BlockId, Rect>>;
+    else if (drop && m) preview = previewRects(drop.tree, env(), m.blocks) as Partial<Record<BlockId, Rect>>;
     const bar = z ? g.bars.get(z.key) ?? null : null;
     // まわりの、ほかに置ける場所（うすく光らせる）
     const near: { d: number; seg: Seg; key: string }[] = [];
@@ -1236,7 +1269,8 @@ export function createController(getProps: () => PosterEditorProps) {
       zone: z && bar ? { key: z.key, bar } : null,
       near: near.slice(0, 10).map((n) => ({ key: n.key, bar: n.seg })),
       preview,
-      refused: !z,
+      refused: !z && !swapB,
+      swap: swapB && m?.blocks[swapB] ? { block: swapB, rect: sToScreen(m.blocks[swapB]!) } : null,
     };
     blockDrag.value = next;
     if (k !== g.kTarget) schedule();
@@ -1272,7 +1306,8 @@ export function createController(getProps: () => PosterEditorProps) {
 
   function endBlock(g: Extract<Gesture, { k: 'block' }>, commit: boolean) {
     gesture = { k: 'none' };
-    const drop = commit && g.zoneKey ? g.drops.find((d) => d.key === g.zoneKey) ?? null : null;
+    const swapTree = commit && g.swapWith ? g.swaps.get(g.swapWith) ?? null : null;
+    const drop = swapTree ? { tree: swapTree } : commit && g.zoneKey ? g.drops.find((d) => d.key === g.zoneKey) ?? null : null;
     const p = pointers.get(g.pid);
     const k = liftK(g);
     const last = blockDrag.peek()?.ghost;

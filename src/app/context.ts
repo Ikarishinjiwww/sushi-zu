@@ -280,6 +280,8 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
       }
       // 入る前（メンバーの記録がまだ無い）に書いても残らないので、入ったときにもう一度書く
       if (!store.me.value) return;
+      // つなぎ直したあとにも書き直す（切断で消えるので）
+      if (store.status.value !== 'online') return;
       try {
         store.setPresence?.({ tab: p });
       } catch {

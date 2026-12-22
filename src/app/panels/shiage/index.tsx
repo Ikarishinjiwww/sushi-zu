@@ -12,7 +12,7 @@ import type { DesignState } from '../../../contracts/design.ts';
 import type { ViewDistance } from '../../../contracts/poster.ts';
 import type { Snapshot } from '../../../contracts/room.ts';
 import { rasterize, thumbUrl } from '../../../poster/index.ts';
-import { Avatar, Button, Dialog, Icon, IconButton, PanelSection, PanelShell, Segmented, Spinner, TabAbilities, TextField, countChars, sushiSrc } from '../../../ui/index.ts';
+import { Avatar, Button, Dialog, Icon, IconButton, PanelSection, PanelShell, Segmented, Spinner, TabAbilities, TextField, countChars, flashGuide, sushiSrc } from '../../../ui/index.ts';
 import { useThumb } from '../../ask/preview.tsx';
 import type { AppContextX } from '../../context.ts';
 import { isTitleDecided } from '../../guide/facts.ts';
@@ -90,7 +90,18 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
     store.setLocked(true);
   };
   // 「!」が残っているときだけ、完成にする前に 1 回たずねる（残っていなければ、今までどおりすぐ）
-  const left = checksLeft(rows, isHost) ?? 0;
+  const leftRaw = checksLeft(rows, isHost);
+  const left = leftRaw ?? 0;
+  const checksDone = leftRaw !== null;
+  const savedN = store.snapshots.value.filter((x) => !x.auto).length;
+  // たたんだまとまりのうち、開いているもの（1 つだけ）。「このタブでできること」の行・確認の窓からも開く
+  const [fold, setFold] = useState<FoldId | null>(null);
+  const toggle = (id: FoldId) => setFold((f) => (f === id ? null : id));
+  const openFold = (id: FoldId) => {
+    setFold(id);
+    // 開いてから、そこへ動いて光らせる
+    setTimeout(() => flashGuide(id === 'checks' ? 'checks' : id === 'save' ? 'save' : 'cvd'), 60);
+  };
   const [askFinish, setAskFinish] = useState(false);
   const pressFinish = () => {
     if (left > 0) setAskFinish(true);
@@ -99,7 +110,9 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
 
   const primary = isHost ? (
     locked ? (
+      // 完成のあと: いちばん下に〔PDFを作成〕（ホストの最後の 1 手）。ロックの解除は、その下に小さく
       <div class={s.hostFoot}>
+        <PdfButton ctx={ctx} problems={problems} variant="primary" />
         <Button size="sm" variant="quiet" icon="lock" onClick={() => store.setLocked(false)} data-testid="shiage-unlock">
           ロックを解除
         </Button>
@@ -121,13 +134,13 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
       // 完成したあとは、完成の 1 行と、すぐ押せる「記念の画像を保存」「PDFを作成」。それまでは「いまやること」は出さない（タブは順番に進むものではないため）
       guide={
         locked ? (
-          <FinishedCard ctx={ctx} problems={problems} isHost={isHost} />
+          <FinishedCard ctx={ctx} />
         ) : (
           <TabAbilities
             items={[
               { id: 'distance', icon: 'eye', text: '離れて見る', sub: '3mや1.5mから読めるか', target: 'distance' },
-              { id: 'checks', icon: 'check', text: 'チェックを見る', sub: 'はみ出し・文字の大きさ', target: 'checks' },
-              { id: 'save', icon: 'save', text: '保存する', sub: 'いまのデザインに名前を付けて', target: 'save' },
+              { id: 'checks', icon: 'check', text: 'チェックを見る', sub: 'はみ出し・文字の大きさ', onClick: () => openFold('checks') },
+              { id: 'save', icon: 'save', text: '保存する', sub: 'いまのデザインに名前を付けて', onClick: () => openFold('save') },
             ]}
           />
         )
@@ -136,10 +149,24 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
       primaryNote={isHost && !locked ? '保存して、編集をロックします' : undefined}
       data-testid="panel-shiage"
     >
+      {/* 最初に目に入るのは「離れて見る」（押すとすぐ結果が見える）。チェック・保存・色覚は、たたんで下へ */}
       <DistanceSection ctx={ctx} />
-      <ChecksSection ctx={ctx} rows={rows} isHost={isHost} />
-      <CvdSection ctx={ctx} />
-      <SaveSection ctx={ctx} />
+      <Fold
+        id="checks"
+        title="チェック"
+        note={left > 0 ? `あと${left}件` : left === 0 && checksDone ? 'すべてOK' : undefined}
+        warn={left > 0}
+        open={fold === 'checks'}
+        onToggle={toggle}
+      >
+        <ChecksSection ctx={ctx} rows={rows} isHost={isHost} />
+      </Fold>
+      <Fold id="save" title="保存したデザイン" note={savedN > 0 ? `${savedN}件` : undefined} open={fold === 'save'} onToggle={toggle}>
+        <SaveSection ctx={ctx} />
+      </Fold>
+      <Fold id="cvd" title="色覚シミュレーション" note={ctx.cvd.value ? '表示中' : undefined} open={fold === 'cvd'} onToggle={toggle}>
+        <CvdSection ctx={ctx} />
+      </Fold>
       <div class={s.files}>
         <ProjectControls ctx={ctx} testid="shiage-project" linkClass={s.link} />
       </div>
@@ -154,7 +181,7 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
               variant="quiet"
               onClick={() => {
                 setAskFinish(false);
-                document.querySelector('[data-guide=checks]')?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+                openFold('checks');
               }}
               data-testid="finish-see-checks"
             >
@@ -177,6 +204,22 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
     </PanelShell>
   );
 };
+
+type FoldId = 'checks' | 'save' | 'cvd';
+
+/** たたんだまとまり（見出しの行を押すと開く。中身は今までの PanelSection のまま） */
+function Fold({ id, title, note, warn, open, onToggle, children }: { id: FoldId; title: string; note?: string; warn?: boolean; open: boolean; onToggle: (id: FoldId) => void; children: preact.ComponentChildren }) {
+  return (
+    <div class={s.fold} data-open={open ? 'true' : 'false'} data-fold={id}>
+      <button type="button" class={s.foldHead} aria-expanded={open ? 'true' : 'false'} onClick={() => onToggle(id)} data-testid={`fold-${id}`}>
+        <span class={s.foldTitle}>{title}</span>
+        {note && <span class={warn ? `${s.foldNote} ${s.foldWarn}` : s.foldNote}>{note}</span>}
+        <Icon name="chevronDown" size={18} class={open ? s.turned : undefined} />
+      </button>
+      {open && <div class={s.foldBody}>{children}</div>}
+    </div>
+  );
+}
 
 function DistanceSection({ ctx }: { ctx: AppContextX }) {
   const d = ctx.distance.value;
@@ -205,7 +248,7 @@ function DistanceSection({ ctx }: { ctx: AppContextX }) {
 function CvdSection({ ctx }: { ctx: AppContextX }) {
   const v = ctx.cvd.value;
   return (
-    <PanelSection title="色覚シミュレーション">
+    <PanelSection>
       <div data-testid="cvd" class={s.seg}>
         <Segmented<'none' | 'p' | 'd'>
           block
@@ -232,9 +275,8 @@ function ChecksSection({ ctx, rows: all, isHost }: { ctx: AppContextX; rows: Che
   const bad = rows.filter((r) => r.state !== 'ok');
   const good = rows.filter((r) => r.state === 'ok');
   const [openGood, setOpenGood] = useState(false);
-  const left = checksLeft(all, isHost);
   return (
-    <PanelSection title="チェック" note={left !== null && left > 0 ? `あと${left}件` : left === 0 ? 'すべてOK' : undefined}>
+    <PanelSection>
       <div data-guide="checks" class={s.checksWrap}>
         {trying && (
           <p class={s.tryNote} data-testid="checks-trying">
@@ -324,7 +366,7 @@ function SaveSection({ ctx }: { ctx: AppContextX }) {
   };
   const now = store.now();
   return (
-    <PanelSection title="保存したデザイン" note={named.length > 0 ? `${named.length}件` : undefined}>
+    <PanelSection>
       {/* ロック中は、保存の欄を出さない（押せない欄を見せない。下に理由の 1 行） */}
       <div class={s.saveRow} data-testid="snap-form" data-guide="save" hidden={!canEdit}>
         <TextField
@@ -482,7 +524,7 @@ function firstDesign(ctx: AppContextX): DesignState | null {
   }
 }
 
-function FinishedCard({ ctx, problems, isHost }: { ctx: AppContextX; problems: string[]; isHost: boolean }) {
+function FinishedCard({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
   const [busy, setBusy] = useState(false);
   const [compare, setCompare] = useState(false);
@@ -521,16 +563,11 @@ function FinishedCard({ ctx, problems, isHost }: { ctx: AppContextX; problems: s
         </span>
         完成しました！ おつかれさまでした
       </p>
-      {isHost && (
-        <div class={s.mementoRow}>
-          <PdfButton ctx={ctx} problems={problems} variant="primary" block={false} />
-        </div>
-      )}
       {/* 何が保存されるかが分かるように、小さい見本（ポスター + メンバーのアイコン）を添える */}
       <div class={s.mementoSave}>
         <MementoMini ctx={ctx} />
         <span class={s.mementoSaveText}>
-          <Button variant={isHost ? 'plain' : 'primary'} icon="download" busy={busy} onClick={() => void save()} data-testid="memento-save">
+          <Button variant="plain" icon="download" busy={busy} onClick={() => void save()} data-testid="memento-save">
             記念の画像を保存
           </Button>
           <span class={s.mementoNote}>ポスターとメンバーのアイコンが入った1枚</span>

@@ -60,6 +60,23 @@ describe('setBlockScale・setPresence', () => {
   });
 });
 
+describe('setPresence: 入る前・続けて呼んだとき', () => {
+  it('入る前に呼んだタブは、入ったときに書く。続けて呼んだら、最後の 1 つが必ず届く。自分の行はすぐ変わる', async () => {
+    const p = await party(1, { join: false });
+    const [h, g] = p.all;
+    await h.join({ name: 'あお', avatar: 'maguro', device: 'pc' });
+    g.setPresence({ tab: 'narabe' });
+    await g.join({ name: 'き', avatar: 'tamago', device: 'pc' });
+    await p.settle(50);
+    expect(h.presence.value[g.uid]).toEqual({ tab: 'narabe' });
+    for (const t of ['funiki', 'sushi', 'shiage', 'daimoku'] as const) g.setPresence({ tab: t });
+    expect(g.presence.value[g.uid]).toEqual({ tab: 'daimoku' });
+    await p.settle(450);
+    expect(h.presence.value[g.uid]).toEqual({ tab: 'daimoku' });
+    p.destroy();
+  });
+});
+
 describe('作業の前の自動保存', () => {
   it('いちばん新しい履歴が 30 分より前なら、入ったときに 1 つだけ保存する', async () => {
     const p = await party(2, { join: false });

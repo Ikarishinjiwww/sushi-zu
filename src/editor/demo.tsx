@@ -50,6 +50,8 @@ const picked = signal<PickedPart | null>(null);
 const selected = signal<string | null>(null);
 const handle = signal<PosterEditorHandleX | null>(null);
 const mounted = signal(true);
+const afford = signal(q.get('afford') === '1');
+const slotHints = signal(q.get('slots') === '1');
 
 // ── 見本の絵（コードで描いた PNG）
 function drawPng(w: number, h: number, paint: (c: CanvasRenderingContext2D) => void): string {
@@ -147,6 +149,8 @@ void boot();
 declare global {
   interface Window {
     __editor: {
+      afford: typeof afford;
+      slotHints: typeof slotHints;
       handle: () => PosterEditorHandleX | null;
       store: RoomStoreX;
       tool: typeof tool;
@@ -161,7 +165,7 @@ declare global {
     };
   }
 }
-window.__editor = { handle: () => handle.peek(), store, tool, distance, preview, dragAsset, metrics, picked, selected, mounted, uid };
+window.__editor = { afford, slotHints, handle: () => handle.peek(), store, tool, distance, preview, dragAsset, metrics, picked, selected, mounted, uid };
 
 const bar: CSSProperties = {
   display: 'flex',
@@ -315,6 +319,10 @@ function App() {
               onSelect={(id) => (selected.value = id)}
               onPickPart={(p) => (picked.value = p)}
               pickedPart={picked.value?.part ?? null}
+              affordances={afford.value}
+              slotHints={slotHints.value}
+              onSlotPick={(slot) => console.log('slot', slot)}
+              onBlockStyle={(b) => console.log('blockStyle', b)}
             />
           ) : null}
         </Stage>

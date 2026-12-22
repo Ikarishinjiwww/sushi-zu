@@ -13,6 +13,8 @@ const NOUN: Record<LookWhat, string> = { style: 'スタイル', color: '色', fo
 
 const ORDER: LookWhat[] = ['style', 'color', 'font'];
 // 重ねてプレビューして 1 回で反映したときの文（「スタイル・色・フォントを変更（ゆうやけ／ミント色／スタンダード）」）
+/** 部分だけ変えた言い方（「見出しの色を変更」「本文のフォントと文字サイズを変更」）。lookHistoryKind では null（＝部分の調整） */
+export const PART_CHANGE_RE = /^[^「」]{1,12}の(?:色|フォント|文字サイズ|かたち)(?:と(?:色|フォント|文字サイズ|かたち))*を変更$/;
 const COMBO_RE = /^((?:スタイル|色|フォント)(?:・(?:スタイル|色|フォント))+)を変更（.*）$/;
 
 /**
@@ -34,6 +36,8 @@ export function lookComboLabel(parts: readonly { what: LookWhat; name: unknown }
 /** 名前は 16 字まで（履歴の一覧で 1 行に収める）。空なら fallback。lookComboLabel で作った文を名前に渡すと、その文のまま */
 export function lookHistoryLabel(what: LookWhat | undefined, name: unknown, fallback = ''): string {
   if (typeof name === 'string' && COMBO_RE.test(name)) return cleanText(name, 80);
+  // スタイルの「ここだけ変える」: 変えた部分と中身で言う（「見出しの色を変更」）。「スタイルを「プレーン＋」に変更」にしない
+  if (typeof name === 'string' && PART_CHANGE_RE.test(name.trim())) return cleanText(name, 40);
   const w: LookWhat = what === 'color' || what === 'font' ? what : 'style';
   return `${NOUN[w]}を「${cleanText(name, 16) || cleanText(fallback, 16) || '別のスタイル'}」に変更`;
 }
