@@ -6,8 +6,9 @@ import type { AiCard, AiOptions, AiRequest, AiRequestStatus, AiTarget } from '..
 import { REQUEST_TEXT_MAX } from '../contracts/ai.ts';
 import type { AssetData, AssetKind, AssetMeta } from '../contracts/assets.ts';
 import { ASSET_LIMITS } from '../contracts/assets.ts';
-import type { TitleVariantId } from '../contracts/content.ts';
-import { FIGURE_SCALE, SLOT_IDS, TYPE_SCALE, clampNum, sanitizeTheme } from '../contracts/design.ts';
+import { BLOCK_IDS } from '../contracts/content.ts';
+import type { BlockId, TitleVariantId } from '../contracts/content.ts';
+import { FIGURE_SCALE, SLOT_IDS, TYPE_SCALE, clampNum, normalizeBlockScale, sanitizeTheme } from '../contracts/design.ts';
 import type { SlotId, ThemeTokens } from '../contracts/design.ts';
 import { POSTER_PARTS } from '../contracts/poster.ts';
 import type { PosterPart } from '../contracts/poster.ts';
@@ -233,7 +234,7 @@ export function checkThumb(t: unknown): string | null {
 const STATUSES: AiRequestStatus[] = ['queued', 'working', 'done', 'error'];
 
 export function isAiTarget(v: unknown): v is AiTarget {
-  return v === 'theme' || v === 'sticker' || (typeof v === 'string' && (SLOT_IDS as string[]).includes(v));
+  return v === 'auto' || v === 'theme' || v === 'sticker' || (typeof v === 'string' && (SLOT_IDS as string[]).includes(v));
 }
 
 export function isPosterPart(v: unknown): v is PosterPart {
@@ -257,7 +258,9 @@ export function readAbout(v: unknown): AiRequest['about'] | undefined {
   if (typeof c.reqId === 'string' && c.reqId.length > 0 && c.reqId.length <= 64 && typeof c.index === 'number' && Number.isInteger(c.index) && c.index >= 0 && c.index <= 20) {
     out.card = { reqId: c.reqId, index: c.index };
   }
-  return out.part || out.assetId || out.card ? out : undefined;
+  // 選んだブロック（「このブロックについて」= 配置のたのみごと）
+  if (typeof a.block === 'string' && (BLOCK_IDS as string[]).includes(a.block)) out.block = a.block as BlockId;
+  return out.part || out.assetId || out.card || out.block ? out : undefined;
 }
 
 export function readRequest(id: string, v: unknown): AiRequest | null {
@@ -292,11 +295,34 @@ export function readCard(v: unknown, base: ThemeTokens): AiCard | null {
   const label = cleanText(c.label, 24);
   if (!label) return null;
   const hint = typeof c.hint === 'string' && c.hint ? cleanText(c.hint, 40) : undefined;
+  // アドバイスの返事のときの「なぜ」（気になった点）
+  const why = typeof c.why === 'string' && c.why ? cleanText(c.why, 80) : undefined;
   switch (c.kind) {
+    case 'arrange': {
+      const card: Extract<AiCard, { kind: 'arrange' }> = { kind: 'arrange', label };
+      if (hint) card.hint = hint;
+      if (why) card.why = why;
+      // ならべ方は文字列のまま（データベースで配列がこわれないように）。読めない JSON は落とす（使う側が normalizeLayout に通す）
+      if (typeof c.layout === 'string' && c.layout.length > 0 && c.layout.length <= 20000) {
+        try {
+          const l = JSON.parse(c.layout) as unknown;
+          if (l && typeof l === 'object' && !Array.isArray(l)) card.layout = c.layout;
+        } catch {
+          /* 落とす */
+        }
+      }
+      if (c.blockScale && typeof c.blockScale === 'object' && !Array.isArray(c.blockScale)) card.blockScale = normalizeBlockScale(c.blockScale) ?? {};
+      if (typeof c.typeScale === 'number' && Number.isFinite(c.typeScale)) card.typeScale = clampNum(c.typeScale, TYPE_SCALE.min, TYPE_SCALE.max, 1);
+      if (typeof c.figureMaxScale === 'number' && Number.isFinite(c.figureMaxScale)) card.figureMaxScale = clampNum(c.figureMaxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, FIGURE_SCALE.max);
+      // 何も変えない案は出さない
+      if (!card.layout && !card.blockScale && card.typeScale === undefined && card.figureMaxScale === undefined) return null;
+      return card;
+    }
     case 'theme': {
       if (!c.tokens || typeof c.tokens !== 'object') return null;
       const card: Extract<AiCard, { kind: 'theme' }> = { kind: 'theme', label, tokens: sanitizeTheme(c.tokens, base) };
       if (hint) card.hint = hint;
+      if (why) card.why = why;
       if (typeof c.typeScale === 'number' && Number.isFinite(c.typeScale)) card.typeScale = clampNum(c.typeScale, TYPE_SCALE.min, TYPE_SCALE.max, 1);
       if (typeof c.figureMaxScale === 'number' && Number.isFinite(c.figureMaxScale)) {
         card.figureMaxScale = clampNum(c.figureMaxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, FIGURE_SCALE.max);
@@ -313,8 +339,9 @@ export function readCard(v: unknown, base: ThemeTokens): AiCard | null {
     case 'choice': {
       const followText = str(c.followText, REQUEST_TEXT_MAX);
       if (!followText) return null;
-      const card: AiCard = { kind: 'choice', label, followText };
+      const card: Extract<AiCard, { kind: 'choice' }> = { kind: 'choice', label, followText };
       if (hint) card.hint = hint;
+      if (why) card.why = why;
       return card;
     }
     default:
@@ -333,6 +360,7 @@ export function readOptions(reqId: string, v: unknown, base: ThemeTokens = SHIRO
   }
   const out: AiOptions = { reqId, say: cleanText(o.say, 40), cards, at: num(o.at) };
   if (o.refused === true) out.refused = true;
+  if (o.advice === true) out.advice = true;
   return out;
 }
 

@@ -130,10 +130,10 @@ export function MissionBar({ current, viewing, done, onStep, isHost, sushi = 'ta
 // ───────── TabBar（5 つのタブ。作り直し 2） ─────────
 
 /** 上のバーのタブ（集合は無い）。だれでも・いつでも・どれからでも開ける */
-export const TAB_IDS: MissionId[] = ['lobby', 'daimoku', 'narabe', 'funiki', 'sushi', 'shiage'];
-/** タブの名前（'lobby' は「やること」。ほかは MISSIONS の名前） */
+export const TAB_IDS: MissionId[] = ['daimoku', 'narabe', 'funiki', 'sushi', 'shiage'];
+/** タブの名前（MISSIONS の名前） */
 export function tabName(id: MissionId): string {
-  return id === 'lobby' ? 'やること' : MISSIONS.find((x) => x.id === id)?.name ?? '';
+  return MISSIONS.find((x) => x.id === id)?.name ?? '';
 }
 
 export interface TabPerson {
@@ -150,7 +150,7 @@ export interface TabBarProps {
   people?: Partial<Record<MissionId, TabPerson[]>>;
   /** 小さい「決定」の印を付けるタブ（タイトルが決まっているとき） */
   decided?: MissionId[];
-  /** タブの名前の横の小さい数（「やること」の「3/7」） */
+  /** タブの名前の横の小さい札（使っていない。数で「これで終わり」に見せない） */
   counts?: Partial<Record<MissionId, string>>;
   /** 開いているタブのすし（ふつうは自分のアイコン） */
   sushi?: SushiAvatar;
@@ -158,7 +158,7 @@ export interface TabBarProps {
 }
 
 /**
- * 6 つのタブ（〔やること〕+ 5 つ）。押すと、自分の画面だけ右のパネルがそのタブになる。
+ * 5 つのタブ。押すと、自分の画面だけ右のパネルがそのタブになる。
  * ✓・「いまここ」・番号は出さない。開いているタブは、すしの絵 + 太字。タブの下に、そこにいるほかの人の小さいアイコン。
  */
 export function TabBar({ viewing, onTab, people, decided, counts, sushi = 'tamago', class: cls }: TabBarProps) {

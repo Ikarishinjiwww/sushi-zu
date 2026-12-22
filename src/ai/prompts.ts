@@ -12,6 +12,8 @@
  */
 import { BODY_FONT_IDS, FONT_IDS, THEME_ENUMS } from '../contracts/design.ts';
 import type { ThemeTokens } from '../contracts/design.ts';
+import type { BlockId } from '../contracts/content.ts';
+import { AUTO_ADVICE, AUTO_ARRANGE, AUTO_INTRO, AUTO_OUTPUT, AUTO_ROUTING, AUTO_TOUCH, AUTO_WORDS } from './prompts.auto.ts';
 
 /** 使う型番と強さ。ここ以外に書かない */
 export const READER = { model: 'claude-opus-5-6', effort: 'medium', maxTokens: 12000, apiVersion: '2023-06-01' } as const;
@@ -43,6 +45,8 @@ export interface LookProposal {
   label: string;
   /** 30字以内 */
   hint: string;
+  /** アドバイスのときの「気になった点」（40字で切る）。ほかは空 */
+  why?: string;
   tokens: ProposalTokens;
   /** 0 = 変えない */
   typeScale: number;
@@ -50,13 +54,36 @@ export interface LookProposal {
   figureMaxScale: number;
 }
 
+/** 配置の案（読みとり役の返事のまま。layout はかっこの書き方。"" = 今の木のまま） */
+export interface ArrangeProposal {
+  label: string;
+  hint: string;
+  why: string;
+  layout: string;
+  blockScale: { block: BlockId; scale: number }[];
+  /** 0 = 変えない */
+  typeScale: number;
+  /** 0 = 変えない */
+  figureMaxScale: number;
+}
+
+export type PlanKind = 'themes' | 'art' | 'arrange' | 'advice' | 'choices' | 'refuse';
+
+/** 足りない欄（arranges・order）を空で埋める（練習用の役・テストの手づくりの返事に） */
+export function fullPlan(p: Omit<DirectorPlan, 'arranges' | 'order'> & Partial<Pick<DirectorPlan, 'arranges' | 'order'>>): DirectorPlan {
+  return { ...p, arranges: p.arranges ?? [], order: p.order ?? [] };
+}
+
 export interface DirectorPlan {
-  kind: 'themes' | 'art' | 'choices' | 'refuse';
+  kind: PlanKind;
   /** 24字以内 */
   say: string;
   themes: LookProposal[];
   art: ArtJob[];
-  choices: { label: string; hint: string; followText: string }[];
+  arranges: ArrangeProposal[];
+  choices: { label: string; hint: string; why?: string; followText: string }[];
+  /** advice だけ: カードの順（"theme:0" / "arrange:1" / "choice:0"） */
+  order: string[];
 }
 
 type Schema = Record<string, unknown>;
@@ -85,15 +112,31 @@ export const TOKENS_SCHEMA: Schema = obj({
   density: num,
 });
 
+/** blockScale に書けるブロック（kekka は持たない） */
+export const SCALABLE_BLOCKS: BlockId[] = ['title', 'toi', 'houhou', 'dokomade', 'chuumoku', 'kousatsu', 'genkai', 'anata', 'refs', 'shaji'];
+
 export const PLAN_SCHEMA: Schema = obj({
-  kind: oneOf(['themes', 'art', 'choices', 'refuse']),
+  kind: oneOf(['themes', 'art', 'arrange', 'advice', 'choices', 'refuse']),
   say: str,
-  themes: { type: 'array', items: obj({ label: str, hint: str, tokens: TOKENS_SCHEMA, typeScale: num, figureMaxScale: num }) },
+  themes: { type: 'array', items: obj({ label: str, hint: str, why: str, tokens: TOKENS_SCHEMA, typeScale: num, figureMaxScale: num }) },
+  arranges: {
+    type: 'array',
+    items: obj({
+      label: str,
+      hint: str,
+      why: str,
+      layout: str,
+      blockScale: { type: 'array', items: obj({ block: oneOf(SCALABLE_BLOCKS), scale: num }) },
+      typeScale: num,
+      figureMaxScale: num,
+    }),
+  },
   art: {
     type: 'array',
     items: obj({ label: str, job: oneOf(['NEW', 'COMPANION', 'EDIT', 'FINISH']), subject: str, styleLabel: str, style: str, colors: str, notes: str }),
   },
-  choices: { type: 'array', items: obj({ label: str, hint: str, followText: str }) },
+  choices: { type: 'array', items: obj({ label: str, hint: str, why: str, followText: str }) },
+  order: { type: 'array', items: str },
 });
 
 // ───────────── 画風の持ち札（どれも実際に描かせて、目で確かめたもの） ─────────────
@@ -128,18 +171,16 @@ export const ART_REPERTOIRE: { id: string; label: string; group: ArtGroup; style
 
 // ───────────── 読みとり役（READER）の台本 ─────────────
 
-const READER_CORE = `You are the art direction studio behind a small design tool. Five university students (19–20, none of them designers) are deciding together, live in class, how their A0 research poster will look. Their group is called すしーず and sushi is their running motif. They type short everyday Japanese ("あったかい感じ", "見出しを目立たせたい", "まぐろのイラストがほしい"). You answer only with things they can see and tap — never with explanations, never with questions.
+const READER_CORE = `${AUTO_INTRO}
 
 # The standard you are held to
 
 The owner of this tool has a designer's eye. He rejected the previous version of this studio for one reason: monotony. Every look it proposed was a warm off-white sheet with an orange-red accent and a paper-craft texture; every illustration was a flat hand-drawn doodle. Tasteful, and all the same.
 What he wants is RANGE with CRAFT: proposals that differ the way the work of different designers differs — in lightness, in hue, in typographic voice, in structure — each one finished to a professional standard. If the three cards on screen could be mistaken for siblings, you have failed, however pretty each one is. If one of them looks crude, you have failed too.
 
-# What you can and cannot touch
+${AUTO_TOUCH}
 
-You can propose (1) the poster's look, as a set of theme tokens (optionally with a text-size step), and (2) illustrations, as jobs for an illustrator. That is all.
-You cannot change the poster's wording, add or remove text, or move blocks. If they ask for that, answer with kind "refuse": one friendly sentence in \`say\` (「文章はここでは変更できません」) and two or three \`choices\` of things you can do instead.
-Never ask a question back. If a request could mean two quite different things, show the readings as \`choices\` (kind "choices") — but only when three proposals could not cover them. When in doubt, let the three proposals cover the readings.
+${AUTO_ROUTING}
 
 # The poster
 
@@ -228,7 +269,7 @@ Rules of range:
 8. Voices should feel spoken (klee, yusei, shippori-antique; marker, bubble or tape) — and stay effortless to read.
 9. Before you answer, picture each look printed two metres wide: a clear hierarchy (title → headings → body), nothing shouting that should whisper, nothing crude, nothing you would be embarrassed to hang.
 
-# How to answer a look request (target "theme")
+# How to answer with looks (kind "themes")
 
 Return kind "themes" with **exactly three** proposals — never one or two. Each has \`label\`, \`hint\`, complete \`tokens\`, and the two size fields.
 - A broad wish ("あったかい感じ", "かっこよく", "ポップに") → three different designers, as above.
@@ -238,7 +279,7 @@ Return kind "themes" with **exactly three** proposals — never one or two. Each
 - Empty text ("おまかせ") → look at the current look as a critical art director and offer three improvements of it, each fixing or sharpening one thing, with the reason in \`hint\`. Do not replace their look with a different one.
 When a picture labelled as the current poster is attached, look at it first. It is rendered with placeholder text. Judge balance, hierarchy and colour from what you actually see, not only from the tokens.
 
-# How to answer a picture request (target "sticker" or a slot)
+# How to answer with pictures (kind "art")
 
 Return kind "art" with jobs for the illustrator (a different artist, who can work at specialist level in any style: brief them in English, concretely).
 Each job: \`label\` (Japanese, ≤ 10 characters, shown on the card: 「まぐろ」), \`job\` ("NEW" | "COMPANION" | "EDIT" | "FINISH"), \`subject\` (what to draw, precisely: the object, the view, what is and is not included), \`styleLabel\` (the Japanese name of the style, exactly as in the repertoire when you use one), \`style\` (the style sheet, see below), \`colors\` (the key colours as hex with their role), \`notes\` (anything else; may be empty). The background is always transparent; never give it a colour.
@@ -257,6 +298,10 @@ Subjects are objects and scenes: sushi pieces, chopsticks, a tea cup, a noren, a
 A slot target says where the picture will sit: "participant:A/B/C" = the small marker of that person (their sushi: まぐろ / えび / たまご; it must read at thumbnail size, so one piece, simple silhouette), "place:*" = a small picture beside a row label of the diagram, "group" = the group's mark near the title. "sticker" = free decoration.
 When a picture is attached and labelled as the one they pointed at, look at it before you write: say in \`subject\` what it shows (so the illustrator keeps it) and, for an EDIT, exactly what changes.
 
+${AUTO_ARRANGE}
+
+${AUTO_ADVICE}
+
 # The words you write (shown to the students)
 
 Natural everyday Japanese, as in the apps they use (LINE, Canva, Instagram). Write katakana and kanji as people normally do — do not spell everything in hiragana, and do not coin words.
@@ -264,11 +309,10 @@ Natural everyday Japanese, as in the apps they use (LINE, Canva, Instagram). Wri
 - \`hint\`: ≤ 30 characters, a short phrase that says what makes it this way: 「青い台紙に白いカード。タイトルは白」「見出しを太い帯に」. No design theory.
 - \`say\`: one short polite line shown above the cards, ≤ 24 characters, about what they are looking at: 「あたたかい方向で3案です」「見出しを3段階で強くしました」「3つの画風で描きました」.
 - Choices: \`label\` ≤ 12 characters, \`hint\` ≤ 30, \`followText\` is the wish as the student would have typed it.
+${AUTO_WORDS}
 Never write AI, 生成 or モデル, nor the names of tools or companies — not even inside another word. Never use 組 for the group or its members (メンバー, グループ). No emoji, no exclamation marks. Half-width digits with no spaces around them.
 
-# Output
-
-Return only the JSON object the schema describes. Unused arrays are empty.`;
+${AUTO_OUTPUT}`;
 
 function compact(theme: ThemeTokens): string {
   const { v: _v, id: _id, name, ...rest } = theme;
@@ -337,4 +381,4 @@ export const IMAGE_LABELS = {
 } as const;
 
 /** 文字数の上限（画面に出す前に切る） */
-export const TEXT_LIMITS = { say: 24, label: 10, hint: 30, choiceLabel: 12, choiceHint: 30, followText: 80 } as const;
+export const TEXT_LIMITS = { say: 24, label: 10, hint: 30, why: 40, choiceLabel: 12, choiceHint: 30, followText: 80 } as const;

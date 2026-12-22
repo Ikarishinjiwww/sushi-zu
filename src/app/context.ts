@@ -123,6 +123,9 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   const slotHints = signal(false);
   const slotPicked = signal<SlotId | null>(null);
   const styleBlock = signal<BlockId | null>(null);
+  const askFocus = signal(0);
+  const sketchOpen = signal(0);
+  const board = signal<{ reqId: string } | 'list' | null>(null);
   /** 舞台の見本の動き。舞台の口（役 E の handle.demo）がまだ無ければ何もしない */
   const demo = (kind: 'move' | 'width' | 'size'): void => {
     try {
@@ -222,13 +225,12 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   const savedTab = ((): MissionId | null => {
     try {
       const v = localStorage.getItem(tabKey) as MissionId | null;
-      return v && ['lobby', 'daimoku', 'narabe', 'funiki', 'sushi', 'shiage'].includes(v) ? v : null;
+      return v && ['daimoku', 'narabe', 'funiki', 'sushi', 'shiage'].includes(v) ? v : null;
     } catch {
       return null;
     }
   })();
-  // はじめて入った人（覚えているタブが無い）は〔やること〕（'lobby'）から
-  const firstTab = (): MissionId => savedTab ?? 'lobby';
+  const firstTab = (): MissionId => savedTab ?? (store.meta.peek()?.decided?.title ? 'narabe' : 'daimoku');
   const panel = signal<MissionId>(firstTab());
   tool.value = panel.peek() === 'funiki' ? 'style' : 'free';
   const hostDrawer = signal(false);
@@ -266,10 +268,14 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
       if (styleBlock.value && panel.peek() !== 'funiki') panel.value = 'funiki';
     }),
   );
-  // 開いたタブは、このブラウザが覚え、全員に知らせる（タブの下のアイコン）
+  // 古い「集合」（'lobby'）は「タイトル」と読む。開いたタブは、このブラウザが覚え、全員に知らせる（タブの下のアイコン）
   disposers.push(
     effect(() => {
       const p = panel.value;
+      if (p === 'lobby') {
+        panel.value = 'daimoku';
+        return;
+      }
       try {
         localStorage.setItem(tabKey, p);
       } catch {
@@ -294,6 +300,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
       if (p === lastPanel) return;
       lastPanel = p;
       batch(() => {
+        board.value = null;
         trying.value = null;
         pickedPart.value = null;
         selectedSticker.value = null;
@@ -352,6 +359,41 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
       wasHost = h;
     }),
   );
+  // 入ったときに、もうポスターを見てある（AI-FIRST 7-3）: ホストの画面で、受けつけが始まり（ready）、
+  // 部屋にリクエストが 1 件も無いとき、1 回だけアドバイスを自動で送り、右のパネルをそのボードにする。
+  // 最初の同期の直後は、まだ届いていないリクエストがあるかもしれないので、少し待ってからもう一度見る（読みこみ直しで 2 回送らない）
+  let autoAdviceTimer: ReturnType<typeof setTimeout> | null = null;
+  const autoKey = `sushi:auto-advice:${store.roomId}`;
+  disposers.push(
+    effect(() => {
+      const h = helperSig.value;
+      const ready = !!h && h.state.value === 'ready' && store.phase.value === 'ready' && store.isHost.value && !!store.me.value;
+      if (!ready || autoAdviceTimer) return;
+      try {
+        if (localStorage.getItem(autoKey)) return;
+      } catch {
+        /* 覚えられないときも、部屋のリクエストの有無で決める */
+      }
+      if (store.requests.peek().length > 0) return;
+      autoAdviceTimer = setTimeout(() => {
+        if (disposed || store.requests.peek().length > 0 || !store.isHost.peek()) return;
+        try {
+          localStorage.setItem(autoKey, '1');
+        } catch {
+          /* なくてよい */
+        }
+        try {
+          const id = store.request('', 'auto');
+          if (id) board.value = { reqId: id };
+        } catch (e) {
+          console.warn('[app] アドバイスを送れなかった', e);
+        }
+      }, 2500);
+    }),
+  );
+  disposers.push(() => {
+    if (autoAdviceTimer) clearTimeout(autoAdviceTimer);
+  });
   disposers.push(
     effect(() => {
       if (!store.isHost.value || helperLoading || helperSig.peek()) return;
@@ -367,7 +409,7 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
           return;
         }
         try {
-          const h = make({ store, cutout, probe: p });
+          const h = make({ store, cutout, probe: p, pack: () => packs.pack.peek() });
           helperSig.value = h;
           const s = h.settings.peek();
           if (s.enabled && s.anthropicKey) h.start();
@@ -521,6 +563,17 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
     toastsX: toasts,
     toast,
     dismissToast,
+    askFocus,
+    askWith(about?: AskAbout | null) {
+      if (about) askAbout.value = about;
+      askFocus.value += 1;
+    },
+    board,
+    sketchOpen,
+    openSketch() {
+      panel.value = 'sushi';
+      sketchOpen.value += 1;
+    },
     abilities,
     slotHints,
     slotPicked,

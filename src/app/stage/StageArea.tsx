@@ -21,6 +21,7 @@ import { runFitFromNudge } from '../room/overflow.ts';
 import { undoMine } from '../room/undoMark.ts';
 import { planFor, planKey } from '../panels/narabe/plan.ts';
 import { SinceLast } from '../room/SinceLast.tsx';
+import * as askModule from '../ask/index.ts';
 import type { AppContextX, ToastX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { loadEditor, type EditorComponent } from '../seams.ts';
@@ -271,6 +272,8 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     affordances: ctx.abilities.value,
     slotHints: ctx.slotHints.value,
     onSlotPick: (slot: import('../../contracts/design.ts').SlotId) => (ctx.slotPicked.value = slot),
+    // 道具の帯の〔言葉で変える〕: 札を付けて、カウンターの欄にカーソルを入れる
+    onAsk: (about: { block?: import('../../contracts/content.ts').BlockId; assetId?: string; label: string }) => ctx.askWith(about),
     onBlockStyle: (block: import('../../contracts/content.ts').BlockId) => {
       ctx.styleBlock.value = block;
       ctx.panel.value = 'funiki';
@@ -411,7 +414,8 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   const topMine = store.history.value[0]?.by === store.uid;
   const fitUndo = !!fitKey && noFit === fitKey && topMine;
   const textNote = (
-    <div class={s.stageChips}>
+    // お知らせが出ているあいだは見えなくするだけ（取りのぞくと、下の空きが変わってポスターが動く）
+    <div class={s.stageChips} data-hidden={toasts.length > 0 ? 'true' : undefined}>
       <p class={s.textSource} data-testid="text-source" data-source={source === 'dummy' ? 'sample' : 'real'}>
         <Icon name="sheet" size={14} />
         {source === 'dummy' ? 'サンプルの文章を表示中' : store.isHost.value && !store.sealed.value ? '本番の文章を表示中（このパソコンだけ）' : '本番の文章を表示中'}
@@ -453,7 +457,10 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   const notices = toasts.length > 0 ? <ToastStack toasts={toasts} onDismiss={(id) => ctx.dismissToast(id)} placement="dock" max={trying ? 1 : 2} /> : undefined;
 
   return (
-    <Stage top={top} dock={dock} notices={notices} chrome={trying && !trying.peek ? undefined : textNote} data-testid="stage">
+    // 舞台の列: 上がポスター（のこりの高さぜんぶ）、下が「言葉でたのむ」のカウンター（AskDock。役 S）。
+    // カウンターの段が開いて高くなると、ポスターの台が低くなり、舞台が自分で全体表示を合い直す（自分で動かしていなければ）
+    <div class={s.stageCol} data-testid="stage-col">
+    <Stage class={s.stageGrow} top={top} dock={dock} notices={notices} chrome={trying && !trying.peek ? undefined : textNote} data-testid="stage">
       {peekNote}
       <SinceLast ctx={ctx} />
       <CvdFilters />
@@ -512,5 +519,28 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
         }
       />
     </Stage>
+    <AskSlot ctx={ctx} />
+    </div>
+  );
+}
+
+/** カウンターの置き場所。S の AskDock が出るまでは、何も置かない（空の枠を仮に置かない） */
+function AskSlot({ ctx }: { ctx: AppContextX }) {
+  // 名前を指して import しない（S が AskDock を出すまでも、読みこみで落ちないように）
+  const Dock = (askModule as unknown as { AskDock?: (p: { ctx: AppContextX }) => preact.JSX.Element | null }).AskDock;
+  if (!Dock) return null;
+  return (
+    <div class={s.askSlot} data-testid="ask-slot">
+      {/* 〔できること〕の札の 1 枚（舞台の札は役 E。カウンターは舞台の外なので、ここで出す） */}
+      {ctx.abilities.value && (
+        <p class={s.askAbility} data-testid="ability-ask">
+          <Icon name="arrowDown" size={14} stroke={2.6} />
+          ここに書くと、言葉でたのめます（例：夜の回転ずしみたいに）
+        </p>
+      )}
+      <ErrorBoundary where="ask-dock" compact>
+        <Dock ctx={ctx} />
+      </ErrorBoundary>
+    </div>
   );
 }

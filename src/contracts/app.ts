@@ -12,7 +12,7 @@ import type { MissionId } from './room.ts';
 import type { PackStore, RoomLink, RoomStore } from './store.ts';
 
 /** 手元だけで試す変更（同期しない） */
-export type PreviewPatch = Partial<Pick<DesignState, 'theme' | 'titleVariant' | 'layout' | 'orientation' | 'type' | 'figure'>>;
+export type PreviewPatch = Partial<Pick<DesignState, 'theme' | 'titleVariant' | 'layout' | 'orientation' | 'type' | 'figure' | 'blockScale'>>;
 
 /** 「ためし中」の状態。バナーに label を出し、「みんなに当てる」で apply を呼ぶ */
 export interface TryState {
@@ -45,6 +45,10 @@ export interface AskAbout {
   part?: PosterPart;
   assetId?: string;
   card?: { reqId: string; index: number };
+  /** 選んだブロック（「このブロックについて」。配置のたのみごとになる） */
+  block?: BlockId;
+  /** 絵を入れる場所（「Aさんのマーク」を言葉でたのむ） */
+  slot?: SlotId;
   /** 札の文字（「見出し について」「この絵 について」） */
   label: string;
 }
@@ -105,6 +109,17 @@ export interface AppContext {
   styleBlock: Signal<BlockId | null>;
   /** 舞台の見本の動き（データは変えない。舞台がまだ無ければ何もしない） */
   demo(kind: 'move' | 'width' | 'size'): void;
+
+  // ── 言葉でたのむ（カウンター）──
+  /** カウンターの欄にカーソルを入れる（数が変わるたびに。S の AskDock が見る） */
+  askFocus: Signal<number>;
+  /** 札を付けて、カウンターの欄にカーソルを入れる（about が無ければ、カーソルだけ） */
+  askWith(about?: AskAbout | null): void;
+  /** 〔手がきを清書〕: イラストのタブを開いて、写真で入れる窓を開く（A のパネルが sketchOpen を見て開く） */
+  sketchOpen: Signal<number>;
+  openSketch(): void;
+  /** 右のパネルに出すボード。null = タブの中身。'list' = これまでのリクエストだけ。{ reqId } = そのリクエスト。タブを切りかえたら null */
+  board: Signal<{ reqId: string } | 'list' | null>;
 }
 
 /** ミッションのパネルの形。src/app/panels/<名前>/index.tsx が default export する */

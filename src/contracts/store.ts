@@ -156,6 +156,12 @@ export interface RoomStore {
   /** label: 履歴の文（「「問い」と「考察」を入れ替え」など）。無ければ「ブロックを移動」 */
   setLayout(layout: LayoutNode, opts?: { transient?: boolean; label?: string }): void;
   setTypeScale(scale: number): void;
+  /**
+   * 配置の案を当てる: ならべ方・ブロックごとの文字の倍率・文字の大きさ・図の大きさを、ひとまとめに変える。
+   * 履歴は 1 件「配置を「◯◯」に変更」（kind は setLayout と同じ 'layout'）。元に戻す 1 回で、ぜんぶ（と、ブロックに付いた絵の場所）が戻る。
+   * 無い欄は変えない。blockScale は入れかえ（{} なら全部ふつうに戻す）。値は normalizeDesign の範囲に収める。
+   */
+  applyArrangement(a: { layout?: LayoutNode; blockScale?: Partial<Record<BlockId, number>>; typeScale?: number; figureMaxScale?: number }, label?: string): void;
   setFigureMaxScale(scale: number): void;
   /**
    * ブロックごとの文字の倍率（BLOCK_SCALE の範囲・5% きざみに丸める。1 は「ふつう」= 消す。kekka は持たない）。

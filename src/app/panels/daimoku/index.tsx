@@ -180,6 +180,7 @@ const Daimoku: PanelComponent = ({ ctx: c }) => {
               : [
                   { id: 'preview', icon: 'far', text: 'カードを押すと、自分の画面のポスターで見られます', target: 'title-cards' },
                   { id: 'vote', icon: 'vote', text: isHost ? '票を見て、ホストが決定します' : '良いと思う案に投票します', target: isHost ? 'decide-title' : 'title-cards' },
+                  { id: 'ask', icon: 'ask', text: '下の「言葉でたのむ」でも変えられます', sub: '例：タイトルをもっと大きく', onClick: () => ctx.askWith() },
                 ]
           }
         />

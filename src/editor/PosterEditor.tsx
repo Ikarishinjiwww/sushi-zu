@@ -12,6 +12,7 @@ import type { BlockId, ContentPack, Rect } from '../contracts/content.ts';
 import type { DesignState, SlotId } from '../contracts/design.ts';
 import { PART_NAMES } from '../contracts/poster.ts';
 import type { PosterAssets, PosterEditorHandle, PosterEditorProps } from '../contracts/poster.ts';
+
 import type { RoomStore } from '../contracts/store.ts';
 import type { Member } from '../contracts/room.ts';
 import { Poster } from '../poster/index.ts';
@@ -90,7 +91,7 @@ export function PosterEditor(props: PosterEditorAllProps) {
         </div>
       </div>
       <div class={s.edge} aria-hidden="true" />
-      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} onBlockStyle={props.onBlockStyle} onSlotPick={props.onSlotPick} />
+      <Overlay ctrl={ctrl} store={props.store} extraTools={props.stickerTools} onBlockStyle={props.onBlockStyle} onSlotPick={props.onSlotPick} onAsk={props.onAsk} />
       <Cursors ctrl={ctrl} store={props.store} />
     </div>
   );
@@ -162,12 +163,14 @@ function Overlay({
   extraTools,
   onBlockStyle,
   onSlotPick,
+  onAsk,
 }: {
   ctrl: Controller;
   store: RoomStore;
   extraTools?: PosterEditorAllProps['stickerTools'];
   onBlockStyle?: (b: BlockId) => void;
   onSlotPick?: (slot: SlotId) => void;
+  onAsk?: PosterEditorProps['onAsk'];
 }) {
   const v = ctrl.view.value;
   const m = ctrl.metrics.value;
@@ -186,9 +189,11 @@ function Overlay({
       ) : null}
       {tool === 'layout' && editable ? <LayoutLayer ctrl={ctrl} store={store} v={v} /> : null}
       {tool === 'style' ? <StyleLayer ctrl={ctrl} v={v} /> : null}
-      {ctrl.isFree(tool) && editable ? <BlockLayer ctrl={ctrl} v={v} onBlockStyle={onBlockStyle} /> : null}
-      {(ctrl.slotHints.value || ctrl.affordances.value) && editable && tool !== 'view' ? <SlotHintLayer ctrl={ctrl} v={v} onSlotPick={onSlotPick} label={ctrl.affordances.value} /> : null}
-      <StickerLayer ctrl={ctrl} store={store} v={v} active={(tool === 'stickers' || ctrl.isFree(tool)) && editable} extraTools={extraTools} />
+      {ctrl.isFree(tool) && editable ? <BlockLayer ctrl={ctrl} v={v} onBlockStyle={onBlockStyle} onAsk={onAsk} /> : null}
+      {(ctrl.slotHints.value || ctrl.affordances.value || ctrl.dragging.value) && editable && tool !== 'view' ? (
+        <SlotHintLayer ctrl={ctrl} v={v} onSlotPick={onSlotPick} label={ctrl.affordances.value} />
+      ) : null}
+      <StickerLayer ctrl={ctrl} store={store} v={v} active={(tool === 'stickers' || ctrl.isFree(tool)) && editable} extraTools={extraTools} onAsk={onAsk} />
       {ctrl.affordances.value && tool !== 'view' ? <AffordLayer ctrl={ctrl} store={store} v={v} /> : null}
       <DemoLayer ctrl={ctrl} v={v} />
       <DropGhostView ctrl={ctrl} />
@@ -396,7 +401,7 @@ function dragMarks(drag: NonNullable<Controller['blockDrag']['value']>, v: View)
  * 'free' / 'style' のブロックの印。のせたブロックに、うすい枠・左上の札「⠿ 方法」・左右のふちのつまみ（となりがある側だけ）・
  * 右下の角のつまみ。クリックで選んだブロックは枠が濃くなり、上に道具の帯（− 文字 10.6mm ＋・スタイル）。
  */
-function BlockLayer({ ctrl, v, onBlockStyle }: { ctrl: Controller; v: View; onBlockStyle?: (b: BlockId) => void }) {
+function BlockLayer({ ctrl, v, onBlockStyle, onAsk }: { ctrl: Controller; v: View; onBlockStyle?: (b: BlockId) => void; onAsk?: PosterEditorProps['onAsk'] }) {
   const m = ctrl.metrics.value;
   const hover = ctrl.hover.value;
   const hb = ctrl.hoverBlock.value;
@@ -537,13 +542,36 @@ function BlockLayer({ ctrl, v, onBlockStyle }: { ctrl: Controller; v: View; onBl
             </button>
           </>
         ) : null}
+        {onAsk ? (
+          <>
+            <span class={s.toolSep} aria-hidden="true" />
+            <button type="button" class={s.toolBtn} data-ed-ask={sb} onClick={() => onAsk({ block: sb, label: `「${ctrl.blockName(sb)}」について` })}>
+              <Icon name="ask" size={16} />
+              言葉で変える
+            </button>
+          </>
+        ) : null}
       </div>,
     );
   }
   return <>{out}</>;
 }
 
-function StickerLayer({ ctrl, store, v, active, extraTools }: { ctrl: Controller; store: RoomStore; v: View; active: boolean; extraTools?: PosterEditorAllProps['stickerTools'] }) {
+function StickerLayer({
+  ctrl,
+  store,
+  v,
+  active,
+  extraTools,
+  onAsk,
+}: {
+  ctrl: Controller;
+  store: RoomStore;
+  v: View;
+  active: boolean;
+  extraTools?: PosterEditorAllProps['stickerTools'];
+  onAsk?: PosterEditorProps['onAsk'];
+}) {
   const d = store.design.value;
   const locks = store.locks.value;
   const lifted = ctrl.lifted.value;
@@ -648,6 +676,15 @@ function StickerLayer({ ctrl, store, v, active, extraTools }: { ctrl: Controller
             </button>
           ))}
           {safeTools(extraTools, sel).length > 0 ? <span class={s.toolSep} aria-hidden="true" /> : null}
+          {onAsk ? (
+            <>
+              <button type="button" class={s.toolBtn} data-ed-ask-art={st.assetId} onClick={() => onAsk({ assetId: st.assetId, label: 'このイラストについて' })}>
+                <Icon name="ask" size={16} />
+                言葉で変える
+              </button>
+              <span class={s.toolSep} aria-hidden="true" />
+            </>
+          ) : null}
           <button type="button" class={s.toolBtn} data-ed-layer={st.layer} onClick={() => ctrl.toggleLayer()} title={st.layer === 'front' ? '文字の後ろに移動' : '文字の前に移動'}>
             <Icon name="layout" size={16} />
             {st.layer === 'front' ? '文字の後ろへ' : '文字の前へ'}
@@ -677,6 +714,7 @@ const SLOT_NAMES: Record<SlotId, string> = {
 /** 空いている「絵を置ける場所」: 点線の枠と「＋」。押すと onSlotPick（その場所の〔選ぶ〕と同じ窓） */
 function SlotHintLayer({ ctrl, v, onSlotPick, label }: { ctrl: Controller; v: View; onSlotPick?: (slot: SlotId) => void; label: boolean }) {
   const list = ctrl.slotTargets.value;
+  const over = ctrl.dragSlot.value;
   if (!list.length) return null;
   // 札（「＋ 絵を置けます」）は 1 つだけ（いちばん大きい枠）
   let big = 0;
@@ -693,16 +731,21 @@ function SlotHintLayer({ ctrl, v, onSlotPick, label }: { ctrl: Controller; v: Vi
           <button
             type="button"
             key={t.slot}
-            class={`${s.slotHint} ${s.ui}`}
+            class={`${s.slotHint} ${s.ui} ${over === t.slot ? s.slotHintOver : ''}`}
             data-ed-ui=""
             data-ed-slot={t.slot}
+            data-drop-slot={t.slot}
             title={`${SLOT_NAMES[t.slot]}を選ぶ`}
             aria-label={`${SLOT_NAMES[t.slot]}を選ぶ`}
             style={boxStyle(b)}
             onClick={() => onSlotPick?.(t.slot)}
           >
             <Icon name="plus" size={Math.max(12, Math.min(22, Math.round(Math.min(b.width, b.height) * 0.45)))} stroke={2.6} />
-            {t.slot === 'hero' && b.width >= 64 ? (
+            {over === t.slot ? (
+              <span class={s.callout} style={{ left: '50%', top: '100%', transform: 'translate(-50%, 8px)' }}>
+                ここに入れる
+              </span>
+            ) : t.slot === 'hero' && b.width >= 64 ? (
               <span class={s.slotHintText}>ここに大きい絵を置けます</span>
             ) : label && i === big ? (
               <span class={s.callout} style={{ left: '50%', top: '100%', transform: 'translate(-50%, 8px)' }}>

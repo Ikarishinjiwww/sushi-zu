@@ -1,0 +1,358 @@
+/**
+ * カウンター（AskDock）— 「言葉でたのむ」の入口。舞台（ポスター）のすぐ下に、どのタブでも同じ場所に出る（置くのは役 P）。
+ *
+ *   皿の段（開いているときだけ。高さ 190px くらい）: ルームのみんなのリクエスト（新しいものが左）。
+ *     1 件 = 見出し（アイコン・名前・言葉か「アドバイス」・何分前）+ カードの列
+ *     カード 4 種: theme（見た目）/ arrange（配置）/ image（絵）/ choice（言葉でたのみ直す）
+ *       theme・arrange … のせる = のぞき見（自分の画面だけ）、クリック = 全員のポスターが変わる
+ *       image          … クリック = ポスターに置く（引いて置くこともできる）
+ *       choice         … クリック = その言葉でたのみ直す
+ *       why（アドバイス）… カードのいちばん上に、店のキャラクターの声として出す
+ *     どのカードにも、のせたとき〔これをもとに頼む〕と、いいね
+ *   カウンター（いつも。高さ 60px くらい）: キャラクター・入力・〔手がきを清書〕〔アドバイスをもらう〕
+ *     たのめないときも、同じ大きさで、中に理由を 1 行
+ *   例の言葉: ルームにまだ 1 件もリクエストが無いあいだと、欄にカーソルを入れて空のあいだ（タブごとに変える）
+ *
+ * ぜんぶ store の signal から決まる（読みこみ直しても、ほかの端末でも同じ）。開いている・たたんでいるは、この画面だけ。
+ */
+import { signal, useComputed } from '@preact/signals';
+import type { Signal } from '@preact/signals';
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { AiRequest } from '../../contracts/ai.ts';
+import { REQUEST_TEXT_MAX } from '../../contracts/ai.ts';
+import type { AskAbout } from '../../contracts/app.ts';
+import type { MissionId } from '../../contracts/room.ts';
+import { Avatar, Button, Icon, Spinner, Sushi, cx, motionReduced } from '../../ui/index.ts';
+import type { AppContextX } from '../context.ts';
+import { summaryOf, words } from './AskBoard.tsx';
+import { viewOf } from './logic.ts';
+import { askOffReason } from './offReason.ts';
+import { sentHere } from './sent.ts';
+import s from './dock.module.css';
+
+// ───── 言葉 ─────
+
+/** タブごとの例の言葉（押すと、そのまま送る） */
+export const EXAMPLES: Record<MissionId, string[]> = {
+  lobby: ['タイトルをもっと大きく', '夜の回転ずしみたいに', '図をもっと目立たせて'],
+  daimoku: ['タイトルをもっと大きく', 'タイトルを目立つデザインに', 'タイトルの横にイラスト'],
+  narabe: ['図をもっと目立たせて', 'すっきり並べて', '文献は小さくていい'],
+  funiki: ['夜の回転ずしみたいに', '落ち着いた大人っぽい感じ', 'ポップで元気に'],
+  sushi: ['えびの握りのイラスト', '湯のみと急須の絵', '流れてくるおすしの絵'],
+  shiage: ['離れても読めるように', '全体をもう少し引きしめて'],
+};
+
+const HELLO = 'どんなポスターにしたいですか。言葉でたのめます';
+const ROTATE_MS = 3500;
+
+// ───── この画面だけの状態（ctx ごと） ─────
+
+interface DockState {
+  /** 欄に入れる言葉（OverflowAsk などから。入れたら null に戻す） */
+  draft: Signal<string | null>;
+}
+const states = new WeakMap<AppContextX, DockState>();
+function dockOf(ctx: AppContextX): DockState {
+  let st = states.get(ctx);
+  if (!st) states.set(ctx, (st = { draft: signal<string | null>(null) }));
+  return st;
+}
+
+/** 欄に言葉を入れて、カーソルを置く（「用紙に収まるように並べて」など。送るのは本人） */
+export function askDraft(ctx: AppContextX, text: string, about?: AskAbout | null): void {
+  dockOf(ctx).draft.value = text;
+  ctx.askWith(about ?? null);
+}
+
+function readLocal(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function writeLocal(key: string, v: string): void {
+  try {
+    localStorage.setItem(key, v);
+  } catch {
+    /* 覚えられなくてもよい */
+  }
+}
+
+// ───── 本体 ─────
+
+export function AskDock({ ctx }: { ctx: AppContextX }) {
+  const { store } = ctx;
+  const latest = useComputed(() =>
+    (store.requests.value ?? [])
+      .filter((r) => !!r && typeof r.id === 'string')
+      .reduce<AiRequest | null>((best, r) => (!best || (r.at ?? 0) > (best.at ?? 0) || ((r.at ?? 0) === (best.at ?? 0) && r.id > best.id) ? r : best), null),
+  ).value;
+  const all = store.requests.value ?? [];
+  const bubble = useBubble(ctx, all);
+  const boardOpen = !!ctx.board.value;
+  return (
+    <div class={s.dock} data-testid="ask-dock">
+      <Counter ctx={ctx} bubble={bubble} hasRequests={all.length > 0} latest={boardOpen ? null : latest} />
+    </div>
+  );
+}
+
+// ───── キャラクターのふきだし ─────
+
+interface Bubble {
+  text: string;
+  action?: { label: string; run: () => void };
+}
+
+function useBubble(ctx: AppContextX, list: readonly AiRequest[]): { value: Bubble | null; clear: () => void } {
+  const { store } = ctx;
+  const [b, setB] = useState<Bubble | null>(() => (readLocal('sushi:dock-hello') ? null : { text: HELLO }));
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const seen = useRef<Set<string> | null>(null);
+  const show = (next: Bubble | null, ms: number) => {
+    if (timer.current) clearTimeout(timer.current);
+    setB(next);
+    if (next && ms > 0) timer.current = setTimeout(() => setB(null), ms);
+  };
+  // はじめのあいさつは 1 回だけ（10 秒か、何かしたら消える）
+  useEffect(() => {
+    if (!b || b.text !== HELLO) return;
+    writeLocal('sushi:dock-hello', '1');
+    timer.current = setTimeout(() => setB(null), 10000);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
+  // 案が届いた: 自分のものなら段を開いて say、ほかの人のものなら「◯◯の「…」に、案が届きました〔見る〕」
+  const options = store.options.value;
+  useEffect(() => {
+    const ready = list.filter((r) => !!options[r.id]);
+    if (!seen.current) {
+      seen.current = new Set(ready.map((r) => r.id)); // 開いたときにもうあったものは言わない
+      return;
+    }
+    for (const r of ready) {
+      if (seen.current.has(r.id)) continue;
+      seen.current.add(r.id);
+      const o = options[r.id]!;
+      const look = () => (ctx.board.value = { reqId: r.id });
+      const showing = ctx.board.peek();
+      // ボードでそのリクエストを見ているなら、ふきだしは要らない
+      if (showing && showing !== 'list' && showing.reqId === r.id) continue;
+      if (r.by === store.uid) {
+        show({ text: o.say || 'できました', action: { label: '見る', run: look } }, 8000);
+      } else {
+        const m = store.members.peek().find((x) => x.uid === r.by);
+        const what = r.text ? `「${Array.from(r.text).slice(0, 12).join('')}」` : 'アドバイス';
+        show({ text: `${m ? m.name : 'ほかのメンバー'}の${what}に、案が届きました`, action: { label: '見る', run: look } }, 6000);
+      }
+    }
+  }, [list, options]);
+  return { value: b, clear: () => show(null, 0) };
+}
+
+// ───── カウンター ─────
+
+function Counter({ ctx, bubble, hasRequests, latest }: { ctx: AppContextX; bubble: { value: Bubble | null; clear: () => void }; hasRequests: boolean; latest: AiRequest | null }) {
+  const { store } = ctx;
+  const dock = dockOf(ctx);
+  const [text, setText] = useState('');
+  const [focused, setFocused] = useState(false);
+  const [touched, setTouched] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const off = askOffReason(ctx);
+  const tab = ctx.panel.value;
+  const examples = EXAMPLES[tab] ?? EXAMPLES.funiki;
+  const about = ctx.askAbout.value;
+
+  // 空のあいだ、例の言葉がゆっくり入れかわる（さわったら止める・動きを減らす設定では止める）
+  const [ex, setEx] = useState(0);
+  useEffect(() => {
+    setEx(0);
+    if (touched || motionReduced()) return;
+    const t = setInterval(() => setEx((i) => i + 1), ROTATE_MS);
+    return () => clearInterval(t);
+  }, [tab, touched]);
+
+  // ほかの所から「欄にカーソルを」（ctx.askWith）・「この言葉を欄に」（askDraft）
+  useEffect(
+    () =>
+      ctx.askFocus.subscribe((n) => {
+        if (n > 0) requestAnimationFrame(() => input.current?.focus());
+      }),
+    [ctx],
+  );
+  useEffect(
+    () =>
+      dock.draft.subscribe((t) => {
+        if (t === null) return;
+        setText(Array.from(t).slice(0, REQUEST_TEXT_MAX).join(''));
+        setTouched(true);
+        dock.draft.value = null;
+        requestAnimationFrame(() => input.current?.focus());
+      }),
+    [dock],
+  );
+
+  const send = (raw: string) => {
+    if (off) return;
+    const t = Array.from(raw.trim()).slice(0, REQUEST_TEXT_MAX).join('');
+    if (!t) return;
+    const a = ctx.askAbout.peek();
+    const ab = a
+      ? {
+          ...(a.part ? { part: a.part } : {}),
+          ...(a.assetId ? { assetId: a.assetId } : {}),
+          ...(a.card ? { card: a.card } : {}),
+          ...(a.block ? { block: a.block } : {}),
+        }
+      : null;
+    // カウンターから送るものは、基本ぜんぶ 'auto'（何のたのみかは読みとり役が決める）。場所あてだけは、その場所
+    const id = store.request(t, a?.slot ?? 'auto', ab && Object.keys(ab).length > 0 ? { about: ab } : undefined);
+    ctx.askAbout.value = null;
+    sentHere.add(id);
+    setText('');
+    bubble.clear();
+    ctx.board.value = { reqId: id };
+  };
+  const advice = () => {
+    if (off) return;
+    const id = store.request('', 'auto');
+    sentHere.add(id);
+    bubble.clear();
+    ctx.board.value = { reqId: id };
+  };
+
+  const showExamples = !off && (!hasRequests || (focused && !text));
+  const placeholder = `例：${examples[ex % examples.length]}`;
+
+  return (
+    <div class={s.counterWrap}>
+      <div class={cx(s.counter, off && s.counterOff)} data-testid="ask-counter" data-off={off ? 'true' : undefined}>
+        <div class={s.host}>
+          <span class={s.noren} aria-hidden="true" />
+          <span class={s.mascot}>
+            <Sushi kind="maguro" size={34} label="店のキャラクター" />
+          </span>
+          {bubble.value && !(off && bubble.value.text === HELLO) && (
+            <div class={s.bubble} role="status" data-testid="dock-bubble">
+              <span>{bubble.value.text}</span>
+              {bubble.value.action && (
+                <button
+                  type="button"
+                  class={s.bubbleBtn}
+                  onClick={() => {
+                    bubble.value?.action?.run();
+                    bubble.clear();
+                  }}
+                >
+                  {bubble.value.action.label}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <span class={s.title}>言葉でたのむ</span>
+        {off ? (
+          <p class={s.offLine} data-testid="ask-off">
+            <span>{off.text}</span>
+            {off.hostAction && (
+              <Button size="sm" variant="plain" onClick={() => (ctx.hostDrawer.value = true)} data-testid="ask-off-key">
+                キーを入力
+              </Button>
+            )}
+          </p>
+        ) : (
+          <form
+            class={s.field}
+            onSubmit={(e) => {
+              e.preventDefault();
+              send(text);
+            }}
+          >
+            {about && (
+              <span class={s.about} data-testid="ask-about">
+                <span class={s.aboutText}>{about.label}</span>
+                <button type="button" class={s.aboutX} aria-label="札をはずす" onClick={() => (ctx.askAbout.value = null)}>
+                  <Icon name="close" size={12} stroke={2.6} />
+                </button>
+              </span>
+            )}
+            <input
+              ref={input}
+              class={s.input}
+              value={text}
+              maxLength={REQUEST_TEXT_MAX * 2}
+              placeholder={placeholder}
+              aria-label="言葉でたのむ"
+              data-testid="ask-input"
+              onInput={(e) => {
+                setText((e.currentTarget as HTMLInputElement).value);
+                setTouched(true);
+              }}
+              onFocus={() => {
+                setFocused(true);
+                setTouched(true);
+                bubble.clear();
+              }}
+              onBlur={() => setTimeout(() => setFocused(false), 150)}
+              onKeyDown={(e) => {
+                // 日本語の変換を確定する Enter では送らない
+                if (e.key === 'Enter' && (e.isComposing || e.keyCode === 229)) e.preventDefault();
+              }}
+            />
+            <button type="submit" class={s.send} disabled={!text.trim()} aria-label="送る" data-testid="ask-send">
+              <Icon name="send" size={18} stroke={2.4} />
+            </button>
+          </form>
+        )}
+        <div class={s.tools}>
+          <button type="button" class={s.tool} onClick={() => ctx.openSketch()} disabled={!!off} data-testid="dock-sketch">
+            <Icon name="pencil" size={16} />
+            手がきを清書
+          </button>
+          <button type="button" class={s.tool} onClick={advice} disabled={!!off} data-testid="dock-advice">
+            <Icon name="eye" size={16} />
+            アドバイスをもらう
+          </button>
+        </div>
+      </div>
+      {(showExamples || latest) && (
+        <div class={s.examples} data-testid="ask-examples">
+          {latest && !showExamples && <Latest ctx={ctx} req={latest} />}
+          {showExamples && (
+            <>
+              <span class={s.exLead}>例：</span>
+              {examples.map((t) => (
+                <button type="button" class={s.exChip} onMouseDown={(e) => e.preventDefault()} onClick={() => send(t)}>
+                  {t}
+                </button>
+              ))}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// ───── いちばん新しいリクエストの札（1 つだけ）─────
+
+function Latest({ ctx, req }: { ctx: AppContextX; req: AiRequest }) {
+  const { store } = ctx;
+  const m = store.members.value.find((x) => x.uid === req.by);
+  const view = viewOf(req, store.options.value[req.id], store.helperAlive.value);
+  const live = view.state === 'working' || view.state === 'arriving';
+  return (
+    <button type="button" class={s.latest} onClick={() => (ctx.board.value = { reqId: req.id })} data-testid="dock-latest">
+      {m ? <Avatar kind={m.avatar} name={m.name} size={20} ring={false} /> : null}
+      <span class={s.latestWords}>{words(req)}</span>
+      <span class={s.latestState}>
+        {live && <Spinner size={12} />}
+        {summaryOf(view)}
+      </span>
+      <span class={s.latestGo}>見る</span>
+    </button>
+  );
+}

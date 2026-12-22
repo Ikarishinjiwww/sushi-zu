@@ -9,6 +9,10 @@ import type { Box } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { useGuide } from '../guide/index.ts';
 import { welcomeDone } from './welcome.ts';
+import { askOffReason } from '../ask/offReason.ts';
+
+/** はじめのカードの、押せる例（押すとそのまま送る） */
+const WELCOME_EXAMPLES = ['夜の回転ずしみたいに', '図をもっと目立たせて', 'えびの握りのイラスト'];
 import { voteTrialOf } from '../guide/voteTrial.ts';
 
 /**
@@ -112,6 +116,12 @@ export function GuideLayer({ ctx }: { ctx: AppContextX }) {
   }, [joined]);
 
   const hint = welcome ? null : g.hint;
+  // 届いているアドバイス（いちばん新しいもの）
+  const adviceId = (() => {
+    const all = Object.values(store.options.value ?? {}).filter((o) => o && o.advice && !o.refused && o.cards.length > 0);
+    all.sort((a, b) => b.at - a.at);
+    return all[0]?.reqId ?? null;
+  })();
   const band = useBandAnchor(!!hint);
   useGlowTarget(hint?.target ?? null);
   // タイトル・向きのプレビュー（投票で決めるもの）では、帯に「全員に反映」が無い。そこにあるボタンの名前で言う
@@ -143,11 +153,37 @@ export function GuideLayer({ ctx }: { ctx: AppContextX }) {
       />
       <WelcomeCard
         open={welcome}
+        examples={askOffReason(ctx) ? [] : WELCOME_EXAMPLES}
+        onAdvice={
+          adviceId
+            ? () => {
+                setWelcome(false);
+                welcomeDone.value = true;
+                ctx.board.value = { reqId: adviceId };
+              }
+            : undefined
+        }
+        onKeys={
+          askOffReason(ctx)?.hostAction
+            ? () => {
+                setWelcome(false);
+                welcomeDone.value = true;
+                ctx.hostDrawer.value = true;
+              }
+            : undefined
+        }
+        onExample={(text) => {
+          setWelcome(false);
+          welcomeDone.value = true;
+          try {
+            store.request(text, 'auto');
+          } catch {
+            /* 送れなくても、カードは閉じる */
+          }
+        }}
         onStart={() => {
           setWelcome(false);
           welcomeDone.value = true;
-          // はじめて入った人は〔やること〕から
-          ctx.panel.value = 'lobby';
         }}
         onShow={() => {
           setWelcome(false);

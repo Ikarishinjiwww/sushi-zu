@@ -9,7 +9,7 @@
  *
  * 決まり:
  * - store.isHost が true で、start() されていて、鍵が 2 つあるときだけ、たのみごとを受ける。
- * - 待っているたのみごとを古い順に、同時に 2 つまで。描き役は全部で同時に 4 枚まで。
+ * - 待っているたのみごとを古い順に、同時に 3 つまで（待っているものには「順番を待っています…」）。描き役は全部で同時に 4 枚まで。
  * - 受けたら、外を呼ぶ前に必ず working にする。同じたのみごとを 2 回やらない。
  * - どのたのみごとも、最後は必ず done か error になる（止めたとき・読みこみ直したときも）。
  * - 鍵はこの端末の localStorage にだけ。部屋・ログ・例外に出さない。
@@ -18,6 +18,7 @@
 import { computed, effect, signal } from '@preact/signals';
 import type { AiCard, AiRequest, HelperHost, HostSettings, SelfTestItem, SelfTestReport } from '../contracts/ai.ts';
 import type { CutoutApi } from '../contracts/assets.ts';
+import type { ContentPack } from '../contracts/content.ts';
 import type { ThemeTokens } from '../contracts/design.ts';
 import type { PosterProbe } from '../contracts/poster.ts';
 import type { RoomStore } from '../contracts/store.ts';
@@ -69,7 +70,7 @@ export const DEFAULT_TUNING: HelperTuning = {
   staleMs: 180_000,
   // 受けつけを止めていたあいだにたまったものを、始めた瞬間にまとめて処理しない（古いものは「時間がたった」で返す）
   queuedMaxAgeMs: 3 * 60_000,
-  maxRequests: 2,
+  maxRequests: 3,
   maxPainters: 4,
   probeTimeoutMs: 25_000,
   requestDeadlineMs: 9 * 60_000,
@@ -90,6 +91,11 @@ export interface HelperDeps {
   loadSample?: (id: string, signal: AbortSignal) => Promise<string | null>;
   /** 門番が測った値（確かめ用のページ・テストだけが使う） */
   onGate?: (info: GateInfo) => void;
+  /**
+   * いま部屋で見せている内容包（P が渡す）。配置の数字を本物の文章で測るのに使う。
+   * 外へは出さない（絵はマスクしたもの、数字だけを渡す）。無ければダミーで測る。
+   */
+  pack?: () => ContentPack | null;
 }
 
 type HelperState = 'off' | 'needs-keys' | 'ready' | 'busy' | 'error';
@@ -165,6 +171,8 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
   /** この処理役が手をつけた（あるいは片づけた）たのみごと */
   const seen = new Set<string>();
   const inflight = new Map<string, AbortController>();
+  /** 「順番を待っています」を書いたもの */
+  const waitNoted = new Set<string>();
 
   const finishWith = (id: string, patch: Partial<Pick<AiRequest, 'status' | 'note' | 'error'>>) => {
     store.updateRequest(id, patch);
@@ -178,6 +186,7 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
     let ended = false;
     let timedOut = false;
     const saved: Extract<AiCard, { kind: 'image' }>[] = [];
+    let lastNote: string = NOTE.reading;
     const end = (patch: Partial<Pick<AiRequest, 'status' | 'note' | 'error'>>) => {
       if (ended) return;
       ended = true;
@@ -198,13 +207,17 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
         painter: painterTuning(),
         painterSlot,
         note: (text) => {
-          if (!ended && !ctl.signal.aborted) store.updateRequest(req.id, { note: text });
+          // 同じ言葉を続けて書かない（画面は出た言葉を積んで見せる）
+          if (ended || ctl.signal.aborted || text === lastNote) return;
+          lastNote = text;
+          store.updateRequest(req.id, { note: text });
         },
         signal: ctl.signal,
         probeTimeoutMs: tune.probeTimeoutMs,
         pointedWaitMs: tune.pointedWaitMs,
         loadSample,
         onGate: deps.onGate,
+        pack: deps.pack,
         onSaved: (card) => {
           // 終わったあと（止めた・こけた）に届いた絵は、カードにならないので片づける
           if (ended) store.removeAsset(card.assetId);
@@ -286,7 +299,14 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
         finishWith(r.id, { status: 'error', note: '', error: SAY.expired });
         continue;
       }
-      if (inflight.size >= tune.maxRequests) break;
+      if (inflight.size >= tune.maxRequests) {
+        // 順番待ち（全員の画面に出る）。1 つに 1 回だけ書く
+        if (!waitNoted.has(r.id) && r.note !== NOTE.waiting) {
+          waitNoted.add(r.id);
+          store.updateRequest(r.id, { note: NOTE.waiting });
+        }
+        continue;
+      }
       claim(r);
     }
   }

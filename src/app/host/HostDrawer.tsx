@@ -12,7 +12,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SelfTestReport } from '../../contracts/ai.ts';
 import { MISSIONS, type MissionId } from '../../contracts/room.ts';
 import { sealPack } from '../../store/index.ts';
-import { Button, ConnectionDot, copyText, Dialog, HostChecklist, Icon, Sheet, Spinner, Switch, TextField, type HostCheckView } from '../../ui/index.ts';
+import { Button, ConnectionDot, copyText, Dialog, HostChecklist, Icon, Segmented, Sheet, Spinner, Switch, TextField, type HostCheckView } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
 import { MembersSheet } from '../members/index.ts';
@@ -65,27 +65,14 @@ function helperReady(ctx: AppContextX): boolean {
 
 export function HostDrawer({ ctx }: { ctx: AppContextX }) {
   const open = ctx.hostDrawer.value && ctx.store.isHost.value;
-  // キーの欄を「授業前の準備」のすぐ下に出すか。開いた時点で受付がまだなら、準備の続きとしてそこに出す
-  // （開いているあいだは場所を変えない。入れた直後に欄が下へ逃げると、確認の結果が見えなくなるため）
-  const [keysInPrep, setKeysInPrep] = useState(() => !helperReady(ctx));
   const [settingsOpen, setSettingsOpenRaw] = useState(readSettingsOpen);
   const [membersOpen, setMembersOpen] = useState(false);
   const setSettingsOpen = (on: boolean) => {
     setSettingsOpenRaw(on);
     writeSettingsOpen(on);
   };
-  useEffect(() => {
-    if (open) setKeysInPrep(!helperReady(ctx));
-  }, [open]);
-  // キーの欄は、授業中（準備の表をたたんだあと）も、受付がまだなら上に出しておく
-  // （メンバーに「言葉でリクエストが使えない」と言われたとき、ホストがすぐ入力できるように）
-  const keysHere = keysInPrep;
 
-  /** 設定の中の見出しへ（閉じていれば開いてから） */
-  const goSetting = (id: string) => {
-    setSettingsOpen(true);
-    requestAnimationFrame(() => document.querySelector(`[data-host-anchor="${id}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-  };
+
 
   return (
     <>
@@ -95,16 +82,16 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
         <HostBrowserNote ctx={ctx} />
       </ErrorBoundary>
 
-      <ErrorBoundary where="drawer:prep">
-        <Prep ctx={ctx} keysInPrep={keysHere} goSetting={goSetting} />
+      {/* いちばん上: 言葉でたのむ を使えるようにする（このツールのいちばんの見せ場。キーを入れていないホストに、最初に目に入る所） */}
+      <ErrorBoundary where="drawer:helper">
+        <div data-host-anchor="keys">
+          <HelperSection ctx={ctx} />
+        </div>
       </ErrorBoundary>
-      {keysHere && (
-        <ErrorBoundary where="drawer:helper">
-          <div class={h.prepMore} data-host-anchor="keys">
-            <HelperSection ctx={ctx} />
-          </div>
-        </ErrorBoundary>
-      )}
+
+      <ErrorBoundary where="drawer:prep">
+        <Prep ctx={ctx} />
+      </ErrorBoundary>
 
       <Group title="授業中に使うもの">
         <ErrorBoundary where="drawer:progress">
@@ -125,7 +112,7 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
         <button type="button" class={h.settingsHead} aria-expanded={settingsOpen ? 'true' : 'false'} aria-controls="host-settings-body" onClick={() => setSettingsOpen(!settingsOpen)} data-testid="host-settings-toggle">
           <span class={h.settingsText}>
             <span class={h.groupTitle}>設定</span>
-            <span class={h.settingsSub}>接続・セキュリティ・キー・本番の文章・書き出しとバックアップ</span>
+            <span class={h.settingsSub}>接続・セキュリティ・本番の文章と協力者の表し方・書き出しとバックアップ</span>
           </span>
           <Icon name="chevronDown" size={20} class={h.chev} />
         </button>
@@ -137,13 +124,6 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
             {ctx.link.firebase && (
               <ErrorBoundary where="drawer:rules">
                 <RulesSection ctx={ctx} />
-              </ErrorBoundary>
-            )}
-            {!keysHere && (
-              <ErrorBoundary where="drawer:helper">
-                <div data-host-anchor="keys">
-                  <HelperSection ctx={ctx} />
-                </div>
               </ErrorBoundary>
             )}
             <ErrorBoundary where="drawer:content">
@@ -191,11 +171,10 @@ function Section({ title, children, testid, aside }: { title: string; children: 
 
 // ───── 授業前の準備 ─────
 
-function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: boolean; goSetting: (id: string) => void }) {
+function Prep({ ctx }: { ctx: AppContextX }) {
   const { store, packs, link } = ctx;
   const source = packs.source.value;
   const sealed = store.sealed.value;
-  const helper = ctx.helperSig.value;
   const others = store.members.value.filter((m) => m.uid !== store.uid).length;
   // 人数は、集合のパネルと同じ数え方（自分もふくめた参加中の人数）
   const joined = store.members.value.length;
@@ -247,20 +226,7 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
           }
       : null;
 
-  // 2. 言葉でリクエストの設定
-  const ready = helperReady(ctx);
-  const helperState = helper?.state.value;
-  const ask: HostCheckView = !helper
-    ? { id: 'ask', label: '言葉でリクエストの設定', done: false, sub: '準備中です。少し待ってから開き直してください' }
-    : ready
-      ? { id: 'ask', label: '言葉でリクエストの設定', done: true, sub: '受付中です' }
-      : {
-          id: 'ask',
-          label: '言葉でリクエストの設定',
-          done: false,
-          sub: helperState === 'error' ? '接続できません。キーを確認してください' : '設定しない場合、言葉でリクエストは使えません',
-          action: { id: 'ask', label: keysInPrep ? 'キーを入力' : '設定する' },
-        };
+  // 2. 言葉でたのむ は、準備の表ではなく、ホストメニューのいちばん上の欄で（同じものを 2 か所に置かない）
 
   // 3. 招待リンク
   const invite: HostCheckView = {
@@ -297,13 +263,7 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
         setBusy(null);
       }
     }
-    else if (actionId === 'ask') {
-      if (keysInPrep) {
-        const el = document.querySelector<HTMLElement>('[data-host-anchor="keys"]');
-        el?.scrollIntoView({ block: 'start', behavior: 'smooth' });
-        el?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
-      } else goSetting('keys');
-    } else if (actionId === 'copy-invite') {
+    else if (actionId === 'copy-invite') {
       if (await copyText(ctx.inviteUrl)) flash(actionId);
       else ctx.toast({ text: 'コピーできませんでした。もう一度お試しください', tone: 'warn' });
     } else if (actionId === 'copy-host-link' && hostUrl) {
@@ -314,7 +274,7 @@ function Prep({ ctx, keysInPrep, goSetting }: { ctx: AppContextX; keysInPrep: bo
     }
   };
 
-  const items = [pack, ...(shareRow ? [shareRow] : []), ask, invite, ...(hostRow ? [hostRow] : [])];
+  const items = [pack, ...(shareRow ? [shareRow] : []), invite, ...(hostRow ? [hostRow] : [])];
   const left = items.filter((x) => !x.done).length;
   if (started && left > 0) {
     // 授業中: たたんだ 1 行「授業前の準備（未完了 3件）」。開くと、いつもの表（見出しの赤い数は出さない）
@@ -589,10 +549,39 @@ function RulesSection({ ctx }: { ctx: AppContextX }) {
 
 function ContentSection({ ctx }: { ctx: AppContextX }) {
   return (
-    <Section title="本番の文章" testid="host-content">
+    <Section title="本番の文章と協力者の表し方" testid="host-content">
       <PackControls ctx={ctx} showDrop={false} />
       <ShareSwitch ctx={ctx} />
+      <NamesSetting ctx={ctx} />
     </Section>
+  );
+}
+
+/**
+ * 協力者の表し方（A・B・C／すしの名前）。ホストだけが決める（メンバーの画面からは外した。内容の決まりごとなので、ここに）
+ */
+function NamesSetting({ ctx }: { ctx: AppContextX }) {
+  const { store } = ctx;
+  const mode = store.design.value.flags.participantNames;
+  const parts = ctx.packs.pack.value.participants;
+  const keys = ['A', 'B', 'C'] as const;
+  const letters = keys.map((k) => parts?.[k]?.letter || k).join('・');
+  const sushi = keys.map((k) => parts?.[k]?.sushi || parts?.[k]?.letter || k).join('・');
+  return (
+    <div class={h.names} data-testid="host-names">
+      <p class={h.namesLabel}>協力者の表し方</p>
+      <Segmented<'letter' | 'sushi'>
+        block
+        label="協力者の表し方"
+        value={mode}
+        onChange={(v) => store.setFlag('participantNames', v)}
+        options={[
+          { value: 'letter', label: letters },
+          { value: 'sushi', label: 'すしの名前' },
+        ]}
+      />
+      <p class={h.note}>ポスターでは「{mode === 'letter' ? letters : sushi}」と表示されます</p>
+    </div>
   );
 }
 
@@ -644,17 +633,20 @@ function ShareSwitch({ ctx }: { ctx: AppContextX }) {
 
 const HELPER_WORDS: Record<string, string> = {
   off: '停止中です。ほかの機能はすべて使えます',
-  'needs-keys': 'APIキーが入力されていません',
+  'needs-keys': 'キーが入力されていません',
   ready: '受付中です',
   busy: 'リクエストを処理しています',
-  error: '接続できません。APIキーと、インターネットに接続できているかを確認してください',
+  error: 'つながりません。キーと、インターネットにつながっているかを確かめてください',
 };
+
+const HELPER_TITLE = '言葉でたのむ を使えるようにする';
+const HELPER_KEEP_OPEN = 'リクエストは、このパソコンで処理します。授業のあいだ、このタブを開いたままにしてください';
 
 function HelperSection({ ctx }: { ctx: AppContextX }) {
   const helper = ctx.helperSig.value;
   if (!helper) {
     return (
-      <Section title="言葉でリクエスト" testid="host-helper">
+      <Section title={HELPER_TITLE} testid="host-helper">
         <p class={h.note}>準備中です。少し待ってから開き直してください。ほかの機能はすべて使えます</p>
       </Section>
     );
@@ -662,16 +654,26 @@ function HelperSection({ ctx }: { ctx: AppContextX }) {
   return <HelperForm ctx={ctx} />;
 }
 
+/**
+ * 言葉でたのむ の準備（ホストメニューのいちばん上）。
+ *   受付中なら: 「受付中です」と、いま処理しているリクエストの数・〔キーを変更〕（押すと下の欄が開く）
+ *   まだなら: キーの欄 2 つ・〔つながるか確かめる〕・受けつけの切りかえ（開いたまま）
+ * どの鍵かが分かる最小限の表示（頭の形）は、この欄だけに出す。
+ */
 function HelperForm({ ctx }: { ctx: AppContextX }) {
   const helper = ctx.helperSig.value!;
   const settings = helper.settings.value;
   const state = helper.state.value;
+  const ready = helperReady(ctx);
   const [reader, setReader] = useState(settings.anthropicKey);
   const [painter, setPainter] = useState(settings.openaiKey);
   const [testing, setTesting] = useState(false);
   const [report, setReport] = useState<SelfTestReport | null>(null);
+  // 受付中なら欄はたたむ（開いた時点で決める。入れた直後に欄が消えないように、開いているあいだは変えない）
+  const [showForm, setShowForm] = useState(() => !ready);
   const dirty = reader !== settings.anthropicKey || painter !== settings.openaiKey;
   const swapped = keyMixup(reader, painter);
+  const working = ctx.store.requests.value.filter((r) => r.status === 'queued' || r.status === 'working').length;
 
   const save = () => {
     if (!dirty) return;
@@ -682,9 +684,9 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
   const hint = !settings.enabled
     ? HELPER_WORDS.off!
     : !settings.anthropicKey
-      ? 'APIキーを入力すると、受付を開始します'
+      ? 'キーを入力すると、受付を始めます'
       : state === 'off'
-        ? 'まだ開始していません。スイッチをオンにし直すと開始します'
+        ? 'まだ始めていません。スイッチをオンにし直すと始めます'
         : (HELPER_WORDS[state] ?? '');
 
   const test = async () => {
@@ -708,57 +710,83 @@ function HelperForm({ ctx }: { ctx: AppContextX }) {
     else helper.stop();
   };
 
-  const line = (name: string, r: SelfTestReport['reader']) =>
-    r.ok ? `${name}：接続できました（${(r.ms / 1000).toFixed(1)}秒）` : `${name}：接続できません${r.detail ? `。${r.detail}` : ''}`;
+  const line = (name: string, r: SelfTestReport['reader']) => (r.ok ? `${name}：つながりました` : `${name}：つながりません${r.detail ? `。${r.detail}` : ''}`);
 
   return (
-    <Section title="言葉でリクエスト" testid="host-helper">
-      <p class={h.note}>このパソコンがメンバーのリクエストを受け取って、案を返します。キーはこのパソコンの中にだけ保存されます</p>
-      <TextField type="password" reveal label="案の作成用APIキー" hint="sk-ant- で始まるキー" value={reader} onInput={setReader} data-testid="key-reader" />
-      <TextField type="password" reveal label="イラスト作成用APIキー" hint="sk-proj- か sk- で始まるキー" value={painter} onInput={setPainter} data-testid="key-painter" />
-      {swapped !== 'none' && (
-        <div class={h.keySwap} role="status" data-testid="key-swap">
-          <Icon name="alert" size={16} />
-          <span>{swapped === 'reader' ? 'これはイラスト作成用のキーのようです。入れ替えますか？' : 'これは案の作成用のキーのようです。入れ替えますか？'}</span>
-          <Button
-            size="sm"
-            variant="plain"
-            onClick={() => {
-              const r = reader;
-              setReader(painter);
-              setPainter(r);
-            }}
-            data-testid="key-swap-do"
-          >
-            入れ替える
+    <section class={h.helperTop} data-testid="host-helper" data-ready={ready ? 'true' : 'false'}>
+      <div class={h.helperHead}>
+        <span class={h.helperMark} aria-hidden="true">
+          <Icon name={ready ? 'check' : 'ask'} size={18} stroke={2.4} />
+        </span>
+        <h3 class={h.helperTitle}>{HELPER_TITLE}</h3>
+      </div>
+      {ready ? (
+        <p class={h.helperState} role="status" data-testid="helper-state">
+          受付中です{working > 0 ? `。いま${working}件のリクエストを処理しています` : '。メンバーが言葉でたのめます'}
+        </p>
+      ) : (
+        <p class={h.note}>キーを入れると、メンバー全員が「言葉でたのむ」を使えるようになります。キーはこのパソコンの中にだけ保存されます</p>
+      )}
+      <p class={h.helperKeep}>
+        <Icon name="alert" size={15} />
+        <span>{HELPER_KEEP_OPEN}</span>
+      </p>
+      {ready && !showForm ? (
+        <div class={h.row}>
+          <Button size="sm" variant="quiet" onClick={() => setShowForm(true)} data-testid="helper-edit">
+            キーを変更
           </Button>
         </div>
-      )}
-      <div class={h.row}>
-        <Button size="sm" variant="plain" icon="check" busy={testing} onClick={() => void test()} disabled={!reader.trim() && !painter.trim()}>
-          接続を確認
-        </Button>
-        {dirty && (
-          <Button size="sm" variant="quiet" onClick={save}>
-            キーを保存
-          </Button>
-        )}
-      </div>
-      {testing && (
-        <p class={h.note}>
-          <Spinner size={14} /> 確認しています…
-        </p>
-      )}
-      {report && (
-        <ul class={h.testList} data-testid="self-test">
-          <li data-ok={report.reader.ok ? 'true' : 'false'}>{line('案の作成用', report.reader)}</li>
-          <li data-ok={report.painter.ok ? 'true' : 'false'}>{line('イラスト作成用', report.painter)}</li>
-        </ul>
+      ) : (
+        <>
+          <TextField type="password" reveal label="案を考える側のキー" hint="sk-ant- で始まるキー" value={reader} onInput={setReader} data-testid="key-reader" />
+          <TextField type="password" reveal label="絵を描く側のキー" hint="sk-proj- か sk- で始まるキー" value={painter} onInput={setPainter} data-testid="key-painter" />
+          {swapped !== 'none' && (
+            <div class={h.keySwap} role="status" data-testid="key-swap">
+              <Icon name="alert" size={16} />
+              <span>{swapped === 'reader' ? 'これは絵を描く側のキーのようです。入れ替えますか？' : 'これは案を考える側のキーのようです。入れ替えますか？'}</span>
+              <Button
+                size="sm"
+                variant="plain"
+                onClick={() => {
+                  const r = reader;
+                  setReader(painter);
+                  setPainter(r);
+                }}
+                data-testid="key-swap-do"
+              >
+                入れ替える
+              </Button>
+            </div>
+          )}
+          <div class={h.row}>
+            <Button size="sm" variant="plain" icon="check" busy={testing} onClick={() => void test()} disabled={!reader.trim() && !painter.trim()} data-testid="helper-test">
+              つながるか確かめる
+            </Button>
+            {dirty && (
+              <Button size="sm" variant="quiet" onClick={save}>
+                キーを保存
+              </Button>
+            )}
+          </div>
+          {testing && (
+            <p class={h.note}>
+              <Spinner size={14} /> 確かめています…
+            </p>
+          )}
+          {report && (
+            <ul class={h.testList} data-testid="self-test">
+              <li data-ok={report.reader.ok ? 'true' : 'false'}>{line('案を考える側', report.reader)}</li>
+              <li data-ok={report.painter.ok ? 'true' : 'false'}>{line('絵を描く側', report.painter)}</li>
+            </ul>
+          )}
+          <p class={h.helperMock}>練習用に試すときは、2つの欄に mock と入れます（案は決まった見本になります）</p>
+        </>
       )}
       <div class={h.lock}>
         <Switch label="リクエストを受け付ける" hint={hint} checked={settings.enabled} onChange={toggle} data-testid="helper-switch" />
       </div>
-    </Section>
+    </section>
   );
 }
 

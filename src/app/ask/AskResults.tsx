@@ -259,9 +259,9 @@ function Cards({ ctx, req, options, canAsk, onUse }: { ctx: AppContextX; req: Ai
           <ThemeResult ctx={ctx} req={req} card={c} index={i} all={cards} />
         ) : c.kind === 'image' ? (
           <ImageResult ctx={ctx} req={req} card={c} index={i} onUse={onUse} />
-        ) : (
+        ) : c.kind === 'choice' ? (
           <ChoiceResult ctx={ctx} req={req} card={c} index={i} canAsk={canAsk} />
-        ),
+        ) : null,
       )}
     </div>
   );

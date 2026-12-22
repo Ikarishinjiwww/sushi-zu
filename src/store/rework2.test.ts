@@ -132,3 +132,26 @@ describe('「やること」の印（jobs）', () => {
     p.destroy();
   });
 });
+
+describe('たのみごとの新しい欄（auto・about.block・配置の案・why・advice）', () => {
+  it('店の読み取りで落とさない', async () => {
+    const { readAbout, readOptions, isAiTarget } = await import('./sanitize.ts');
+    expect(isAiTarget('auto')).toBe(true);
+    expect(readAbout({ block: 'houhou' })).toEqual({ block: 'houhou' });
+    expect(readAbout({ block: 'nope' })).toBeUndefined();
+    const o = readOptions('r1', {
+      say: 'はい',
+      advice: true,
+      cards: [
+        { kind: 'arrange', label: '図を主役に', why: '図が小さい', layout: JSON.stringify({ id: 'root', dir: 'col', weights: [1], children: [{ block: 'title' }] }), blockScale: { toi: 1.27, kekka: 2 }, typeScale: 2 },
+        { kind: 'arrange', label: '何もしない' },
+        { kind: 'arrange', label: 'こわれた', layout: '{oops' },
+      ],
+    });
+    expect(o?.advice).toBe(true);
+    expect(o?.cards.length).toBe(1);
+    const c = o!.cards[0] as Extract<NonNullable<typeof o>['cards'][number], { kind: 'arrange' }>;
+    expect(c).toMatchObject({ kind: 'arrange', label: '図を主役に', why: '図が小さい', blockScale: { toi: 1.25 }, typeScale: 1.15 });
+    expect(typeof c.layout).toBe('string');
+  });
+});

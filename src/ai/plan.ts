@@ -6,8 +6,9 @@
  * 呼ぶ側がもう 1 回たのむか決める。
  */
 import { isHex } from '../contracts/design.ts';
-import type { ArtJob, ArtJobKind, DirectorPlan, LookProposal } from './prompts.ts';
-import { TEXT_LIMITS } from './prompts.ts';
+import type { BlockId } from '../contracts/content.ts';
+import type { ArrangeProposal, ArtJob, ArtJobKind, DirectorPlan, LookProposal, PlanKind } from './prompts.ts';
+import { SCALABLE_BLOCKS, TEXT_LIMITS } from './prompts.ts';
 
 const PALETTE_KEYS = ['paper', 'ink', 'accent', 'mark', 'soft', 'line'] as const;
 const JOB_KINDS: ArtJobKind[] = ['NEW', 'COMPANION', 'EDIT', 'FINISH'];
@@ -40,9 +41,10 @@ function safePlan(plan: DirectorPlan): DirectorPlan {
   return {
     ...plan,
     say: screenText(plan.say),
-    themes: plan.themes.map((t, i) => ({ ...t, label: screenText(t.label, `案${i + 1}`), hint: screenText(t.hint) })),
+    themes: plan.themes.map((t, i) => ({ ...t, label: screenText(t.label, `案${i + 1}`), hint: screenText(t.hint), why: screenText(t.why ?? '') })),
     art: plan.art.map((a, i) => ({ ...a, label: screenText(a.label, `イラスト${i + 1}`), styleLabel: screenText(a.styleLabel) })),
-    choices: plan.choices.map((c, i) => ({ ...c, label: screenText(c.label, `案${i + 1}`), hint: screenText(c.hint) })),
+    arranges: plan.arranges.map((a, i) => ({ ...a, label: screenText(a.label, `配置${i + 1}`), hint: screenText(a.hint), why: screenText(a.why) })),
+    choices: plan.choices.map((c, i) => ({ ...c, label: screenText(c.label, `案${i + 1}`), hint: screenText(c.hint), why: screenText(c.why ?? '') })),
   };
 }
 
@@ -57,6 +59,7 @@ export function validProposal(v: unknown): LookProposal | null {
   return {
     label,
     hint: text(p.hint),
+    why: text(p.why),
     tokens: t as unknown as LookProposal['tokens'],
     typeScale: num(p.typeScale),
     figureMaxScale: num(p.figureMaxScale),
@@ -79,6 +82,37 @@ export function validJob(v: unknown): ArtJob | null {
     notes: cut(text(j.notes), 600),
   };
 }
+
+const SCALABLE = new Set<string>(SCALABLE_BLOCKS);
+
+/** 配置の案。layout の中身（読めるか・おさまるか）は、呼ぶ側が測って決める。ここでは形だけ */
+export function validArrange(v: unknown): ArrangeProposal | null {
+  const p = rec(v);
+  const label = text(p.label);
+  if (!label) return null;
+  const blockScale: ArrangeProposal['blockScale'] = [];
+  for (const b of arr(p.blockScale)) {
+    const r = rec(b);
+    if (typeof r.block === 'string' && SCALABLE.has(r.block) && num(r.scale) > 0) blockScale.push({ block: r.block as BlockId, scale: num(r.scale) });
+  }
+  return {
+    label,
+    hint: text(p.hint),
+    why: text(p.why),
+    layout: cut(text(p.layout), 2000),
+    blockScale: blockScale.slice(0, 12),
+    typeScale: num(p.typeScale),
+    figureMaxScale: num(p.figureMaxScale),
+  };
+}
+
+/** advice の order の 1 つ（"theme:0" など）。読めなければ null */
+export function parseOrder(s: string): { kind: 'theme' | 'arrange' | 'choice'; index: number } | null {
+  const m = /^\s*(theme|arrange|choice)s?\s*:\s*(\d{1,2})\s*$/.exec(s);
+  return m ? { kind: m[1] as 'theme' | 'arrange' | 'choice', index: Number(m[2]) } : null;
+}
+
+const KINDS: PlanKind[] = ['themes', 'art', 'arrange', 'advice', 'choices', 'refuse'];
 
 export interface CheckedPlan {
   plan: DirectorPlan;
@@ -105,7 +139,7 @@ export function checkPlan(raw: string): CheckedPlan | null {
   }
   const o = rec(json);
   const kind = o.kind;
-  if (kind !== 'themes' && kind !== 'art' && kind !== 'choices' && kind !== 'refuse') return null;
+  if (!KINDS.includes(kind as PlanKind)) return null;
   const themes = arr(o.themes).map(validProposal).filter((p): p is LookProposal => p !== null);
   const art = arr(o.art).map(validJob).filter((j): j is ArtJob => j !== null).slice(0, MAX_ART_JOBS);
   const choices = arr(o.choices)
@@ -113,12 +147,26 @@ export function checkPlan(raw: string): CheckedPlan | null {
       const r = rec(c);
       const label = text(r.label);
       const followText = text(r.followText);
-      return label && followText ? { label, hint: text(r.hint), followText } : null;
+      return label && followText ? { label, hint: text(r.hint), why: text(r.why), followText } : null;
     })
-    .filter((c): c is DirectorPlan['choices'][number] => c !== null)
+    .filter((c): c is { label: string; hint: string; why: string; followText: string } => c !== null)
     .slice(0, 4);
-  const plan: DirectorPlan = safePlan({ kind, say: text(o.say), themes: themes.slice(0, 3), art, choices });
-  switch (kind) {
+  const arranges = arr(o.arranges).map(validArrange).filter((a): a is ArrangeProposal => a !== null).slice(0, 3);
+  const order = arr(o.order).map(text).filter((x) => parseOrder(x) !== null).slice(0, 6);
+  const plan: DirectorPlan = safePlan({ kind: kind as PlanKind, say: text(o.say), themes: themes.slice(0, 3), art, arranges, choices, order });
+  switch (kind as PlanKind) {
+    case 'arrange':
+      return { plan, complete: arr(o.arranges).length === 3 && arranges.length === 3, usable: arranges.length >= 1 };
+    case 'advice': {
+      // order が指すカードのうち、実際にあるもの（無ければ、あるものを順に）
+      const exists = (x: string) => {
+        const r = parseOrder(x)!;
+        const list = r.kind === 'theme' ? plan.themes : r.kind === 'arrange' ? plan.arranges : plan.choices;
+        return r.index < list.length;
+      };
+      const n = plan.order.filter(exists).length || plan.themes.length + plan.arranges.length + plan.choices.length;
+      return { plan, complete: n >= 1, usable: n >= 1 };
+    }
     case 'themes':
       return { plan, complete: arr(o.themes).length === 3 && themes.length === 3, usable: themes.length >= 1 };
     case 'art':

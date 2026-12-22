@@ -11,11 +11,14 @@ export function Art({ assetId, alt = '', fit = 'contain' }: { assetId: string; a
   const src = ctx.assets.src(assetId);
   if (!src) return null;
   const meta = ctx.assets.meta(assetId);
-  if (meta?.lineArt) {
+  // 強調の色のスタンプ（reqId が stamp:<形>:accent: で始まる）は、線の絵と同じ描き方で、色だけ強調の色に（スタイルについていく）
+  const accentStamp = typeof meta?.reqId === 'string' && /^stamp:[^:]+:accent:/.test(meta.reqId);
+  if (meta?.lineArt || accentStamp) {
     const url = `url("${src.replace(/"/g, '%22')}")`;
     return (
       <span
         class={`p-art p-lineart${fit === 'fill' ? ' p-lineart-fill' : ''}`}
+        data-tint={accentStamp ? 'accent' : undefined}
         role={alt ? 'img' : undefined}
         aria-label={alt || undefined}
         aria-hidden={alt ? undefined : 'true'}

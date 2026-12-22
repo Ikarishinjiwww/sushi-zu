@@ -228,6 +228,8 @@ export function mergePreview(d: DesignState, p: PreviewPatch | null | undefined)
   if (p.orientation) out.orientation = p.orientation;
   if (p.type) out.type = p.type;
   if (p.figure) out.figure = p.figure;
+  // 配置の案ののぞき見: blockScale は入れかえ（{} なら全部ふつう）
+  if (p.blockScale) out.blockScale = p.blockScale;
   return out;
 }
 
@@ -2256,6 +2258,11 @@ export function createController(getProps: () => PosterEditorProps) {
   }
 
   function updateDropGhost(d: { assetId: string; clientX: number; clientY: number } | null) {
+    {
+      // 引いているあいだ: 空いている場所の上なら、その場所を光らせる
+      const sl = d && el && editable.peek() ? slotAtLocal(d.clientX - rect.left, d.clientY - rect.top) : null;
+      if (dragSlot.peek() !== sl) dragSlot.value = sl;
+    }
     if (!d || !el || !editable.peek()) {
       if (dropGhost.peek()) dropGhost.value = null;
       return;
@@ -2567,7 +2574,7 @@ export function createController(getProps: () => PosterEditorProps) {
     // 「できること」・絵を置ける場所: 出しているあいだ、形が変わったら測りなおす
     let targetTimer: ReturnType<typeof setTimeout> | null = null;
     const stopTargets = effect(() => {
-      const on = affordSig.value || slotHintSig.value;
+      const on = affordSig.value || slotHintSig.value || !!dragRef.value?.value;
       void metrics.value;
       void renderDesign.value;
       if (targetTimer) clearTimeout(targetTimer);
@@ -2650,6 +2657,11 @@ export function createController(getProps: () => PosterEditorProps) {
     },
     dropAsset,
     demo: (kind: 'move' | 'width' | 'size') => demoRun(kind),
+    slotAt(clientX: number, clientY: number) {
+      refreshRect();
+      const l = local(clientX, clientY);
+      return slotAtLocal(l.x, l.y);
+    },
     view: () => view.peek(),
     toClient(x: number, y: number) {
       refreshRect();
@@ -2692,6 +2704,23 @@ export function createController(getProps: () => PosterEditorProps) {
       }, still ? 3200 : 2600);
     });
   }
+
+  /** 画面 px（舞台の中）の点にある、空いている場所。小さい印は、少し広めに当てる */
+  function slotAtLocal(lx: number, ly: number): SlotId | null {
+    const v = view.peek();
+    for (const t of slotTargets.peek()) {
+      const r = t.rect;
+      const x = v.tx + r.x * v.s;
+      const y = v.ty + r.y * v.s;
+      const w = r.w * v.s;
+      const h = r.h * v.s;
+      const pad = Math.max(0, (26 - Math.min(w, h)) / 2) + 4;
+      if (lx >= x - pad && lx <= x + w + pad && ly >= y - pad && ly <= y + h + pad) return t.slot;
+    }
+    return null;
+  }
+  /** 絵を引いているあいだ、ポインタの下にある空いている場所（光らせる） */
+  const dragSlot = signal<SlotId | null>(null);
 
   /** 空いている「絵を置ける場所」と、見出しの札の場所を測る（ポスター座標。描かれた DOM から） */
   function measureTargets() {
@@ -2805,6 +2834,8 @@ export function createController(getProps: () => PosterEditorProps) {
     slotHints: slotHintSig,
     slotTargets,
     headingTarget,
+    dragSlot,
+    dragging: computed(() => !!dragRef.value?.value),
     repBlock,
     notice,
     partHover,

@@ -683,8 +683,8 @@
 /* 作り直し 2: 舞台の左下の札の並び（文章・収まり） */
 .stageChips {
   position: absolute;
-  left: 18px;
-  bottom: 22px;
+  left: 14px;
+  bottom: 8px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -776,4 +776,50 @@
   font-weight: 700;
   color: var(--ui-ink);
   cursor: pointer;
+}
+
+/* 作り直し 2（AI-FIRST）: 舞台の列 = ポスターの台（のこり）＋ 言葉でたのむのカウンター（下） */
+.stageCol {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  background: var(--ui-wall);
+}
+.stageGrow {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 0;
+}
+.askSlot {
+  flex: none;
+  position: relative;
+  z-index: 4;
+  padding: 0 16px 12px;
+  background: var(--ui-wall);
+}
+.askAbility {
+  position: absolute;
+  left: 50%;
+  top: -34px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 12px;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-ink);
+  color: #fff;
+  font-size: var(--ui-fs-12);
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: var(--ui-lift-2);
+  pointer-events: none;
+}
+
+.stageChips[data-hidden='true'] {
+  visibility: hidden;
 }

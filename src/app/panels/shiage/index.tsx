@@ -20,6 +20,7 @@ import { FINISH_NAME } from '../../room/events.ts';
 import { snapshotName } from '../../room/legacy.ts';
 import { ProjectControls } from '../../shared/ProjectControls.tsx';
 import { PdfButton } from '../../print/index.tsx';
+import { askOffReason } from '../../ask/offReason.ts';
 import { planFor, planKey, plannedFor } from '../narabe/plan.ts';
 import { checksFor, checksLeft, defaultSnapshotName, evaluateChecks, quoteName, timeLabel, type CheckRow } from './checks.ts';
 import { drawMemento, mementoFileName, saveBlob } from './memento.ts';
@@ -205,6 +206,39 @@ const Shiage: PanelComponent = ({ ctx: c }) => {
   );
 };
 
+/**
+ * 「アドバイスをもらう」への 1 行（離れて見たあとに、次に何をすればよいかを聞ける所）。
+ * カウンター（役 S）の〔アドバイスをもらう〕と同じ: 文字なしの auto を送る。答えはカウンターの上の段に出る
+ */
+function AdviceLine({ ctx }: { ctx: AppContextX }) {
+  const off = askOffReason(ctx);
+  const [sent, setSent] = useState(false);
+  return (
+    <div class={s.advice} data-testid="shiage-advice">
+      <p class={s.adviceText}>{off ? off.text : sent ? '送りました。ポスターの下に、気になる点が3つ届きます' : 'いまのポスターを見て、気になる点を3つ教えてもらえます'}</p>
+      {off?.hostAction ? (
+        <Button size="sm" variant="plain" onClick={() => (ctx.hostDrawer.value = true)}>
+          キーを入力
+        </Button>
+      ) : (
+        <Button
+          size="sm"
+          variant="plain"
+          icon="ask"
+          disabled={!!off}
+          onClick={() => {
+            ctx.store.request('', 'auto');
+            setSent(true);
+          }}
+          data-testid="shiage-advice-go"
+        >
+          アドバイスをもらう
+        </Button>
+      )}
+    </div>
+  );
+}
+
 type FoldId = 'checks' | 'save' | 'cvd';
 
 /** たたんだまとまり（見出しの行を押すと開く。中身は今までの PanelSection のまま） */
@@ -243,6 +277,7 @@ function DistanceSection({ ctx }: { ctx: AppContextX }) {
       <p class={s.line} data-testid="distance-note">
         {cur.text}
       </p>
+      <AdviceLine ctx={ctx} />
     </PanelSection>
   );
 }

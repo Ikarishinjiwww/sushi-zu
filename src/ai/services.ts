@@ -9,6 +9,7 @@ import type { CallTuning } from './http.ts';
 import { callJson } from './http.ts';
 import type { ArtJob } from './prompts.ts';
 import { PAINTER, PAINTER_SYSTEM, PLAN_SCHEMA, READER, READER_REVIEW, painterInput, readerSystem } from './prompts.ts';
+import { arrangeRevise } from './prompts.auto.ts';
 
 export const ANTHROPIC_URL = 'https://api.anthropic.com/v1/messages';
 export const ANTHROPIC_MODELS_URL = 'https://api.anthropic.com/v1/models';
@@ -26,7 +27,7 @@ export type ReaderMessage = { role: 'user'; content: UserContent } | { role: 'as
 
 /** 読みとり役にもう一度たのむときの、追いの一言（数の決まりを守らなかったとき） */
 export const REMINDER =
-  '\n\nReminder: answer with the JSON object only. For kind "themes" give exactly three complete proposals; for kind "art" give at least one complete job.';
+  '\n\nReminder: answer with the JSON object only. For kind "themes" give exactly three complete proposals; for kind "arrange" exactly three arrangements; for kind "art" at least one complete job; for kind "advice" fill `order`.';
 
 export function readerHeaders(key: string): Record<string, string> {
   return {
@@ -62,6 +63,11 @@ export function firstMessage(situation: unknown, images: LabelledImage[], remind
 
 export function reviewMessages(first: ReaderMessage, answer: string, pngs: ImageBlock[]): ReaderMessage[] {
   return [first, { role: 'assistant', content: answer }, { role: 'user', content: [{ type: 'text', text: READER_REVIEW }, ...pngs] }];
+}
+
+/** 配置の案を本物の文章で測った結果を見せて、1 回だけ直させる（最初のやりとりの続き） */
+export function arrangeMessages(first: ReaderMessage, answer: string, results: string[]): ReaderMessage[] {
+  return [first, { role: 'assistant', content: answer }, { role: 'user', content: [{ type: 'text', text: arrangeRevise(results) }] }];
 }
 
 export function pngBlock(base64: string): ImageBlock {

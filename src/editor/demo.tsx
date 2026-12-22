@@ -323,6 +323,7 @@ function App() {
               slotHints={slotHints.value}
               onSlotPick={(slot) => console.log('slot', slot)}
               onBlockStyle={(b) => console.log('blockStyle', b)}
+              onAsk={(a) => console.log('ask', JSON.stringify(a))}
             />
           ) : null}
         </Stage>

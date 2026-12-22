@@ -9,7 +9,7 @@
  * 舞台の道具は、このタブではいつも 'style'（文字の部分をクリックで選べる）。①〜③で文字の部分が押されたら、④に切りかえる。
  */
 import { useComputed } from '@preact/signals';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { PanelComponent } from '../../../contracts/app.ts';
 import type { ThemeTokens } from '../../../contracts/design.ts';
 import { PART_NAMES } from '../../../contracts/poster.ts';
@@ -17,10 +17,8 @@ import type { PosterPart } from '../../../contracts/poster.ts';
 import type { SushiAvatar } from '../../../contracts/room.ts';
 import { THEMES } from '../../../presets/themes.ts';
 import { Avatar, Chip, Icon, LikesRow, PanelSection, PanelShell, TabAbilities, ThemeCard, cx } from '../../../ui/index.ts';
-import { Ask } from '../../ask/Ask.tsx';
-import { AskResults } from '../../ask/AskResults.tsx';
 import { applyPick, confirmOverflow, peekHandlers, peekKeyOf, stopPeek } from '../../ask/hoverPeek.ts';
-import { lookFromCard, requestsFor } from '../../ask/logic.ts';
+import { lookFromCard } from '../../ask/logic.ts';
 import type { LookPick } from '../../ask/look.ts';
 import { fittingKey } from '../../ask/look.ts';
 import { OverflowAsk } from '../../ask/OverflowAsk.tsx';
@@ -235,6 +233,24 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
   const low = useLowScreen();
   const current = currentPresetId(THEMES, store.design.value.theme);
   const liked = useLikedRow(ctx);
+  // 「みんなの♡」の段が出たり消えたりしたら、そのぶんスクロールを足して、一覧をポインタの下で動かさない
+  // （場所を取っておくと、♡が無いうちから一覧が下がるので、こちらにした）
+  const gridRef = useRef<HTMLDivElement>(null);
+  const gridTop = useRef<number | null>(null);
+  const hasLikes = liked.length > 0;
+  const hadLikes = useRef(hasLikes);
+  useLayoutEffect(() => {
+    const g = gridRef.current;
+    if (!g) return;
+    const top = g.getBoundingClientRect().top;
+    if (hadLikes.current !== hasLikes && gridTop.current !== null) {
+      const sc = g.closest<HTMLElement>('[tabindex="-1"]');
+      const d = top - gridTop.current;
+      if (sc && Math.abs(d) > 1) sc.scrollTop += d;
+    }
+    hadLikes.current = hasLikes;
+    gridTop.current = g.getBoundingClientRect().top;
+  });
   const likes = useComputed(() => {
     const out: Record<string, { kind: SushiAvatar; name: string }[]> = {};
     const members = store.members.value;
@@ -253,20 +269,13 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
         <p class={s.how} data-testid="peek-how">
           <Icon name="pointer" size={14} />
           <span>
-            <span class={s.howSoft}>カードにポインタをのせると、のぞき見できます。</span>
-            <b class={s.howKey}>クリックすると、みんなのポスターが変わります</b>
+            <span class={s.howSoft}>のせると、のぞき見できます。</span>
+            <b class={s.howKey}>クリックで、みんなのポスターが変わります</b>
           </span>
         </p>
         <Shuffle ctx={ctx} />
       </div>
       <Recent ctx={ctx} />
-      {/* 段は、♡がまだ無いときも同じ高さを取っておく（初めて♡が付いたときに、一覧がポインタの下でずれないように） */}
-      {liked.length === 0 && (
-        <div class={s.likes}>
-          <h3 class={s.subTitle}>みんなの♡</h3>
-          <p class={s.likesEmpty}>♡が多いスタイルが、ここに出ます</p>
-        </div>
-      )}
       {liked.length > 0 && (
         <div class={s.likes}>
           <LikesRow
@@ -277,7 +286,7 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
           <p class={s.likesNote}>♡が多いスタイルが、ここに出ます</p>
         </div>
       )}
-      <div class={s.grid} data-testid="theme-gallery" data-guide="theme-cards">
+      <div ref={gridRef} class={s.grid} data-testid="theme-gallery" data-guide="theme-cards">
         {THEMES.map((t) => {
           const key = `theme:${t.id}`;
           return (
@@ -470,7 +479,6 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
   const ctx = c as AppContextX;
   const [mode, setMode] = useState<Mode>('list');
   const reason = readOnlyReason(ctx);
-  const hasResults = useComputed(() => requestsFor(ctx.store.requests.value, 'theme').length > 0).value;
   const tabsRef = useRef<HTMLDivElement>(null);
   const modeRef = useRef(mode);
   modeRef.current = mode;
@@ -536,7 +544,6 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
       title="スタイル"
       // ほかのタブと同じ「このタブでできること」の箱。低い画面では、カードの 2 段目を見せるため出さない
       guide={low ? undefined : <TabAbilities lead={LEAD} items={[]} memory="funiki" />}
-      ask={<Ask ctx={ctx} target="theme" placeholder="イメージを言葉で（例：落ち着いた感じ）" />}
       data-testid="panel-funiki"
     >
       <div ref={tabsRef} data-guide="look-tabs" class={s.tabs} role="tablist" aria-label="スタイルの決め方">
@@ -589,13 +596,6 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
         )}
         {mode === 'parts' && <Parts ctx={ctx} />}
       </div>
-      {hasResults && (
-        <PanelSection title="リクエストした案">
-          <p class={s.askNote}>イメージを言葉で伝えると、案が3つ届きます。のせるとのぞき見、クリックで変わります</p>
-          <AskResults ctx={ctx} target="theme" />
-        </PanelSection>
-      )}
-      {!hasResults && mode === 'list' && <p class={s.askNote}>下の欄にイメージを言葉で伝えると、案が3つ届きます（例：落ち着いた感じ）</p>}
       {mode === 'parts' && <PartPopover ctx={live} />}
       <OverflowAsk ctx={ctx} />
     </PanelShell>

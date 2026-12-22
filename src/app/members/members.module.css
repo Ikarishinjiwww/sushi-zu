@@ -112,7 +112,7 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-top: 8px;
-  /* 「いまやること」の光の輪が、カプセルに沿って丸く出るように */
+  /* 光の輪が、カプセルに沿って丸く出るように */
   border-radius: var(--ui-r-pill);
 }
 

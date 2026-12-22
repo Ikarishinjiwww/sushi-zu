@@ -172,8 +172,8 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
-  /* 絵 + 名前の高さ。空のときも同じ */
-  min-height: 70px;
+  /* 絵 + 名前の高さ。空のときも、縦のポスターでも同じ（押した直後に一覧がずれないように） */
+  height: 70px;
 }
 .recentEmpty {
   grid-column: 1 / -1;
@@ -202,7 +202,7 @@
 }
 .recentThumb {
   display: block;
-  aspect-ratio: 141 / 100;
+  height: 48px;
   overflow: hidden;
   border-radius: 6px;
   box-shadow: 0 0 0 1px var(--ui-hair);

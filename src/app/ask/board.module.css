@@ -1,0 +1,531 @@
+/* ボード（右のパネル）。カウンターと同じ気配（白木の色・クリーム・まぐろ）をごく控えめに */
+.board {
+  --dock-wood: #e4c99f;
+  --dock-cream: #fff6e8;
+  container-type: size;
+  container-name: panel;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--ui-panel, #fff);
+  font-family: var(--ui-font);
+  color: var(--ui-ink);
+}
+.top {
+  flex: none;
+  padding: 12px 16px 6px;
+}
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  padding: 0 12px 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-mist);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.back:hover {
+  background: var(--ui-surface-sunk);
+}
+.back:focus-visible,
+.row:focus-visible,
+.choice:focus-visible,
+.picHit:focus-visible,
+.base:focus-visible,
+.histRow:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 16px 20px;
+  outline: none;
+}
+
+.req {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.who {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.ago {
+  margin-left: auto;
+  font-size: 11.5px;
+  font-weight: 400;
+  color: var(--ui-ink-3);
+}
+.words {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.about {
+  align-self: flex-start;
+  margin: 0;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--dock-cream);
+  box-shadow: inset 0 0 0 1px var(--dock-wood);
+  font-size: 12px;
+  font-weight: 700;
+}
+.dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ui-surface-sunk);
+}
+
+/* 進みぐあい */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.stepsFold {
+  overflow: hidden;
+  animation: fold 0.2s ease-in forwards;
+}
+@keyframes fold {
+  from {
+    max-height: 160px;
+    opacity: 1;
+  }
+  to {
+    max-height: 0;
+    margin: 0;
+    opacity: 0;
+  }
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ui-ink-3);
+}
+.stepNow {
+  font-weight: 700;
+  color: var(--ui-ink);
+}
+.stepDone {
+  color: var(--ui-mint);
+}
+.stepCount {
+  font-family: var(--ui-font-num);
+  font-size: 12px;
+  color: var(--ui-ink-2);
+}
+.pulse {
+  width: 14px;
+  height: 14px;
+  display: grid;
+  place-items: center;
+}
+.pulse::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ui-primary);
+  animation: pulse 1.1s ease-in-out infinite;
+}
+@keyframes pulse {
+  50% {
+    transform: scale(1.5);
+    opacity: 0.5;
+  }
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ui-mist);
+  font-size: 13px;
+}
+.error > p {
+  flex: 1;
+  margin: 0;
+}
+
+/* 届いた案 */
+.done {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+.say {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+}
+.sayFace {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--dock-cream);
+}
+.sayText {
+  position: relative;
+  padding: 7px 12px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--ui-ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.cards:empty {
+  display: none;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 7px;
+  border-radius: 14px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+  animation: arrive 0.36s cubic-bezier(0.2, 0.9, 0.3, 1) both;
+}
+.card:nth-child(2) {
+  animation-delay: 0.12s;
+}
+.card:nth-child(3) {
+  animation-delay: 0.24s;
+}
+.card:nth-child(4) {
+  animation-delay: 0.36s;
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+.card:hover {
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink-4);
+}
+.peeking {
+  box-shadow: inset 0 0 0 2px var(--ui-sky);
+}
+
+.why {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--dock-cream);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+.whyFace {
+  flex: none;
+  margin-top: 1px;
+}
+
+.row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.row:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.thumbWrap {
+  position: relative;
+  flex: none;
+  width: 128px;
+}
+.thumb {
+  display: block;
+}
+.busy {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+}
+.applied {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--ui-ink);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+}
+.name {
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--ui-mist);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  vertical-align: 2px;
+}
+.sub {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ui-ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* 〔これをもとに頼む〕といいね: 横長のカードでは右下に重ねる（1 段ぶんの高さを取らない） */
+.card > .extras {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+}
+.card .text {
+  padding-bottom: 30px;
+}
+.extras {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.base {
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-mist);
+  color: var(--ui-ink-2);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.card:hover .base,
+.picCard:hover .base,
+.base:focus-visible {
+  opacity: 1;
+}
+@media (hover: none) {
+  .base {
+    opacity: 1;
+  }
+}
+
+/* 絵: 3 つ横並び */
+.pics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.picCard {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.picCard .extras {
+  justify-content: space-between;
+}
+.picCard .base {
+  padding: 0 6px;
+  font-size: 10.5px;
+}
+.picHit {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.pic {
+  display: block;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--ui-hair);
+}
+.pic img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 10%;
+  box-sizing: border-box;
+  object-fit: contain;
+}
+.picHit:hover .pic {
+  box-shadow: inset 0 0 0 2px var(--ui-ink-4);
+}
+.picName {
+  font-size: 12.5px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+/* 言葉でたのみ直すカード（幅いっぱい） */
+.choice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 2px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.choiceGo {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ui-primary-ink);
+}
+
+.hint {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ui-ink-3);
+}
+.gone {
+  font-size: 13px;
+  color: var(--ui-ink-3);
+}
+
+/* これまでのリクエスト */
+.history {
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ui-hair);
+}
+.histTitle {
+  margin: 0 0 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.histRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 40px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.histRow:hover {
+  background: var(--ui-mist);
+}
+.histWords {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.histState {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  font-size: 11.5px;
+  color: var(--ui-ink-2);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.histAgo {
+  flex: none;
+  font-size: 11px;
+  color: var(--ui-ink-3);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card,
+  .stepsFold,
+  .pulse::before {
+    animation: none;
+  }
+}

@@ -16,7 +16,7 @@ export const ART_GROUPS: readonly { id: string; label: string }[] = [
   { id: 'graphic', label: 'デジタル' },
 ];
 
-export const STYLE_SHELF_NOTE = '同じ「まぐろ」を18種類のタッチで描いた見本です。選ぶと、これから描くイラストがそのタッチでそろいます';
+export const STYLE_SHELF_NOTE = '同じものを18種類のタッチで描いた見本です。選ぶと、これから描くイラストがそのタッチでそろいます';
 
 export interface StyleShelfProps {
   items: readonly ArtStyleView[];

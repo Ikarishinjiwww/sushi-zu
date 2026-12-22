@@ -1710,6 +1710,54 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       });
     },
 
+    applyArrangement(a: { layout?: LayoutNode; blockScale?: Partial<Record<BlockId, number>>; typeScale?: number; figureMaxScale?: number }, label?: string) {
+      safe(() => {
+        const x = rec(a);
+        if (!editable()) return;
+        const d = design.peek();
+        const cand: DesignState = { ...d };
+        const scope: DesignKey[] = [];
+        if (x.layout && typeof x.layout === 'object') {
+          cand.layout = normalizeLayout(x.layout, d.layout);
+          scope.push('layout');
+        }
+        if (x.blockScale && typeof x.blockScale === 'object' && !Array.isArray(x.blockScale)) {
+          // 入れかえ（{} なら全部ふつうに戻す）
+          const bs = normalizeBlockScale(x.blockScale);
+          if (bs) cand.blockScale = bs;
+          else delete cand.blockScale;
+          scope.push('blockScale');
+        }
+        const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+        if (num(x.typeScale)) {
+          cand.type = { scale: x.typeScale };
+          scope.push('type');
+        }
+        if (num(x.figureMaxScale)) {
+          cand.figure = { maxScale: x.figureMaxScale };
+          scope.push('figure');
+        }
+        if (scope.length === 0) return;
+        dropThrottle('layout');
+        holdPaths.delete('layout');
+        holdPaths.delete('blockScale');
+        dragBefore.delete('blockScale');
+        const name = cleanText(label, 16);
+        const ok = commitDesign(
+          cand,
+          (n) => ({
+            ...(scope.includes('layout') ? { [P.layout]: JSON.stringify(n.layout) } : {}),
+            ...(scope.includes('blockScale') ? { [`${P.design}/blockScale`]: n.blockScale ?? null } : {}),
+            ...(scope.includes('type') ? { [`${P.design}/type`]: n.type } : {}),
+            ...(scope.includes('figure') ? { [`${P.design}/figure`]: n.figure } : {}),
+          }),
+          // 1 回ずつがはっきりした操作なので、続けても 1 件にまとめない（元に戻す 1 回で 1 つ前へ）
+          { kind: 'layout', label: name ? `配置を「${name}」に変更` : '配置を変更', scope, alone: true },
+        );
+        if (ok) mark('layout');
+      });
+    },
+
     setTypeScale(scale: number) {
       safe(() => {
         if (!editable()) return;

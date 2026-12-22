@@ -226,8 +226,13 @@ export function focusAsk(): boolean {
   return false;
 }
 
-/** 「ことばで直す」: 欄にこの絵を添えて、入れられるようにする */
+/** 「言葉で修正」: カウンターの欄に「このイラストについて」の札を付けて、カーソルを入れる */
 export function askAboutAsset(ctx: AppContext, assetId: string, _label?: string): void {
+  const withFn = (ctx as AppContext & { askWith?: (about?: { assetId?: string; label: string } | null) => void }).askWith;
+  if (withFn) {
+    withFn({ assetId, label: ABOUT_LABEL });
+    return;
+  }
   ctx.askAbout.value = { assetId, label: ABOUT_LABEL };
   // 欄が描き直されてからフォーカスする
   setTimeout(() => focusAsk(), 30);
@@ -238,7 +243,7 @@ export function finishAsset(ctx: AppContext, assetId: string): string {
   ctx.askAbout.value = { assetId, label: ABOUT_LABEL };
   const id = ctx.ask('', 'sticker');
   ctx.toast({
-    text: ctx.store.helperAlive.peek() ? '清書したイラストは、下の「言葉でリクエスト」の欄に表示されます' : '清書をリクエストしました。ホストのパソコンが受け付けると、下に表示されます',
+    text: ctx.store.helperAlive.peek() ? '清書をたのみました。できた絵は、ポスターの下のリクエストの段に届きます' : '清書をたのみました。ホストのパソコンが受け付けると、ポスターの下に届きます',
     tone: 'info',
     ttl: 6000,
   });

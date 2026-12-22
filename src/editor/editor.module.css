@@ -885,3 +885,14 @@
   text-align: center;
   padding: 0 6px;
 }
+.slotHintOver {
+  background: rgba(25, 179, 148, 0.28);
+  border-style: solid;
+  transform: scale(1.08);
+  box-shadow: 0 0 0 2px var(--ed-halo), 0 0 0 5px rgba(25, 179, 148, 0.35);
+}
+/* 帯は折り返さない（せまいときは、帯の位置を横にずらす: keepToolsInside） */
+.tools {
+  white-space: nowrap;
+  flex-wrap: nowrap;
+}

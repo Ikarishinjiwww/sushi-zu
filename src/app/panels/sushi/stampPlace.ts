@@ -13,10 +13,13 @@ import { dropShape, freeSpot, visibleCentre } from '../../lane/index.ts';
 import { stampAspect, stampById, stampSvg, stampTag, parseStampTag, type StampColor, type StampDef } from './stamps.ts';
 
 /**
- * 押したとき・引いて置いたときの色。「文字の色」（線の絵）にしておくと、あとでスタイルを替えても文字の色についていく
- * （強調の色は、置いたときの色のまま残るので、スタイルを替えると浮くことがある）。強調の色・白は、帯で選べる
+ * 押したとき・引いて置いたときの色。
+ * 「文字の色」（線の絵。スタイルについていく）と見比べた（12/22 夜・色のあるスタイルで）: 文字の色は、こい色の太い線が
+ * 本文の上で重く・にごって見えた。強調の色は、ポスターの見出しの色とそろって、飾りとして落ちつく。だから強調の色にする。
+ * あとでスタイルを替えると、置いたときの色のまま残る（舞台が強調の色についていけるようにするのは、役 E にたのんだ）。
+ * 文字の色・白は、帯で選べる
  */
-export const STAMP_DEFAULT_COLOR: StampColor = 'ink';
+export const STAMP_DEFAULT_COLOR: StampColor = 'accent';
 
 /** ポスターの上で、升目 1 つの長さ（px）。アイコン（24）が短い辺の 1 割ほどになる */
 const UNIT = 12.5;

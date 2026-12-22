@@ -36,9 +36,19 @@ function quiet(key: string): boolean {
   return clicked.key === key;
 }
 
-function startPeek(ctx: AppContextX, pick: LookPick): void {
+/**
+ * のぞき見できるもの（見た目の案 LookPick のほか、配置の案など）。
+ * run = のぞき見を始める（ctx.tryOut を peek: true で呼ぶ）。
+ */
+export interface Peekable {
+  key: string;
+  run: () => void;
+}
+
+function startPeek(ctx: AppContextX, pick: LookPick | Peekable): void {
   peekKeyOf(ctx).value = pick.key;
-  void peekLook(ctx, pick);
+  if ('run' in pick) pick.run();
+  else void peekLook(ctx, pick);
 }
 
 /** のぞき見をやめる（key を渡したら、そのカードののぞき見のときだけ） */
@@ -62,7 +72,7 @@ export interface PeekHandlers {
  * カードの外側の要素に付ける。pick() が null なら何もしない（読めない案など）。
  * skip() が true のあいだは、のぞき見しない（いま全員に当たっているもの）。
  */
-export function peekHandlers(ctx: AppContextX, pick: () => LookPick | null, skip?: () => boolean): PeekHandlers {
+export function peekHandlers(ctx: AppContextX, pick: () => LookPick | Peekable | null, skip?: () => boolean): PeekHandlers {
   return {
     onPointerEnter: (e) => {
       if (e.pointerType === 'touch') return;
@@ -109,6 +119,14 @@ export function peekHandlers(ctx: AppContextX, pick: () => LookPick | null, skip
       if (p) stopPeek(ctx, p.key);
     },
   };
+}
+
+/** クリックの直後の決まり（のぞき見を止める）だけをする。配置の案・絵のカードなど、当て方が別のもの用 */
+export function markClicked(ctx: AppContextX, key: string): void {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  clicked = { key, at: Date.now() };
+  peekKeyOf(ctx).value = null;
 }
 
 /** クリック: みんなのポスターを変える（入りきらないときは confirm で聞く） */

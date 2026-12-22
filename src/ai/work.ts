@@ -9,8 +9,24 @@
  */
 import type { AiCard, AiOptions, AiRequest } from '../contracts/ai.ts';
 import type { CutoutApi } from '../contracts/assets.ts';
+import type { BlockId, ContentPack } from '../contracts/content.ts';
 import type { DesignState, ThemeTokens } from '../contracts/design.ts';
-import { FIGURE_SCALE, TYPE_SCALE, clampNum, sanitizeTheme } from '../contracts/design.ts';
+import {
+  FIGURE_SCALE,
+  GAP,
+  POSTER_PAD,
+  POSTER_SIZE,
+  SLOT_IDS,
+  TYPE_SCALE,
+  blockMinWidth,
+  clampNum,
+  layoutLeaves,
+  normalizeBlockScale,
+  normalizeLayout,
+  sanitizeTheme,
+} from '../contracts/design.ts';
+import { packFor } from '../content/orientation.ts';
+import { presetsFor } from '../presets/layouts.ts';
 import type { PosterAssets, PosterMetrics, PosterProbe } from '../contracts/poster.ts';
 import { PART_TOKENS } from '../contracts/poster.ts';
 import type { RoomStore } from '../contracts/store.ts';
@@ -20,14 +36,17 @@ import { flattenRef } from './flatten.ts';
 import { inspectPng } from './gate.ts';
 import type { GateMeasure, GateVerdict } from './gate.ts';
 import type { CallTuning } from './http.ts';
-import { cut, checkPlan } from './plan.ts';
+import { formatLayout, leafProblems, parseLayout } from './layoutText.ts';
+import { maskPack } from './mask.ts';
+import { cut, checkPlan, parseOrder } from './plan.ts';
 import type { CheckedPlan } from './plan.ts';
 import { base64ToBytes, blobToBase64 } from './png.ts';
-import type { ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
+import { AUTO_POSTER_LABEL } from './prompts.auto.ts';
+import type { ArrangeProposal, ArtJob, DirectorPlan, LookProposal } from './prompts.ts';
 import { IMAGE_LABELS, TEXT_LIMITS } from './prompts.ts';
 import { repairColors } from './repair.ts';
 import type { ImageBlock, LabelledImage, ReaderMessage } from './services.ts';
-import { callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBlock, readerBody, reviewMessages } from './services.ts';
+import { arrangeMessages, callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBlock, readerBody, reviewMessages } from './services.ts';
 
 /**
  * 進みぐあい（ホストが書き、全員の画面に出る）。
@@ -35,9 +54,11 @@ import { callPainter, callReader, dataUrlBlock, firstMessage, painterBody, pngBl
  * 値として渡す口は AiRequest に無い。報告に書いた）。
  */
 export const NOTE = {
-  reading: 'リクエストを確認中…',
+  waiting: '順番を待っています…',
+  reading: 'ポスターを見ています…',
   thinking: '案を3つ考えています…',
-  checking: '確認しています…',
+  checking: '実際に当てて確かめています…',
+  fitting: '用紙に収まるか確かめています…',
   drawing: (done: number, all: number) => `描いています（${done}/${all}）`,
 } as const;
 
@@ -47,7 +68,14 @@ export function drawingProgress(note: string | null | undefined): { done: number
   return m ? { done: Number(m[1]), all: Number(m[2]) } : null;
 }
 
-export const SAY_DEFAULT = { themes: '3つの案', art: 'イラストの案', choices: 'どれのことですか？', refuse: '文章はここでは変更できません' } as const;
+export const SAY_DEFAULT = {
+  themes: '3つの案',
+  art: 'イラストの案',
+  arrange: '配置の案です',
+  advice: '気になった点を挙げます',
+  choices: 'どれのことですか？',
+  refuse: '文章はここでは変更できません',
+} as const;
 
 /** 一部のイラストだけ描けたとき */
 export const sayPartial = (n: number) => `${n}つだけ描けました`;
@@ -78,6 +106,32 @@ export interface WorkContext {
   loadSample: (id: string, signal: AbortSignal) => Promise<string | null>;
   /** 門番が測った値を知らせる（確かめ用。無くてよい） */
   onGate?: (info: GateInfo) => void;
+  /** いま部屋で見せている内容包（本物かもしれない。外へは出さない。測るだけに使う）。無ければダミーで測る */
+  pack?: () => ContentPack | null;
+}
+
+/**
+ * 1 つのたのみごとで使う内容包。
+ *   real … 数字を測る（外へ出さない）。無ければ undefined = ダミー
+ *   out  … 外へ出す絵を描く（real をマスクしたもの）。マスクできなければ undefined = ダミー
+ */
+export interface Packs {
+  real: ContentPack | undefined;
+  out: ContentPack | undefined;
+  /** out がマスクした内容包か（絵の札を選ぶ） */
+  masked: boolean;
+}
+
+export function packsOf(ctx: Pick<WorkContext, 'pack'>): Packs {
+  let real: ContentPack | null = null;
+  try {
+    real = ctx.pack?.() ?? null;
+  } catch {
+    real = null;
+  }
+  if (!real) return { real: undefined, out: undefined, masked: false };
+  const out = maskPack(real);
+  return { real, out: out ?? undefined, masked: !!out };
 }
 
 /** 門番が 1 枚ごとに測った値 */
@@ -153,14 +207,17 @@ export function withLook(d: DesignState, theme: ThemeTokens, typeScale: number, 
 }
 
 /** 描いて測る。こけても・止まっても、null を返す（測れなかったものとして進む） */
-async function render(ctx: WorkContext, design: DesignState, png: boolean): Promise<{ metrics: PosterMetrics | null; png: Blob | null }> {
+/**
+ * 描いて測る。pack を省くとダミーの内容包。
+ * 外へ出す絵（png: true）は、必ず Packs.out（マスクしたもの）かダミーで描くこと。本物（Packs.real）では png を作らない。
+ */
+async function render(ctx: WorkContext, design: DesignState, png: boolean, pack?: ContentPack): Promise<{ metrics: PosterMetrics | null; png: Blob | null }> {
   if (!ctx.probe) return { metrics: null, png: null };
   alive(ctx);
   let timer: ReturnType<typeof setTimeout> | null = null;
   try {
     const out = await Promise.race([
-      // pack を渡さない = ダミーの内容包で描く（外へ出す絵に本物の文字を入れない）
-      ctx.probe.render(design, { assets: posterAssets(ctx.store), png }),
+      ctx.probe.render(design, pack ? { pack, assets: posterAssets(ctx.store), png } : { assets: posterAssets(ctx.store), png }),
       new Promise<null>((resolve) => {
         timer = setTimeout(() => resolve(null), ctx.probeTimeoutMs);
       }),
@@ -258,6 +315,7 @@ const round2 = (v: number) => Math.round(v * 100) / 100;
 interface Look {
   label: string;
   hint: string;
+  why: string;
   theme: ThemeTokens;
   typeScale: number;
   figureMaxScale: number;
@@ -276,6 +334,8 @@ async function shapeLook(
   index: number,
   wantPng: boolean,
   allowance: number,
+  /** 描く内容包（外へ出す絵になるので Packs.out。undefined = ダミー） */
+  pack: ContentPack | undefined,
 ): Promise<Look> {
   const label = cut(p.label, TEXT_LIMITS.label);
   const raw = { ...p.tokens, v: 1, id: `x-${req.id}-${index}`, name: cut(p.label, 12) };
@@ -283,25 +343,26 @@ async function shapeLook(
   let typeScale = p.typeScale > 0 ? round2(snapType(p.typeScale)) : basis.typeScale;
   const figureMaxScale = p.figureMaxScale > 0 ? round2(clampNum(p.figureMaxScale, FIGURE_SCALE.min, FIGURE_SCALE.max, basis.figureMaxScale)) : basis.figureMaxScale;
   const d = ctx.store.design.peek();
-  let r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng);
+  let r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng, pack);
   const over = (m: PosterMetrics | null) => !!m && m.overflowY > allowance;
   if (over(r.metrics)) {
     if (typeScale > basis.typeScale) {
       typeScale = basis.typeScale;
-      r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng);
+      r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng, pack);
     }
     for (let k = 0; k < 8 && over(r.metrics) && typeScale > TYPE_SCALE.min + 1e-9; k += 1) {
       typeScale = round2(snapType(typeScale - TYPE_SCALE.step));
-      r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng);
+      r = await render(ctx, withLook(d, theme, typeScale, figureMaxScale), wantPng, pack);
     }
   }
-  return { label, hint: cut(p.hint, TEXT_LIMITS.hint), theme, typeScale, figureMaxScale, png: r.png };
+  return { label, hint: cut(p.hint, TEXT_LIMITS.hint), why: cut(p.why ?? '', TEXT_LIMITS.why), theme, typeScale, figureMaxScale, png: r.png };
 }
 
 function lookCards(looks: Look[], d: DesignState): AiCard[] {
   return looks.map((l) => {
     const card: Extract<AiCard, { kind: 'theme' }> = { kind: 'theme', label: l.label || l.theme.name, tokens: l.theme };
     if (l.hint) card.hint = l.hint;
+    if (l.why) card.why = l.why;
     if (Math.abs(l.typeScale - d.type.scale) > 1e-6) card.typeScale = l.typeScale;
     if (Math.abs(l.figureMaxScale - d.figure.maxScale) > 1e-6) card.figureMaxScale = l.figureMaxScale;
     return card;
@@ -315,17 +376,17 @@ async function doLooks(
   plan: DirectorPlan,
   first: { message: ReaderMessage; answer: string },
   baseline: PosterMetrics | null,
+  packs: Packs,
 ): Promise<AiOptions> {
   // いまの見た目のはみ出し（少しの測りの揺れも見のがす）
   const allowance = Math.max(0, baseline?.overflowY ?? 0) + 8;
-  ctx.note(NOTE.thinking);
+  ctx.note(NOTE.checking);
   const wantPng = !!ctx.probe;
   let looks: Look[] = [];
-  for (let i = 0; i < plan.themes.length; i += 1) looks.push(await shapeLook(ctx, req, basis, plan.themes[i], i, wantPng, allowance));
+  for (let i = 0; i < plan.themes.length; i += 1) looks.push(await shapeLook(ctx, req, basis, plan.themes[i], i, wantPng, allowance, packs.out));
   let say = plan.say;
   const pngs = (await Promise.all(looks.map((l) => pngImage(l.png)))).filter((b): b is ImageBlock => b !== null);
   if (looks.length === 3 && pngs.length === 3) {
-    ctx.note(NOTE.checking);
     let review: { text: string; checked: CheckedPlan | null } | null = null;
     try {
       review = await ask(ctx, reviewMessages(first.message, first.answer, pngs));
@@ -337,7 +398,7 @@ async function doLooks(
     const rp = review?.checked;
     if (rp && rp.plan.kind === 'themes' && rp.complete) {
       const next: Look[] = [];
-      for (let i = 0; i < rp.plan.themes.length; i += 1) next.push(await shapeLook(ctx, req, basis, rp.plan.themes[i], i, false, allowance));
+      for (let i = 0; i < rp.plan.themes.length; i += 1) next.push(await shapeLook(ctx, req, basis, rp.plan.themes[i], i, false, allowance, packs.out));
       looks = next;
       if (rp.plan.say) say = rp.plan.say;
     }
@@ -488,53 +549,333 @@ async function doArt(ctx: WorkContext, req: AiRequest, basis: Basis, plan: Direc
 
 // ───── 読みとりの案・ことわり ─────
 
+function choiceCard(c: DirectorPlan['choices'][number]): AiCard {
+  const card: Extract<AiCard, { kind: 'choice' }> = { kind: 'choice', label: cut(c.label, TEXT_LIMITS.choiceLabel), followText: cut(c.followText, TEXT_LIMITS.followText) };
+  if (c.hint) card.hint = cut(c.hint, TEXT_LIMITS.choiceHint);
+  if (c.why) card.why = cut(c.why, TEXT_LIMITS.why);
+  return card;
+}
+
 function choiceOptions(req: AiRequest, plan: DirectorPlan, now: number): AiOptions {
   const cards: AiCard[] = plan.choices.map((c) => {
-    const card: AiCard = { kind: 'choice', label: cut(c.label, TEXT_LIMITS.choiceLabel), followText: cut(c.followText, TEXT_LIMITS.followText) };
-    if (c.hint) card.hint = cut(c.hint, TEXT_LIMITS.choiceHint);
-    return card;
+    return choiceCard(c);
   });
   const out: AiOptions = { reqId: req.id, say: cut(plan.say || SAY_DEFAULT[plan.kind === 'refuse' ? 'refuse' : 'choices'], TEXT_LIMITS.say), cards, at: now };
   if (plan.kind === 'refuse') out.refused = true;
   return out;
 }
 
+// ───── 配置の数字（geometry。読みとり役に渡す） ─────
+
+const pct = (v: number) => Math.round(v * 1000) / 10;
+
+/** いまのポスターの配置の数字。m は本物の内容包（無ければダミー）で測ったもの */
+export function geometryOf(d: DesignState, m: PosterMetrics | null, real: ContentPack | undefined) {
+  const size = POSTER_SIZE[d.orientation];
+  const pk = real ? packFor(real, d.orientation) : null;
+  const leaves = layoutLeaves(d.layout);
+  const blocks: { id: BlockId; x: number; y: number; w: number; h: number; area: number; scale?: number }[] = [];
+  for (const id of leaves) {
+    const r = m?.blocks?.[id];
+    if (!r) continue;
+    const b: (typeof blocks)[number] = { id, x: pct(r.x / size.w), y: pct(r.y / size.h), w: pct(r.w / size.w), h: pct(r.h / size.h), area: pct((r.w * r.h) / (size.w * size.h)) };
+    if (id !== 'kekka') b.scale = d.blockScale?.[id] ?? 1;
+    blocks.push(b);
+  }
+  const fig = pk?.blocks.kekka?.size;
+  const minW: Partial<Record<BlockId, number>> = {};
+  for (const id of leaves) minW[id] = blockMinWidth(id, pk);
+  return {
+    sheet: { w: size.w, h: size.h, innerW: size.w - 2 * POSTER_PAD.x, innerH: size.h - 2 * POSTER_PAD.y },
+    gapX: GAP.colX,
+    gapY: GAP.rootY,
+    layout: formatLayout(d.layout),
+    blocks,
+    figure: fig ? { w: fig.w, h: fig.h, scaleNow: Math.round((m?.figureScale ?? 0) * 100) / 100, minScale: FIGURE_SCALE.min, maxScale: d.figure.maxScale } : null,
+    minW,
+    typeScale: d.type.scale,
+    overflowY: m ? Math.round(m.overflowY) : null,
+    minBodyMm: m ? Math.round(m.minBodyMm * 10) / 10 : null,
+    stickers: Object.keys(d.stickers ?? {}).length,
+    emptySlots: SLOT_IDS.filter((id) => !d.slots[id]),
+    presets: presetsFor(real ?? null)
+      .filter((p) => p.orientation === d.orientation)
+      .map((p) => ({ name: p.name, layout: formatLayout(p.layout) })),
+  };
+}
+
+// ───── 配置の案（本物の文章で組んで測る） ─────
+
+const snapFig = (v: number, fb: number) => round2(clampNum(v, FIGURE_SCALE.min, FIGURE_SCALE.max, fb));
+
+type Measured =
+  | { ok: true; design: DesignState; lowered: number; line: string; p: ArrangeProposal; key: string }
+  | { ok: false; line: string };
+
+function arrangeKey(d: DesignState): string {
+  return JSON.stringify([formatLayout(d.layout), d.blockScale ?? {}, d.type.scale, d.figure.maxScale]);
+}
+
+/**
+ * 1 案を当てて測る。base はいまのデザイン、allowance はゆるすはみ出し（px）。
+ * 失敗の line は、読みとり役に返す英語の 1 行（番号つき）。
+ */
+async function measureArrange(ctx: WorkContext, p: ArrangeProposal, n: number, base: DesignState, real: ContentPack | undefined, allowance: number): Promise<Measured> {
+  const want = layoutLeaves(base.layout);
+  let tree = base.layout;
+  if (p.layout.trim()) {
+    const parsed = parseLayout(p.layout);
+    if (!parsed) return { ok: false, line: `${n}: the layout could not be read; write it in the notation, e.g. col(title, row(toi, kekka:2, kousatsu)).` };
+    const lp = leafProblems(parsed, want);
+    const bad = [
+      lp.missing.length ? `is missing ${lp.missing.join(', ')}` : '',
+      lp.twice.length ? `has ${lp.twice.join(', ')} more than once` : '',
+      lp.extra.length ? `has unknown ${lp.extra.join(', ')}` : '',
+    ].filter(Boolean);
+    if (bad.length) return { ok: false, line: `${n}: the layout ${bad.join(' and ')}; every block must appear exactly once.` };
+    tree = normalizeLayout(parsed, base.layout);
+  }
+  const merged: Record<string, number> = { ...(base.blockScale ?? {}) };
+  for (const b of p.blockScale) merged[b.block] = b.scale;
+  const bs = normalizeBlockScale(merged) ?? {};
+  let typeScale = p.typeScale > 0 ? round2(snapType(p.typeScale)) : base.type.scale;
+  const figureMaxScale = p.figureMaxScale > 0 ? snapFig(p.figureMaxScale, base.figure.maxScale) : base.figure.maxScale;
+  const make = (ts: number): DesignState => ({ ...base, layout: tree, blockScale: bs, type: { scale: ts }, figure: { maxScale: figureMaxScale } });
+  let design = make(typeScale);
+  const key = arrangeKey(design);
+  if (key === arrangeKey({ ...base, blockScale: normalizeBlockScale(base.blockScale) ?? {} })) {
+    return { ok: false, line: `${n}: this is exactly the current sheet; change something.` };
+  }
+  if (!ctx.probe) return { ok: true, design, lowered: 0, line: `${n}: not measured.`, p, key };
+  // 本物の内容包で測る（絵は作らない。外へ出さない）
+  let m = (await render(ctx, design, false, real)).metrics;
+  if (!m) return { ok: false, line: `${n}: could not be measured.` };
+  if (m.tooNarrow.length > 0) {
+    const id = m.tooNarrow[0];
+    const w = Math.round(m.blocks[id]?.w ?? 0);
+    return { ok: false, line: `${n}: ${id} would be ${w} px wide; its minimum is ${blockMinWidth(id, real ? packFor(real, base.orientation) : null)}.` };
+  }
+  let lowered = 0;
+  if (m.overflowY > allowance) {
+    ctx.note(NOTE.fitting);
+    while (m && m.overflowY > allowance && typeScale > TYPE_SCALE.min + 1e-9) {
+      typeScale = round2(snapType(typeScale - TYPE_SCALE.step));
+      lowered += 1;
+      design = make(typeScale);
+      m = (await render(ctx, design, false, real)).metrics;
+    }
+    if (!m) return { ok: false, line: `${n}: could not be measured.` };
+    if (m.overflowY > allowance) {
+      return { ok: false, line: `${n}: does not fit: ${Math.round(m.overflowY)} px past the bottom even with all text at ${TYPE_SCALE.min.toFixed(2)}.` };
+    }
+  }
+  const body = Math.round(m.minBodyMm * 10) / 10;
+  const fr = m.blocks.kekka;
+  const size = POSTER_SIZE[base.orientation];
+  const figPart = fr ? `Diagram at scale ${m.figureScale.toFixed(2)}, ${Math.round((fr.w * fr.h * 100) / (size.w * size.h))}% of the sheet. ` : '';
+  const line =
+    lowered === 0
+      ? `${n}: fits. ${figPart}Smallest body text ${body} mm. ${Math.max(0, Math.round(-m.overflowY))} px to spare.`
+      : `${n}: fits only after shrinking all text to ${typeScale.toFixed(2)} (body ${body} mm).`;
+  return { ok: true, design, lowered, line, p, key: arrangeKey(design) };
+}
+
+function arrangeCard(r: Extract<Measured, { ok: true }>, withWhy: boolean): AiCard {
+  const d = r.design;
+  const card: Extract<AiCard, { kind: 'arrange' }> = {
+    kind: 'arrange',
+    label: cut(r.p.label, TEXT_LIMITS.label),
+    layout: JSON.stringify(d.layout),
+    blockScale: { ...(d.blockScale ?? {}) },
+    typeScale: d.type.scale,
+    figureMaxScale: d.figure.maxScale,
+  };
+  const hint = cut(r.p.hint, TEXT_LIMITS.hint);
+  if (hint) card.hint = hint;
+  const why = withWhy ? cut(r.p.why, TEXT_LIMITS.why) : '';
+  if (why) card.why = why;
+  return card;
+}
+
+async function doArrange(
+  ctx: WorkContext,
+  req: AiRequest,
+  plan: DirectorPlan,
+  first: { message: ReaderMessage; answer: string },
+  real: ContentPack | undefined,
+  baseline: PosterMetrics | null,
+): Promise<AiOptions> {
+  const base = ctx.store.design.peek();
+  const allowance = Math.max(0, baseline?.overflowY ?? 0) + 8;
+  ctx.note(NOTE.fitting);
+  const one: Measured[] = [];
+  for (let i = 0; i < plan.arranges.length; i += 1) one.push(await measureArrange(ctx, plan.arranges[i], i + 1, base, real, allowance));
+  let say = plan.say;
+  const two: Measured[] = [];
+  const lines = one.map((r) => r.line);
+  for (let i = one.length; i < 3; i += 1) lines.push(`${i + 1}: missing; give three.`);
+  const weak = one.length < 3 || one.some((r) => !r.ok || r.lowered >= 2);
+  if (weak && ctx.probe) {
+    const ap = await revise(ctx, first, lines);
+    if (ap && ap.arranges.length > 0) {
+      for (let i = 0; i < ap.arranges.length; i += 1) two.push(await measureArrange(ctx, ap.arranges[i], i + 1, base, real, allowance));
+      if (ap.say) say = ap.say;
+    }
+  }
+  const seen = new Set<string>();
+  const cards: AiCard[] = [];
+  for (const r of [...two, ...one]) {
+    if (!r.ok || seen.has(r.key) || cards.length >= 3) continue;
+    seen.add(r.key);
+    cards.push(arrangeCard(r, false));
+  }
+  if (cards.length === 0) throw new AiFailure('no-arrange');
+  return { reqId: req.id, say: cut(say || SAY_DEFAULT.arrange, TEXT_LIMITS.say), cards, at: ctx.store.now() };
+}
+
+/** 測った結果を見せて 1 回だけ直させる（最初のやりとりの続き）。こけたら null（1 回目の答えで進む） */
+async function revise(ctx: WorkContext, first: { message: ReaderMessage; answer: string }, lines: string[]): Promise<DirectorPlan | null> {
+  try {
+    const again = await ask(ctx, arrangeMessages(first.message, first.answer, lines));
+    return again?.checked?.usable ? again.checked.plan : null;
+  } catch (e) {
+    if (codeOf(e) === 'stopped' || ctx.signal.aborted) throw new AiFailure('stopped');
+    return null;
+  }
+}
+
+// ───── アドバイス ─────
+
+type OrderItem = NonNullable<ReturnType<typeof parseOrder>>;
+
+function orderOf(plan: DirectorPlan): OrderItem[] {
+  const order = plan.order.map(parseOrder).filter((o): o is OrderItem => o !== null);
+  if (order.length > 0) return order;
+  return [
+    ...plan.themes.map((_, index) => ({ kind: 'theme' as const, index })),
+    ...plan.arranges.map((_, index) => ({ kind: 'arrange' as const, index })),
+    ...plan.choices.map((_, index) => ({ kind: 'choice' as const, index })),
+  ];
+}
+
+async function doAdvice(
+  ctx: WorkContext,
+  req: AiRequest,
+  basis: Basis,
+  plan: DirectorPlan,
+  first: { message: ReaderMessage; answer: string },
+  packs: Packs,
+  realBaseline: PosterMetrics | null,
+  outBaseline: PosterMetrics | null,
+): Promise<AiOptions> {
+  ctx.note(NOTE.fitting);
+  const base = ctx.store.design.peek();
+  const lookAllow = Math.max(0, outBaseline?.overflowY ?? 0) + 8;
+  const arrAllow = Math.max(0, realBaseline?.overflowY ?? 0) + 8;
+  let order = orderOf(plan);
+  // 1 回目: order にある配置を測る
+  const one = new Map<number, Measured>();
+  for (const o of order) {
+    if (o.kind !== 'arrange' || one.has(o.index) || !plan.arranges[o.index]) continue;
+    one.set(o.index, await measureArrange(ctx, plan.arranges[o.index], o.index + 1, base, packs.real, arrAllow));
+  }
+  // 入らない・2 段以上下げた配置があれば、アドバイス全体を 1 回だけ直させる
+  const two = new Map<number, Measured>();
+  let say = plan.say;
+  const weak = [...one.values()].some((r) => !r.ok || r.lowered >= 2);
+  if (weak && ctx.probe) {
+    const lines = [...one.entries()].sort((a, b) => a[0] - b[0]).map(([, r]) => r.line);
+    const ap = await revise(ctx, first, lines);
+    if (ap && ap.kind === 'advice') {
+      const o2 = orderOf(ap);
+      // order は 2 回目のもの。ただし theme・choice は 1 回目のものを使うので、1 回目に無い番号を指していたら 1 回目の order
+      const fitsFirst = o2.every((o) => (o.kind === 'theme' ? o.index < plan.themes.length : o.kind === 'choice' ? o.index < plan.choices.length : o.index < ap.arranges.length));
+      for (const o of fitsFirst ? o2 : order) {
+        if (o.kind !== 'arrange' || two.has(o.index) || !ap.arranges[o.index]) continue;
+        two.set(o.index, await measureArrange(ctx, ap.arranges[o.index], o.index + 1, base, packs.real, arrAllow));
+      }
+      if (fitsFirst && o2.length > 0) order = o2;
+      if (ap.say) say = ap.say;
+    }
+  }
+  const used = new Set<string>();
+  const keys = new Set<string>();
+  const cards: AiCard[] = [];
+  for (const o of order) {
+    if (cards.length >= 3) break;
+    const k = `${o.kind}:${o.index}`;
+    if (used.has(k)) continue;
+    used.add(k);
+    if (o.kind === 'theme') {
+      const p = plan.themes[o.index];
+      if (!p) continue;
+      const look = await shapeLook(ctx, req, basis, p, o.index, false, lookAllow, packs.out);
+      cards.push(...lookCards([look], base));
+    } else if (o.kind === 'arrange') {
+      const a = two.get(o.index);
+      const b = one.get(o.index);
+      const r = a?.ok ? a : b?.ok ? b : null;
+      if (r && r.ok && !keys.has(r.key)) {
+        keys.add(r.key);
+        cards.push(arrangeCard(r, true));
+      }
+    } else {
+      const c = plan.choices[o.index];
+      if (c) cards.push(choiceCard(c));
+    }
+  }
+  if (cards.length === 0) throw new AiFailure('bad-answer');
+  return { reqId: req.id, say: cut(say || SAY_DEFAULT.advice, TEXT_LIMITS.say), cards, at: ctx.store.now(), advice: true };
+}
+
 // ───── ひとまとめ ─────
 
 export async function processRequest(ctx: WorkContext, req: AiRequest): Promise<AiOptions> {
-  // 「よみとっている」は受けたとき（working にするとき）に書いてある
+  // 「ポスターを見ています」は受けたとき（working にするとき）に書いてある
   alive(ctx);
+  const auto = req.target === 'auto';
   const basis = basisOf(ctx.store, req);
   const now = withLook(ctx.store.design.peek(), basis.theme, basis.typeScale, basis.figureMaxScale);
-  // いまのポスター（見た目のたのみごとだけ。ダミーの内容包で描く）
-  const shot = req.target === 'theme' ? await render(ctx, now, true) : { metrics: null, png: null };
+  const packs: Packs = auto || req.target === 'theme' ? packsOf(ctx) : { real: undefined, out: undefined, masked: false };
+  // いまのポスターの絵（見た目のたのみごと・おまかせ）。外へ出すので、マスクした内容包かダミーで描く
+  const shot = auto || req.target === 'theme' ? await render(ctx, now, true, packs.out) : { metrics: null, png: null };
+  // 数字は本物の文章で測る（'auto' だけ。外へは数字だけを出す）
+  const realMetrics = auto ? (packs.real ? (await render(ctx, now, false, packs.real)).metrics : shot.metrics) : null;
   const poster = await pngImage(shot.png);
-  const situation = situationOf(ctx.store, req, basis, shot.metrics);
+  const situation: Record<string, unknown> = situationOf(ctx.store, req, basis, auto ? realMetrics : shot.metrics);
+  if (auto) situation.geometry = geometryOf(ctx.store.design.peek(), realMetrics, packs.real);
   const images: LabelledImage[] = [];
-  if (poster) images.push({ label: IMAGE_LABELS.poster, image: poster });
+  if (poster) images.push({ label: packs.masked ? AUTO_POSTER_LABEL : IMAGE_LABELS.poster, image: poster });
   // 指さした絵（引きもどした絵）があれば、それも見せる
   const pointed = await pointedImage(ctx, basis.assetId);
   if (pointed) images.push({ label: IMAGE_LABELS.pointed, image: pointed });
 
+  ctx.note(NOTE.thinking);
+  // 'auto' でないのに配置・アドバイスで返ってきたら、もう 1 回たのむ
+  const kindOk = (c: CheckedPlan | null | undefined) => !!c && (auto || (c.plan.kind !== 'arrange' && c.plan.kind !== 'advice'));
   let message = firstMessage(situation, images);
   let got = await ask(ctx, [message]);
-  if (!got?.checked?.complete) {
+  if (!got?.checked?.complete || !kindOk(got.checked)) {
     const again = firstMessage(situation, images, true);
     const retry = await ask(ctx, [again]);
-    if (retry?.checked?.usable) {
+    if (retry?.checked?.usable && kindOk(retry.checked)) {
       got = retry;
       message = again;
     }
   }
   const checked = got?.checked;
-  if (!got || !checked || !checked.usable) throw new AiFailure('bad-answer');
+  if (!got || !checked || !checked.usable || !kindOk(checked)) throw new AiFailure('bad-answer');
   alive(ctx);
   const plan = checked.plan;
   switch (plan.kind) {
     case 'themes':
-      return doLooks(ctx, req, basis, plan, { message, answer: got.text }, shot.metrics);
+      return doLooks(ctx, req, basis, plan, { message, answer: got.text }, shot.metrics, packs);
     case 'art':
       return doArt(ctx, req, basis, plan);
+    case 'arrange':
+      return doArrange(ctx, req, plan, { message, answer: got.text }, packs.real, realMetrics);
+    case 'advice':
+      return doAdvice(ctx, req, basis, plan, { message, answer: got.text }, packs, realMetrics, shot.metrics);
     case 'choices':
     case 'refuse':
       return choiceOptions(req, plan, ctx.store.now());

@@ -1428,3 +1428,7 @@
   max-height: var(--title-min, 490px);
   object-fit: contain;
 }
+/* 強調の色のスタンプ（Art.tsx）: 色はスタイルの強調の色 */
+.p-lineart[data-tint='accent'] {
+  background-color: var(--accent);
+}

@@ -563,6 +563,7 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
           items={[
             { id: 'orient', icon: 'vote', text: '用紙の向き（横・縦）を投票で決めます', target: 'orientation' },
             { id: 'blocks', icon: 'fit', text: 'ブロックは、動かす・幅・大きさを自由に変えられます', target: 'blocks-howto' },
+            { id: 'ask', icon: 'ask', text: '下の「言葉でたのむ」でも変えられます', sub: '例：図をもっと目立たせて', onClick: () => ctx.askWith() },
           ]}
         />
       }
@@ -579,7 +580,7 @@ const Narabe: PanelComponent = ({ ctx: c }) => {
       {fitFirst && fitSection}
       <PanelSection title="用紙の向き">
         {!showCards && (
-          <div class={s.summary} data-testid="orientation-summary">
+          <div class={s.summary} data-testid="orientation-summary" data-guide="orientation">
             <span class={s.decidedMark} aria-hidden="true">
               <Icon name="check" size={12} stroke={3.4} />
             </span>

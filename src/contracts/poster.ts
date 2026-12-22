@@ -268,7 +268,7 @@ export interface PosterEditorProps {
   /** 'fit' 以外のときは、その距離から見た大きさで表示する（操作はできるが、主に見るため） */
   distance?: ViewDistance;
   /** テーマなどをためしに当てて見せる（手元だけ。同期しない）。無ければ store.design のまま */
-  preview?: ReadonlySignal<Partial<Pick<DesignState, 'theme' | 'titleVariant' | 'layout' | 'orientation' | 'type' | 'figure'>> | null>;
+  preview?: ReadonlySignal<Partial<Pick<DesignState, 'theme' | 'titleVariant' | 'layout' | 'orientation' | 'type' | 'figure' | 'blockScale'>> | null>;
   /** 素材だなからドラッグしてきた素材（ドロップでステッカーになる） */
   dragAsset?: ReadonlySignal<{ assetId: string; clientX: number; clientY: number } | null>;
   onMetrics?: (m: PosterMetrics) => void;
@@ -291,6 +291,11 @@ export interface PosterEditorProps {
   onSlotPick?: (slot: SlotId) => void;
   /** ブロックの道具の帯の〔スタイル〕が押された */
   onBlockStyle?: (block: BlockId) => void;
+  /**
+   * 選んだブロック・イラストの道具の帯の〔言葉で変える〕が押された。
+   * ブロックなら { block, label: '「方法」について' }、イラストなら { assetId, label: 'このイラストについて' }
+   */
+  onAsk?: (about: { block?: BlockId; assetId?: string; label: string }) => void;
 }
 
 /** src/editor が外へ出す操作（親が ref 経由で呼ぶ） */
@@ -304,4 +309,9 @@ export interface PosterEditorHandle {
   dropAsset(assetId: string, clientX: number, clientY: number): string | null;
   /** 見本の動き（データは変えない。自分の画面だけ） */
   demo(kind: 'move' | 'width' | 'size'): void;
+  /**
+   * その点（クライアント座標）にある、空いている「絵を置ける場所」。絵を引いて落とすとき、
+   * ここが SlotId を返したら、ステッカーにせずに、その場所に入れる（store.setSlot）。無ければ null
+   */
+  slotAt?(clientX: number, clientY: number): SlotId | null;
 }
