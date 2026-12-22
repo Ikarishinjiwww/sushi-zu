@@ -674,7 +674,7 @@ export function createController(getProps: () => PosterEditorProps) {
   }
   function sizeText(b: BlockId, bs?: number): string {
     if (b === 'kekka') return '図の大きさ';
-    return `文字 ${blockMm(b, bs).toFixed(1)}mm`;
+    return `文字${blockMm(b, bs).toFixed(1)}mm`;
   }
 
   // ───── 部分を指さす ─────
@@ -1473,12 +1473,12 @@ export function createController(getProps: () => PosterEditorProps) {
         // いまの図の幅（測りものは引いているあいだも届く）÷ 始めの幅
         const nowW = metrics.peek()?.blocks.kekka?.w ?? r.w;
         const pct = r.w > 0 ? Math.round((nowW / r.w) * 100) : 100;
-        sizing.value = { block: g.block, text: `図の大きさ ${Math.max(10, pct)}%`, atLimit: res.atLimit ? (grow > 0 ? 'max' : 'min') : null };
+        sizing.value = { block: g.block, text: `図の大きさ${Math.max(10, pct)}%`, atLimit: res.atLimit ? (grow > 0 ? 'max' : 'min') : null };
         return;
       }
       const ms = Math.min(FIGURE_SCALE.max, Math.max(FIGURE_SCALE.min, Math.round(g.s0 * (1 + grow / Math.max(1, r.w)) * 20) / 20));
       g.last = ms;
-      sizing.value = { block: g.block, text: `図の大きさ ${Math.round((ms / g.s0) * 100)}%`, atLimit: ms >= FIGURE_SCALE.max ? 'max' : ms <= FIGURE_SCALE.min ? 'min' : null };
+      sizing.value = { block: g.block, text: `図の大きさ${Math.round((ms / g.s0) * 100)}%`, atLimit: ms >= FIGURE_SCALE.max ? 'max' : ms <= FIGURE_SCALE.min ? 'min' : null };
       return;
     }
     // 文字のブロック: 文字が大きくなると、ブロックはおよそ同じ比で下へのびる。下へ引いた量（高さの比）を主に使う
@@ -2708,6 +2708,15 @@ export function createController(getProps: () => PosterEditorProps) {
           const r = R(lines);
           const h = Math.max(60, Math.min(r.h, 160));
           out.push({ slot: 'group', rect: { x: r.x - h * 1.15 - 16, y: r.y + (r.h - h) / 2, w: h * 1.15, h } });
+        }
+      }
+      if (!d.slots.hero) {
+        // タイトルの横の大きい絵: 題字の箱の右はしに、高さいっぱいの四角（置くと、題字はその左で折り返す）
+        const head = poster.querySelector('[data-block="title"] .p-title-head');
+        if (head) {
+          const r = R(head);
+          const side = Math.min(r.h, r.w * 0.3);
+          out.push({ slot: 'hero', rect: { x: r.x + r.w - side, y: r.y + (r.h - side) / 2, w: side, h: side } });
         }
       }
       for (const id of ['self', 'screen', 'beyond'] as const) {

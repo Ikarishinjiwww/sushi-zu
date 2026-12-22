@@ -315,6 +315,27 @@ export interface DesignState {
   stickers: Record<string, Sticker>;
   /** ブロックごとの文字の倍率（無ければ 1。kekka は持たない）。BLOCK_SCALE の範囲・きざみ */
   blockScale?: Partial<Record<BlockId, number>>;
+  /** 「やること」の印: 最初にやった人の uid（1 回書いたら変えない。元に戻す・保存から戻すで消えてもよい） */
+  jobs?: Partial<Record<JobId, string>>;
+}
+
+/** 「やること」のうち、店の印で終わりを見るもの（タイトル・向きは決定で見る） */
+export type JobId = 'layout' | 'style' | 'stamp' | 'art' | 'check';
+export const JOB_IDS: readonly JobId[] = ['layout', 'style', 'stamp', 'art', 'check'];
+
+/** 知らない job・文字でない値（1〜64 字でない）を落とす。空なら undefined */
+export function normalizeJobs(v: unknown): Partial<Record<JobId, string>> | undefined {
+  const r = rec(v);
+  const out: Partial<Record<JobId, string>> = {};
+  let n = 0;
+  for (const j of JOB_IDS) {
+    const x = r[j];
+    if (typeof x === 'string' && x.length > 0 && x.length <= 64) {
+      out[j] = x;
+      n += 1;
+    }
+  }
+  return n > 0 ? out : undefined;
 }
 
 export const TYPE_SCALE = { min: 0.85, max: 1.15, step: 0.05 };
@@ -648,6 +669,10 @@ export function normalizeDesign(input: unknown, fallback: DesignState): DesignSt
     ...(() => {
       const bs = normalizeBlockScale(d.blockScale);
       return bs ? { blockScale: bs } : {};
+    })(),
+    ...(() => {
+      const jobs = normalizeJobs(d.jobs);
+      return jobs ? { jobs } : {};
     })(),
   };
 }

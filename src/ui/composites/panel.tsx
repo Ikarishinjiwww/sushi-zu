@@ -1,4 +1,5 @@
 import type { ComponentChildren } from 'preact';
+import { useRef, useState } from 'preact/hooks';
 import type { MissionId } from '../../contracts/room.ts';
 import { cx } from '../util.ts';
 import { Icon } from '../art/icons.tsx';
@@ -113,13 +114,70 @@ export interface RoomFrameProps {
   class?: string;
 }
 
-/** 部屋の画面の骨組み: 上のバー / 舞台 / 右のパネル。親の大きさいっぱいに広がる */
+/** 縦長のせまい画面（タブレットの縦など）で、パネルの高さ（画面の高さに対する割合）の範囲 */
+const PANEL_SHARE = { min: 0.25, max: 0.7, start: 0.45 };
+
+/**
+ * 部屋の画面の骨組み: 上のバー / 舞台 / 右のパネル。親の大きさいっぱいに広がる。
+ * 幅 900px より狭い縦長の画面（タブレットの縦）だけは、パネルを下に置く（高さは画面の 45%。上のふちを引いて上げ下げ）。
+ * パソコンの横長の画面の形は変えない（つまみは display: none のまま、位置も取らない）。
+ */
 export function RoomFrame({ bar, stage, panel, class: cls }: RoomFrameProps) {
+  const [share, setShare] = useState(PANEL_SHARE.start);
+  const drag = useRef<{ y: number; h: number; total: number } | null>(null);
+  const room = useRef<HTMLDivElement>(null);
+  const onDown = (e: PointerEvent) => {
+    const el = room.current;
+    if (!el) return;
+    const total = el.getBoundingClientRect().height || window.innerHeight;
+    drag.current = { y: e.clientY, h: share * total, total };
+    try {
+      (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {
+      /* なくてもよい */
+    }
+    e.preventDefault();
+  };
+  const onMove = (e: PointerEvent) => {
+    const d = drag.current;
+    if (!d) return;
+    const h = d.h + (d.y - e.clientY);
+    setShare(Math.min(PANEL_SHARE.max, Math.max(PANEL_SHARE.min, h / d.total)));
+  };
+  const onUp = () => {
+    drag.current = null;
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'ArrowUp') setShare((v) => Math.min(PANEL_SHARE.max, v + 0.05));
+    else if (e.key === 'ArrowDown') setShare((v) => Math.max(PANEL_SHARE.min, v - 0.05));
+    else return;
+    e.preventDefault();
+  };
   return (
-    <div class={cx(s.room, cls)} data-testid="room-frame">
+    <div ref={room} class={cx(s.room, cls)} data-testid="room-frame" style={{ '--ui-panel-share': String(share) }}>
       <div class={s.roomBar}>{bar}</div>
       <div class={s.roomStage}>{stage}</div>
-      <div class={s.roomPanel}>{panel}</div>
+      <div class={s.roomPanel}>
+        <div
+          class={s.roomGrip}
+          role="separator"
+          aria-orientation="horizontal"
+          aria-label="パネルの高さ（上下の矢印キーで変えられます）"
+          aria-valuemin={Math.round(PANEL_SHARE.min * 100)}
+          aria-valuemax={Math.round(PANEL_SHARE.max * 100)}
+          aria-valuenow={Math.round(share * 100)}
+          tabIndex={0}
+          onPointerDown={onDown}
+          onPointerMove={onMove}
+          onPointerUp={onUp}
+          onPointerCancel={onUp}
+          onKeyDown={onKey}
+          data-testid="room-grip"
+        >
+          <span class={s.roomGripBar} aria-hidden="true" />
+        </div>
+        {panel}
+      </div>
     </div>
   );
 }

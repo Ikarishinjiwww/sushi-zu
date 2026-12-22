@@ -45,6 +45,7 @@ export function slotLabels(pack: ContentPack | null | undefined): Record<SlotId,
     out[id] = { label: name ? `図の「${name}」` : `図の行${i + 1}`, sub: `図の行${i + 1}のマーク`, group: 'rows' };
   });
   out.group = { label: 'グループのマーク', sub: 'タイトルの横', group: 'group' };
+  out.hero = { label: 'タイトルの横の大きい絵', sub: 'いちばん目立つ場所', group: 'group' };
   return out;
 }
 

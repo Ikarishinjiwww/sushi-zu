@@ -237,7 +237,7 @@ export function tryLook(ctx: AppContextX, opts: { key: string; name: string; loo
  * 見た目をみんなのポスターに当てる（履歴 1 件）。本人には「スタイルを「ゆうやけ」に変更しました〔元に戻す〕」。
  * 文字の大きさも変えたら、同じお知らせに 1 文足す（お知らせの席は 1 つなので、別に出すと〔元に戻す〕を押しのける）。
  */
-function commitLook(ctx: AppContextX, theme: Look['theme'], fig: number, historyName: string, what: LookWhat, scale: number, fits: boolean | null): void {
+function commitLook(ctx: AppContextX, theme: Look['theme'], fig: number, historyName: string, what: LookWhat, scale: number, fits: boolean | null, toastText?: string): void {
   const { store } = ctx;
   const cur = store.design.peek();
   const look: { theme: Look['theme']; typeScale?: number; figureMaxScale?: number } = { theme };
@@ -254,7 +254,7 @@ function commitLook(ctx: AppContextX, theme: Look['theme'], fig: number, history
   // 部屋の見はり（room/events.ts）も同じ key でお知らせを出す。こちらが後から同じ席に上書きする
   if (h && h.by === store.uid) {
     ctx.toast({
-      text: `${lookHistoryLabel(what, historyName)}しました${said ? `。${said}` : ''}`,
+      text: `${toastText ?? `${lookHistoryLabel(what, historyName)}しました`}${said ? `。${said}` : ''}`,
       tone: 'info',
       ttl: 8000,
       key: `mine:${h.id}`,
@@ -303,6 +303,8 @@ export interface LookPick {
   name: string;
   look: Look;
   what?: LookWhat;
+  /** 本人へのお知らせ（無ければ「スタイルを「◯◯」に変更しました」） */
+  toast?: string;
 }
 
 /**
@@ -384,7 +386,7 @@ export async function applyLookNow(ctx: AppContextX, pick: LookPick, confirm?: (
   if (my !== applySeq) return false;
   if (fits === false && confirm && !(await confirm(pick.name))) return false;
   try {
-    commitLook(ctx, pick.look.theme, fig, pick.name, what, scale, fits);
+    commitLook(ctx, pick.look.theme, fig, pick.name, what, scale, fits, pick.toast);
   } catch (e) {
     console.warn('[look] 反映できなかった', e);
     ctx.toast({ text: '変更できませんでした。もう一度お試しください', tone: 'warn' });

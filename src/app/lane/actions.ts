@@ -155,10 +155,39 @@ function dropByPage(ctx: AppContext, assetId: string, clientX: number, clientY: 
 }
 
 /** 舞台の上で手を離した */
+/**
+ * 落としたときの大きさを、素材ごとに決める口（スタンプは、押して置くときと同じ大きさ・重なりにする）。
+ * イラストのタブ（stampPlace.ts）が入れる。null を返せば、ふつうの置き方
+ */
+export const dropShape: { fn: ((ctx: AppContext, assetId: string) => { w: number; h: number; layer?: 'front' | 'back' } | null) | null } = { fn: null };
+
+function dropWithShape(ctx: AppContext, assetId: string, clientX: number, clientY: number): string | null | undefined {
+  let shape: { w: number; h: number; layer?: 'front' | 'back' } | null = null;
+  try {
+    shape = dropShape.fn?.(ctx, assetId) ?? null;
+  } catch {
+    shape = null;
+  }
+  if (!shape) return undefined;
+  const ed = ctx.editor.peek();
+  let pt: { x: number; y: number } | null = null;
+  if (ed) pt = ed.toPoster(clientX, clientY);
+  else {
+    const el = document.querySelector<HTMLElement>(DROP_SELECTOR.stage)?.querySelector<HTMLElement>('.poster');
+    const orientation = ctx.store.design.peek().orientation;
+    const r = el?.getBoundingClientRect();
+    const k = r ? r.width / (POSTER_SIZE[orientation] ?? POSTER_SIZE.landscape).w : 0;
+    if (r && k > 0) pt = { x: (clientX - r.left) / k, y: (clientY - r.top) / k };
+  }
+  if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
+  return ctx.store.addSticker({ assetId, anchor: 'page', x: Math.round(pt.x - shape.w / 2), y: Math.round(pt.y - shape.h / 2), w: Math.round(shape.w), ...(shape.layer ? { layer: shape.layer } : {}) });
+}
+
 export function placeDropped(ctx: AppContext, assetId: string, clientX: number, clientY: number): boolean {
   if (cannotEdit(ctx)) return false;
   const ed = ctx.editor.peek();
-  const id = ed ? ed.dropAsset(assetId, clientX, clientY) : dropByPage(ctx, assetId, clientX, clientY);
+  const shaped = dropWithShape(ctx, assetId, clientX, clientY);
+  const id = shaped !== undefined ? shaped : ed ? ed.dropAsset(assetId, clientX, clientY) : dropByPage(ctx, assetId, clientX, clientY);
   if (!id) return false;
   if (ctx.selectedSticker.peek() !== id) ctx.selectedSticker.value = id;
   afterUse(ctx, assetId);

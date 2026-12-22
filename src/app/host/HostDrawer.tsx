@@ -12,12 +12,13 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { SelfTestReport } from '../../contracts/ai.ts';
 import { MISSIONS, type MissionId } from '../../contracts/room.ts';
 import { sealPack } from '../../store/index.ts';
-import { Button, ConnectionDot, copyText, Dialog, HostChecklist, Icon, MemberList, QRCard, Sheet, Spinner, Switch, TextField, type HostCheckView } from '../../ui/index.ts';
+import { Button, ConnectionDot, copyText, Dialog, HostChecklist, Icon, Sheet, Spinner, Switch, TextField, type HostCheckView } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { ErrorBoundary } from '../ErrorBoundary.tsx';
+import { MembersSheet } from '../members/index.ts';
 import { timerText } from '../guide/steps.ts';
 import { loadNewRulesText, runRulesCheck, type RulesVerdict } from './rulesCheck.ts';
-import { connectionText, useConnection, useMemberViews } from '../room/hooks.ts';
+import { connectionText, useConnection } from '../room/hooks.ts';
 import { PackControls, useFilePicker } from '../shared/PackControls.tsx';
 import { ProjectControls } from '../shared/ProjectControls.tsx';
 import { HostBrowserNote } from '../shared/HostBrowserNote.tsx';
@@ -68,6 +69,7 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
   // （開いているあいだは場所を変えない。入れた直後に欄が下へ逃げると、確認の結果が見えなくなるため）
   const [keysInPrep, setKeysInPrep] = useState(() => !helperReady(ctx));
   const [settingsOpen, setSettingsOpenRaw] = useState(readSettingsOpen);
+  const [membersOpen, setMembersOpen] = useState(false);
   const setSettingsOpen = (on: boolean) => {
     setSettingsOpenRaw(on);
     writeSettingsOpen(on);
@@ -86,6 +88,8 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
   };
 
   return (
+    <>
+    <MembersSheet ctx={ctx} open={membersOpen} onClose={() => setMembersOpen(false)} />
     <Sheet open={open} onClose={() => (ctx.hostDrawer.value = false)} title="ホストメニュー" lead={<Icon name="flag" size={22} />} width={440} data-testid="host-drawer">
       <ErrorBoundary where="drawer:browser" renderError={() => null}>
         <HostBrowserNote ctx={ctx} />
@@ -107,7 +111,13 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
           <Progress ctx={ctx} />
         </ErrorBoundary>
         <ErrorBoundary where="drawer:room">
-          <RoomSection ctx={ctx} />
+          <RoomSection
+            ctx={ctx}
+            onMembers={() => {
+              ctx.hostDrawer.value = false;
+              setMembersOpen(true);
+            }}
+          />
         </ErrorBoundary>
       </Group>
 
@@ -152,6 +162,7 @@ export function HostDrawer({ ctx }: { ctx: AppContextX }) {
         )}
       </section>
     </Sheet>
+    </>
   );
 }
 
@@ -436,30 +447,26 @@ function Progress({ ctx }: { ctx: AppContextX }) {
   );
 }
 
-function RoomSection({ ctx }: { ctx: AppContextX }) {
-  const members = useMemberViews(ctx.store);
+/** メンバー: 一覧はメンバーの窓に任せて、ここは〔メンバーの窓を開く〕と接続の 1 行だけ（同じものを 2 か所に置かない） */
+function RoomSection({ ctx, onMembers }: { ctx: AppContextX; onMembers: () => void }) {
   const conn = useConnection(ctx);
-  const [qr, setQr] = useState(false);
+  const n = ctx.store.members.value.length;
   return (
     <Section
       title="メンバー"
       testid="host-room"
       aside={
-        <Button size="sm" variant="plain" icon="phone" onClick={() => setQr(true)} data-testid="host-qr-open">
-          QRコードを表示
+        <Button size="sm" variant="plain" icon="people" onClick={onMembers} data-testid="host-open-members">
+          メンバーの窓を開く
         </Button>
       }
     >
-      <MemberList members={members} />
       <p class={h.conn}>
         <ConnectionDot state={conn} />
-        <span>{connectionText(ctx)}</span>
+        <span>
+          いま{n}人が参加中。{connectionText(ctx)}
+        </span>
       </p>
-      <Dialog open={qr} onClose={() => setQr(false)} title="招待用のQRコード">
-        <div class={h.qrBox} data-testid="host-qr">
-          <QRCard url={ctx.inviteUrl} size={240} />
-        </div>
-      </Dialog>
     </Section>
   );
 }

@@ -9,8 +9,14 @@
 import type { AppContext } from '../../../contracts/app.ts';
 import type { CutoutResult } from '../../../contracts/assets.ts';
 import { STICKER_LIMITS } from '../../../contracts/design.ts';
-import { freeSpot, visibleCentre } from '../../lane/index.ts';
+import { dropShape, freeSpot, visibleCentre } from '../../lane/index.ts';
 import { stampAspect, stampById, stampSvg, stampTag, parseStampTag, type StampColor, type StampDef } from './stamps.ts';
+
+/**
+ * 押したとき・引いて置いたときの色。「文字の色」（線の絵）にしておくと、あとでスタイルを替えても文字の色についていく
+ * （強調の色は、置いたときの色のまま残るので、スタイルを替えると浮くことがある）。強調の色・白は、帯で選べる
+ */
+export const STAMP_DEFAULT_COLOR: StampColor = 'ink';
 
 /** ポスターの上で、升目 1 つの長さ（px）。アイコン（24）が短い辺の 1 割ほどになる */
 const UNIT = 12.5;
@@ -67,12 +73,40 @@ export async function stampAsset(ctx: AppContext, def: StampDef, color: StampCol
   const tag = stampTag(def.id, color, color === 'ink' ? 'ink' : hex);
   const have = ctx.store.assets.peek().find((a) => a.reqId === tag);
   if (have) return have.id;
-  const images = await makeImages(def, color === 'ink' ? '#000000' : hex);
-  return ctx.store.addAsset({ kind: 'upload', label: def.label, mock: false, reqId: tag, ...(color === 'ink' ? { lineArt: true } : {}) }, images);
+  // 押す（クリック）と引く（押した瞬間）が同時に来ても、素材は 1 つだけ作る
+  const key = `${ctx.store.roomId}/${tag}`;
+  const going = pending.get(key);
+  if (going) return going;
+  const job = (async () => {
+    const images = await makeImages(def, color === 'ink' ? '#000000' : hex);
+    return ctx.store.addAsset({ kind: 'upload', label: def.label, mock: false, reqId: tag, ...(color === 'ink' ? { lineArt: true } : {}) }, images);
+  })();
+  pending.set(key, job);
+  try {
+    return await job;
+  } finally {
+    // 店の一覧に入るまで少し待ってから外す（そのあいだに来た 2 回目も、同じ素材を使う）
+    setTimeout(() => pending.delete(key), 3000);
+  }
+}
+const pending = new Map<string, Promise<string>>();
+
+/** 押して置くときの大きさ（升目 1 つ = UNIT） */
+export function stampShape(def: StampDef): { w: number; h: number; layer?: 'back' } {
+  const w = Math.round((def.w + 3) * UNIT);
+  return { w, h: w * stampAspect(def), ...(def.back ? { layer: 'back' as const } : {}) };
 }
 
+// 舞台へ引いて落としたスタンプも、押したときと同じ大きさ・重なりで置く
+dropShape.fn = (ctx, assetId) => {
+  const meta = ctx.store.assets.peek().find((a) => a.id === assetId);
+  const tag = parseStampTag(meta?.reqId);
+  const def = tag ? stampById(tag.id) : null;
+  return def ? stampShape(def) : null;
+};
+
 /** 押す。置けたら sticker の id（置けなければ null。理由はお知らせで出す） */
-export async function placeStamp(ctx: AppContext, id: string, color: StampColor = 'accent'): Promise<string | null> {
+export async function placeStamp(ctx: AppContext, id: string, color: StampColor = STAMP_DEFAULT_COLOR): Promise<string | null> {
   const { store } = ctx;
   if (!store.canEdit.peek()) {
     ctx.toast({ text: store.meta.peek()?.locked ? 'ホストがロック中のため、配置できません' : 'ルームに参加すると配置できます', tone: 'warn', ttl: 4000 });
@@ -92,8 +126,7 @@ export async function placeStamp(ctx: AppContext, id: string, color: StampColor 
     ctx.toast({ text: e instanceof Error && /個まで/.test(e.message) ? e.message : 'スタンプを置けませんでした。もう一度押してください', tone: 'warn' });
     return null;
   }
-  const w = Math.round((def.w + 3) * UNIT);
-  const h = w * stampAspect(def);
+  const { w, h } = stampShape(def);
   // いま見えている所のまんなかから、置いてあるものと重ならない所へ（押すたびに同じ所に重ならない）
   const at = freeSpot(ctx, visibleCentre(ctx), w, h);
   const sid = store.addSticker({ assetId, anchor: 'page', x: at.x, y: at.y, w, ...(def.back ? { layer: 'back' as const } : {}) });
@@ -117,11 +150,8 @@ export async function recolorStamp(ctx: AppContext, stickerId: string, color: St
   try {
     const assetId = await stampAsset(ctx, def, color);
     if (assetId === st.assetId) return;
-    // 素材を差しかえる口が店に無いので、同じ形で置き直して、もとを外す（重なりの順は手前になる）
-    const nid = store.addSticker({ assetId, anchor: st.anchor, x: st.x, y: st.y, w: st.w, rot: st.rot, layer: st.layer });
-    if (!nid) return;
-    store.removeSticker(stickerId);
-    ctx.selectedSticker.value = nid;
+    // 素材だけ差しかえる（場所・大きさ・回転・重なりの順はそのまま。履歴は 1 件）
+    store.updateSticker(stickerId, { assetId });
   } catch {
     ctx.toast({ text: '色を変えられませんでした。もう一度押してください', tone: 'warn' });
   }

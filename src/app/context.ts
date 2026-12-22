@@ -222,12 +222,13 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   const savedTab = ((): MissionId | null => {
     try {
       const v = localStorage.getItem(tabKey) as MissionId | null;
-      return v && v !== 'lobby' && ['daimoku', 'narabe', 'funiki', 'sushi', 'shiage'].includes(v) ? v : null;
+      return v && ['lobby', 'daimoku', 'narabe', 'funiki', 'sushi', 'shiage'].includes(v) ? v : null;
     } catch {
       return null;
     }
   })();
-  const firstTab = (): MissionId => savedTab ?? (store.meta.peek()?.decided?.title ? 'narabe' : 'daimoku');
+  // はじめて入った人（覚えているタブが無い）は〔やること〕（'lobby'）から
+  const firstTab = (): MissionId => savedTab ?? 'lobby';
   const panel = signal<MissionId>(firstTab());
   tool.value = panel.peek() === 'funiki' ? 'style' : 'free';
   const hostDrawer = signal(false);
@@ -265,14 +266,10 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
       if (styleBlock.value && panel.peek() !== 'funiki') panel.value = 'funiki';
     }),
   );
-  // 古い「集合」は「タイトル」と読む。開いたタブは、このブラウザが覚え、全員に知らせる（タブの下のアイコン）
+  // 開いたタブは、このブラウザが覚え、全員に知らせる（タブの下のアイコン）
   disposers.push(
     effect(() => {
       const p = panel.value;
-      if (p === 'lobby') {
-        panel.value = 'daimoku';
-        return;
-      }
       try {
         localStorage.setItem(tabKey, p);
       } catch {

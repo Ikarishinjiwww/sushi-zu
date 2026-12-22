@@ -94,3 +94,41 @@ describe('作業の前の自動保存', () => {
     p.destroy();
   }, 10000);
 });
+
+describe('「やること」の印（jobs）', () => {
+  it('店が自分で付ける。最初の人のまま変えない。履歴に入らない。丸ごと戻しても残る', async () => {
+    const { THEMES } = await import('../presets/themes.ts');
+    const { tinyImages } = await import('./testkit.ts');
+    const p = await party(1);
+    const [h, g] = p.all;
+    const n0 = h.history.value.length;
+    g.markJob('check');
+    await p.settle();
+    expect(h.design.value.jobs).toEqual({ check: g.uid });
+    expect(h.history.value.length).toBe(n0);
+    h.markJob('check');
+    await p.settle();
+    expect(g.design.value.jobs?.check).toBe(g.uid);
+    h.applyTheme(THEMES.find((t) => t.id === 'mint')!);
+    g.setBlockScale('toi', 1.2);
+    await p.settle();
+    expect(g.design.value.jobs).toMatchObject({ style: h.uid, layout: g.uid, check: g.uid });
+    const a = await h.addAsset({ kind: 'drawing', label: 'え', mock: false }, tinyImages());
+    const st = await h.addAsset({ kind: 'drawing', label: 'まる', mock: false, reqId: 'stamp:circle' }, tinyImages());
+    await p.settle();
+    g.addSticker({ assetId: st, anchor: 'page', x: 10, y: 10, w: 300 });
+    await p.settle();
+    expect(h.design.value.jobs?.stamp).toBe(g.uid);
+    expect(h.design.value.jobs?.art).toBeUndefined();
+    h.addSticker({ assetId: a, anchor: 'page', x: 10, y: 10, w: 300 });
+    await p.settle();
+    expect(g.design.value.jobs?.art).toBe(h.uid);
+    const sid = h.saveSnapshot('まえ');
+    await p.settle();
+    h.restoreSnapshot(sid);
+    await p.settle(30);
+    expect(Object.keys(g.design.value.jobs ?? {}).sort()).toEqual(['art', 'check', 'layout', 'stamp', 'style']);
+    for (const s of p.all) expect(s.lastError.value).toBeNull();
+    p.destroy();
+  });
+});

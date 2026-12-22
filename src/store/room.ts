@@ -20,8 +20,8 @@ import type { AssetData, AssetKind, AssetMeta, CutoutResult } from '../contracts
 import { ASSET_LIMITS } from '../contracts/assets.ts';
 import { BLOCK_IDS } from '../contracts/content.ts';
 import type { BlockId, TitleVariantId } from '../contracts/content.ts';
-import { SLOT_IDS, STICKER_LIMITS, makeDesign, normalizeBlockScale, normalizeDesign, normalizeLayout, remapPageStickers, sanitizeTheme } from '../contracts/design.ts';
-import type { DesignState, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from '../contracts/design.ts';
+import { JOB_IDS, SLOT_IDS, STICKER_LIMITS, makeDesign, normalizeBlockScale, normalizeDesign, normalizeLayout, remapPageStickers, sanitizeTheme } from '../contracts/design.ts';
+import type { DesignState, JobId, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from '../contracts/design.ts';
 import { HISTORY_KEEP, LOCK_TTL_MS, P } from '../contracts/room.ts';
 import type {
   ArtStyle,
@@ -114,6 +114,8 @@ export const HISTORY_MERGE_MS = 10_000;
 export const WORK_GAP_MS = 30 * 60_000;
 /** だれがどのタブにいるかを書く間隔の下限 */
 export const PRESENCE_MS = 300;
+/** スタンプの素材の上限（イラストの上限とは別） */
+export const STAMP_ASSETS_MAX = 40;
 /** 履歴に出すブロックの名前（内容包の見出しを渡されなかったとき） */
 const BLOCK_NAME: Record<BlockId, string> = {
   title: 'タイトル',
@@ -657,6 +659,8 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     dropAllThrottles();
     holdPaths.clear();
     const prev = design.peek();
+    // 「やること」の印は、丸ごと置きかえても残す（データベースの印は消さないので、手元もそろえる）
+    if (prev.jobs) next = { ...next, jobs: prev.jobs };
     return commitDesign(next, (n) => ({ ...autoSnapshotPatch(autoName, prev), ...diffPatch(prev, n) }), { ...hist, scope: ALL_KEYS });
   }
 
@@ -810,7 +814,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
    * layout / theme の編集を終える（transient でない呼び出し、またはドラッグ中に手放したとき）。
    * 最後の値を（データベースとちがえば）書き、変える前とちがえば履歴を 1 つ残す。1 回の update で。
    */
-  function finishEdit(path: 'layout' | 'theme', fallbackBefore: DesignState): void {
+  function finishEdit(path: 'layout' | 'theme', fallbackBefore: DesignState, label?: string): void {
     if (!editable()) {
       // 鍵がかかった（か、閉じた）: 最後の値も履歴も書かない。手元はデータベースの値にもどす
       dropThrottle(path);
@@ -825,7 +829,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     const patch: Record<string, unknown> = {};
     if (path === 'layout') {
       if (!jsonEqual(stored.layout, cur.layout)) patch[P.layout] = JSON.stringify(cur.layout);
-      if (!jsonEqual(before.layout, cur.layout)) Object.assign(patch, historyPatch('layout', 'ブロックを移動', before, cur, ['layout']));
+      if (!jsonEqual(before.layout, cur.layout)) Object.assign(patch, historyPatch('layout', cleanText(label, 40) || 'ブロックを移動', before, cur, ['layout']));
     } else {
       // つまみを動かして元の値にもどしただけなら、id も元にもどす（'custom' にしない）
       if (!jsonEqual(before.theme, cur.theme) && jsonEqual(before.theme, { ...cur.theme, id: before.theme.id })) {
@@ -1356,6 +1360,19 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     commitWhole(next, { kind: 'restore', label: 'ファイルから復元' }, '読み込む前のデザイン');
   }
 
+  /**
+   * 「やること」の印（まだ無ければ、自分の uid で）。履歴にもお知らせにも出さない。
+   * デザインの記録の子（design/jobs/<job>）なので、古い規則でも書ける
+   */
+  function mark(job: JobId): void {
+    if (destroyed || !editable() || !(JOB_IDS as readonly string[]).includes(job)) return;
+    const d = design.peek();
+    if (d.jobs?.[job]) return;
+    const who = joined.peek()?.owner ?? uid;
+    setIf(design, { ...d, jobs: { ...(d.jobs ?? {}), [job]: who } });
+    void wSet(`${P.design}/jobs/${job}`, who);
+  }
+
   /** しばらくぶり（いちばん新しい履歴が 30 分より前）なら「18:05 作業の前」を自動保存。同じ名前があれば作らない（同時に入った 2 人） */
   function saveBeforeWork(): void {
     if (destroyed || !editable() || phase.peek() !== 'ready') return;
@@ -1671,7 +1688,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
       });
     },
 
-    setLayout(layout: LayoutNode, o?: { transient?: boolean }) {
+    setLayout(layout: LayoutNode, o?: { transient?: boolean; label?: string }) {
       safe(() => {
         if (!editable()) return;
         const d = design.peek();
@@ -1684,10 +1701,12 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           throttled('layout', true, () => void wSet(P.layout, JSON.stringify(design.peek().layout)));
           return;
         }
+        const moved = !jsonEqual((dragBefore.get('layout') ?? d).layout, next);
         if (!same) {
           setIf(design, { ...d, layout: next });
         }
-        finishEdit('layout', d);
+        finishEdit('layout', d, o?.label);
+        if (moved) mark('layout');
       });
     },
 
@@ -1712,6 +1731,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           label: '図のサイズを変更',
           scope: ['type', 'figure'],
         });
+        mark('layout');
       });
     },
 
@@ -1751,7 +1771,12 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           Object.assign(patch, historyPatch('size', label, before, next, ['blockScale'], alone));
         }
         void wUpdate('', patch);
+        mark('layout');
       });
+    },
+
+    markJob(job: JobId) {
+      safe(() => mark(job));
     },
 
     setPresence(p: { tab?: MissionId }) {
@@ -1801,6 +1826,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           // 「全員に反映」は 1 回ずつがはっきりした操作。10 秒以内に続けても、元に戻す 1 回で 1 つ前に戻るように、まとめない
           alone: true,
         });
+        mark('style');
       });
     },
 
@@ -1823,6 +1849,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           label: lookHistoryLabel(what, label, t.name),
           alone: true,
         });
+        mark('style');
       });
     },
 
@@ -1888,6 +1915,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           setIf(design, next);
         }
         finishEdit('theme', d);
+        mark('style');
       });
     },
 
@@ -1900,6 +1928,7 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         if (assetId === null) delete slots[slot];
         else slots[slot] = assetId;
         commitDesign({ ...d, slots }, (n) => ({ [`${P.slots}/${slot}`]: n.slots[slot] ?? null }));
+        if (assetId !== null) mark('art');
       });
     },
 
@@ -1915,6 +1944,10 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
           const id = `k${pushId(now())}`;
           const s = { ...input, id, layer, z, rot: input.rot ?? 0, by: uid } as Sticker;
           const ok = commitDesign({ ...d, stickers: { ...d.stickers, [id]: s } }, (n) => ({ [P.sticker(id)]: n.stickers[id] }));
+          if (ok) {
+            const rq = assetsMap.peek()[input.assetId]?.reqId;
+            mark(typeof rq === 'string' && rq.startsWith('stamp:') ? 'stamp' : 'art');
+          }
           return ok && design.peek().stickers[id] ? id : null;
         },
         null,
@@ -1934,6 +1967,8 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
         for (const k of ['anchor', 'x', 'y', 'w', 'rot', 'layer'] as const) {
           if (p[k] !== undefined) (cand as unknown as Record<string, unknown>)[k] = p[k];
         }
+        // 絵の差しかえ（スタンプの色ちがいなど）: このルームにある素材だけ。場所・大きさ・重なりはそのまま
+        if (typeof p.assetId === 'string' && p.assetId !== cur.assetId && assetsMap.peek()[p.assetId]) cand.assetId = p.assetId;
         if (cand.layer !== cur.layer) {
           // 層を移したら、その層のいちばん手前に
           cand.z = Object.values(d.stickers).reduce((mx, s) => (s.layer === cand.layer && s.id !== id ? Math.max(mx, s.z) : mx), 0) + 1;
@@ -2059,7 +2094,11 @@ export function openRoom(opts: OpenRoomOptions): RoomStoreX {
     // ───── 素材 ─────
     async addAsset(info: { kind: AssetKind; label: string; mock: boolean; reqId?: string; lineArt?: boolean }, images: CutoutResult): Promise<string> {
       if (destroyed) throw new Error('ルームが閉じています。もう一度開いてください。');
-      if (Object.keys(assetsMap.peek()).length >= ASSET_LIMITS.maxAssets) {
+      // スタンプ（reqId が「stamp:」で始まる素材）は、自分たちの絵の枠とは別に数える（色ちがいで枠を食わないように）
+      const isStamp = typeof info?.reqId === 'string' && info.reqId.startsWith('stamp:');
+      const all = Object.values(assetsMap.peek());
+      const stamps = all.filter((a) => typeof a.reqId === 'string' && a.reqId.startsWith('stamp:')).length;
+      if (isStamp ? stamps >= STAMP_ASSETS_MAX : all.length - stamps >= ASSET_LIMITS.maxAssets) {
         throw new Error(`イラストは${ASSET_LIMITS.maxAssets}個までです。使わないイラストを削除してから追加してください。`);
       }
       const im = rec(images);

@@ -24,7 +24,7 @@ import type { ReadonlySignal } from '@preact/signals';
 import type { AiOptions, AiRequest, AiTarget } from './ai.ts';
 import type { AssetData, AssetKind, AssetMeta, CutoutResult } from './assets.ts';
 import type { BlockId, ContentPack, TitleVariantId } from './content.ts';
-import type { DesignState, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from './design.ts';
+import type { DesignState, JobId, LayoutNode, LayoutPreset, SlotId, Sticker, ThemeTokens } from './design.ts';
 import type {
   ArtStyle,
   Cursor,
@@ -52,7 +52,8 @@ export interface Profile {
 }
 
 export type StickerInput = Pick<Sticker, 'assetId' | 'anchor' | 'x' | 'y' | 'w'> & Partial<Pick<Sticker, 'rot' | 'layer'>>;
-export type StickerPatch = Partial<Pick<Sticker, 'anchor' | 'x' | 'y' | 'w' | 'rot' | 'layer'>>;
+/** assetId: 絵の差しかえ（同じルームにある素材だけ。場所・大きさ・重なりはそのまま） */
+export type StickerPatch = Partial<Pick<Sticker, 'assetId' | 'anchor' | 'x' | 'y' | 'w' | 'rot' | 'layer'>>;
 
 export interface RoomStore {
   readonly roomId: string;
@@ -152,7 +153,8 @@ export interface RoomStore {
    * 範囲の外・数でない値は無視する。渡さなければ今までと同じ書きこみ。
    */
   applyPreset(preset: LayoutPreset, opts?: { density?: number }): void;
-  setLayout(layout: LayoutNode, opts?: { transient?: boolean }): void;
+  /** label: 履歴の文（「「問い」と「考察」を入れ替え」など）。無ければ「ブロックを移動」 */
+  setLayout(layout: LayoutNode, opts?: { transient?: boolean; label?: string }): void;
   setTypeScale(scale: number): void;
   setFigureMaxScale(scale: number): void;
   /**
@@ -162,6 +164,11 @@ export interface RoomStore {
    * label: 履歴に出すブロックの名前（内容包の見出しなど）。無ければ決まった名前
    */
   setBlockScale(id: BlockId, scale: number, opts?: { transient?: boolean; label?: string }): void;
+  /**
+   * 「やること」の印を付ける（まだ付いていなければ、自分の uid で。履歴にもお知らせにも出さない）。
+   * layout・style・stamp・art は店が自分で付ける（setLayout など）。check は「離れて見る」を開いたときに画面が呼ぶ
+   */
+  markJob(job: JobId): void;
   /** 自分の「いまのタブ」を全員に知らせる（members/<uid>/tab。切断で消える。300ms より細かくは書かない） */
   setPresence(p: { tab?: MissionId }): void;
   setFlag<K extends keyof DesignState['flags']>(key: K, value: DesignState['flags'][K]): void;

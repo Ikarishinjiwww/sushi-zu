@@ -82,6 +82,74 @@
   color: var(--ui-ink);
 }
 
+/* 使い方の行と〔シャッフル〕を横に */
+.howRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.howRow > .how {
+  flex: 1;
+  min-width: 0;
+}
+.shuffle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.shuffle:hover:not(:disabled) {
+  background: var(--ui-tip);
+}
+.shuffle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.shuffle:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink), var(--ui-focus-ring);
+}
+.dice {
+  display: inline-grid;
+}
+.dice[data-roll='true'] {
+  animation: roll 0.5s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+@keyframes roll {
+  from {
+    transform: rotate(-200deg) scale(0.7);
+  }
+  to {
+    transform: rotate(0) scale(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dice[data-roll='true'] {
+    animation: none;
+  }
+}
+.likesEmpty {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  margin: 0;
+  border: 1px dashed var(--ui-line-2);
+  border-radius: 8px;
+  font-size: 11.5px;
+  color: var(--ui-ink-3);
+}
+
 /* のぞき見しているカード（自分の画面だけ）: 細い空色の輪 */
 .peeking {
   border-radius: 10px;

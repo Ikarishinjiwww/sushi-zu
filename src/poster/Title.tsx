@@ -35,6 +35,8 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
   const identity = Array.isArray(block.identity) ? block.identity : [];
   const groupAsset = ctx.design.slots?.group;
   const groupSrc = groupAsset ? ctx.assets.src(groupAsset) : null;
+  // タイトルの横の大きい絵（slots.hero）。題字の右に、題字のブロックの高さいっぱい（幅は高さと同じくらいまで）
+  const heroAsset = ctx.design.slots?.hero;
   const base = TYPE.title.h1[0] * h1Scale * s;
   // せまい題は少し小さく。ただし 35mm を割るところまでは下げない（もとから小さいときは、大きくもしない）
   const k = wide ? 1 : Math.min(1, Math.max(TITLE_NARROW_H1, TITLE_H1_FLOOR_PX / base));
@@ -63,6 +65,7 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
       data-title-card={card.padding ? '1' : undefined}
       style={{ ...blockVars(ctx), '--title-min': `${BASELINE.titleH * s}px`, flexGrow: grow != null ? String(grow) : undefined, padding: card.padding, margin: card.margin, marginBottom }}
     >
+      <div class="p-title-head" data-hero={heroAsset ? '1' : undefined}>
       <div class="p-title-main">
         <h1 class="p-h1" data-fg="" data-fit-min="0.6" style={{ fontSize: `${fs}px`, lineHeight: `${lh}px` }}>
           {h1.map((line, i) => (
@@ -74,6 +77,12 @@ export function Title({ block, edgeTop, grow }: { block: TB; edgeTop: boolean; g
             <R text={v.sub} />
           </p>
         ) : null}
+      </div>
+      {heroAsset ? (
+        <div class="p-hero" data-slot="hero" style={{ width: `${Math.round(BASELINE.titleH * s * 1.05)}px` }}>
+          <Art assetId={heroAsset} />
+        </div>
+      ) : null}
       </div>
       <div class="p-title-side" style={{ width: wide ? `${1480 * s}px` : undefined }}>
         {lead.length ? (

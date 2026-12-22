@@ -14,6 +14,7 @@ import { undoText } from './events.ts';
 import { undoMine } from './undoMark.ts';
 import { historyLabel } from './legacy.ts';
 import { welcomeDone } from './welcome.ts';
+import { jobsCount } from '../jobs/jobs.ts';
 
 /** 〔できること〕を一度でも押したか（このブラウザ）。押したら、もう光らせない */
 const ABILITIES_KEY = 'sushi:abilities-used';
@@ -44,7 +45,7 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
   const history = store.history.value;
   const canUndo = store.canUndo.value;
   const offline = (conn === 'offline' || store.status.value !== 'online') && history.length > 0 && store.canEdit.value;
-  const viewing = ctx.panel.value === 'lobby' ? 'daimoku' : ctx.panel.value;
+  const viewing = ctx.panel.value;
 
   // 時計のずれを直す（Timer は Date.now() で数える）。タイマーは、ホストが自分で始めたときだけ（missionEndsAt > 0）
   const skew = useComputed(() => {
@@ -63,8 +64,7 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
   const people: Partial<Record<MissionId, TabPerson[]>> = {};
   for (const m of store.members.value) {
     if (m.uid === store.uid) continue;
-    let tab = presence[m.uid]?.tab;
-    if (tab === 'lobby') tab = 'daimoku';
+    const tab = presence[m.uid]?.tab;
     if (!tab || !TAB_IDS.includes(tab)) continue;
     (people[tab] ??= []).push({ uid: m.uid, name: m.name, avatar: m.avatar });
   }
@@ -145,7 +145,7 @@ export function Bar({ ctx }: { ctx: AppContextX }) {
         mission={viewing}
         viewing={viewing}
         isHost={isHost}
-        tabs={{ viewing, onTab: (id) => (ctx.panel.value = id), people, decided }}
+        tabs={{ viewing, onTab: (id) => (ctx.panel.value = id), people, decided, counts: { lobby: jobsCount(ctx) } }}
         onAbilities={onAbilities}
         abilitiesOn={ctx.abilities.value}
         abilitiesGlow={glow}

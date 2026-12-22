@@ -146,6 +146,8 @@ export function GuideLayer({ ctx }: { ctx: AppContextX }) {
         onStart={() => {
           setWelcome(false);
           welcomeDone.value = true;
+          // はじめて入った人は〔やること〕から
+          ctx.panel.value = 'lobby';
         }}
         onShow={() => {
           setWelcome(false);

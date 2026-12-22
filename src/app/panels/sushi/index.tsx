@@ -23,12 +23,12 @@ import { Button, Dialog, Icon, Popover, PanelSection, PanelShell, QRCard, Segmen
 import { requestsFor } from '../../ask/logic.ts';
 import type { AppContextX } from '../../context.ts';
 import { useCutoutSheet } from '../../shared/cutoutSheet.ts';
-import { LaneStrip, touchChangeAsk, askAboutAsset, assetDrag, assignSlot, finishAsset, focusAsk, ownArt, placeOnSheet, slotLabels } from '../../lane/index.ts';
+import { LaneStrip, beginAssetDrag, shouldSwallowClick, touchChangeAsk, askAboutAsset, assetDrag, assignSlot, finishAsset, focusAsk, ownArt, placeOnSheet, slotLabels } from '../../lane/index.ts';
 import { AskResultsSeam, AskSeam } from './AskSeam.tsx';
 import { askOffReason } from '../../ask/offReason.ts';
 import { recommendedTouch } from './touch.ts';
-import { STAMPS, STAMP_GROUPS, stampSvg, parseStampTag, type StampColor, type StampGroup } from './stamps.ts';
-import { placeStamp, recolorStamp } from './stampPlace.ts';
+import { STAMPS, STAMP_GROUPS, stampSvg, parseStampTag, type StampColor, type StampDef, type StampGroup } from './stamps.ts';
+import { STAMP_DEFAULT_COLOR, placeStamp, recolorStamp, stampAsset, stampHex } from './stampPlace.ts';
 import s from './sushi.module.css';
 
 /** 内容包に例が無いときの、言葉でリクエストの例（どのポスターにも合うもの） */
@@ -164,11 +164,38 @@ function StampSection({ ctx }: { ctx: Ctx }) {
   const theme = ctx.store.design.value.theme;
   const canEdit = ctx.store.canEdit.value;
   const list = STAMPS.filter((x) => x.group === group);
+  const tint = stampHex(ctx, STAMP_DEFAULT_COLOR);
+  // 引いて置く: 押したまま動かすと、イラスト一覧の絵と同じ引き方で舞台へ持っていける。
+  // 素材がまだ無ければ作ってから持ち上げる（作っているあいだに離したら、ふつうのクリック＝押して置く）
+  const startDrag = (e: PointerEvent, d: StampDef) => {
+    if (!canEdit || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const el = e.currentTarget as HTMLElement;
+    let released = false;
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== e.pointerId) return;
+      released = true;
+      cleanup();
+    };
+    const cleanup = () => {
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+    };
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+    const thumb = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(stampSvg(d, tint, 96))}`;
+    void stampAsset(ctx, d, STAMP_DEFAULT_COLOR)
+      .then((assetId) => {
+        cleanup();
+        if (released) return;
+        beginAssetDrag(e, { ctx, assetId, thumb, label: d.label, el, scrollAxis: 'y' });
+      })
+      .catch(() => cleanup());
+  };
   const press = async (id: string) => {
     if (busy) return;
     setBusy(id);
     try {
-      const sid = await placeStamp(ctx, id, 'accent');
+      const sid = await placeStamp(ctx, id);
       // はじめの 1 回だけ、置いた所と、そのあとできることを知らせる（元に戻すつき）
       if (sid && !firstStampTold) {
         firstStampTold = true;
@@ -198,17 +225,25 @@ function StampSection({ ctx }: { ctx: Ctx }) {
             data-wide={d.w > 40 ? 'true' : undefined}
             data-busy={busy === d.id ? 'true' : undefined}
             disabled={!canEdit}
-            title={`${d.label}（押すとポスターに置かれます）`}
+            title={`${d.label}（押すか、引いてポスターに置けます）`}
             aria-label={`スタンプ「${d.label}」をポスターに置く`}
-            onClick={() => void press(d.id)}
+            onClick={(e) => {
+              if (shouldSwallowClick()) {
+                e.preventDefault();
+                return;
+              }
+              void press(d.id);
+            }}
+            onPointerDown={(e) => startDrag(e, d)}
+            onDragStart={(e) => e.preventDefault()}
             data-testid={`stamp-${d.id}`}
-            style={{ background: theme.palette.paper }}
+            style={{ background: theme.palette.paper, touchAction: 'pan-y' }}
             // 自分で描いた SVG（外から来た文字は入らない）
-            dangerouslySetInnerHTML={{ __html: stampSvg(d, theme.palette.accent) }}
+            dangerouslySetInnerHTML={{ __html: stampSvg(d, tint) }}
           />
         ))}
       </div>
-      <p class={s.stampNote}>押すと、ポスターのいま見えている所に置かれます。置いたあとは、引いて動かせます</p>
+      <p class={s.stampNote}>押すと、ポスターのいま見えている所に置かれます。ポスターへ引いて置くこともできます</p>
     </section>
   );
 }
@@ -427,8 +462,8 @@ function ArtThumb({ ctx, asset, size = 56 }: { ctx: Ctx; asset: AssetMeta; size?
   return <img class={s.thumbImg} src={src} alt={asset.label} style={{ maxWidth: `${size}px`, maxHeight: `${size}px` }} draggable={false} />;
 }
 
-/** 絵を置ける場所: ポスターに決まった枠がある 7 か所。1 行ずつ（小さい絵・名前・〔選ぶ〕） */
-const SLOT_ORDER: SlotId[] = ['group', 'place:self', 'place:screen', 'place:beyond', 'participant:A', 'participant:B', 'participant:C'];
+/** 絵を置ける場所: ポスターに決まった枠がある 8 か所（いちばん目立つ「タイトルの横の大きい絵」を先頭に）。1 行ずつ（小さい絵・名前・〔選ぶ〕） */
+const SLOT_ORDER: SlotId[] = ['hero', 'group', 'place:self', 'place:screen', 'place:beyond', 'participant:A', 'participant:B', 'participant:C'];
 
 function SlotsSection({ ctx }: { ctx: Ctx }) {
   const { store } = ctx;

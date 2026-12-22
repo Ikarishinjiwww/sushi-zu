@@ -233,6 +233,8 @@ function DistanceSection({ ctx }: { ctx: AppContextX }) {
           value={d}
           onChange={(v) => {
             ctx.distance.value = v;
+            // 「やること」の「離れて確かめる」に印（3m・1.5m を開いたとき。店の口が入るまでは ?. で）
+            if (v === '3m' || v === '1.5m') (ctx.store as { markJob?: (job: 'check') => void }).markJob?.('check');
             if (v === 'fit') ctx.editor.peek()?.fit();
           }}
           options={DISTANCES.map((x) => ({ value: x.value, label: x.label }))}

@@ -702,7 +702,9 @@ function SlotHintLayer({ ctrl, v, onSlotPick, label }: { ctrl: Controller; v: Vi
             onClick={() => onSlotPick?.(t.slot)}
           >
             <Icon name="plus" size={Math.max(12, Math.min(22, Math.round(Math.min(b.width, b.height) * 0.45)))} stroke={2.6} />
-            {label && i === big ? (
+            {t.slot === 'hero' && b.width >= 64 ? (
+              <span class={s.slotHintText}>ここに大きい絵を置けます</span>
+            ) : label && i === big ? (
               <span class={s.callout} style={{ left: '50%', top: '100%', transform: 'translate(-50%, 8px)' }}>
                 ＋ 絵を置けます
               </span>

@@ -4,11 +4,12 @@
  */
 import type { PanelComponent } from '../../contracts/app.ts';
 import type { MissionId } from '../../contracts/room.ts';
+import lobby from './lobby/index.tsx';
 import daimoku from './daimoku/index.tsx';
 import narabe from './narabe/index.tsx';
 import funiki from './funiki/index.tsx';
 import sushi from './sushi/index.tsx';
 import shiage from './shiage/index.tsx';
 
-// 作り直し 2: 「集合」のパネルは使わない（古い meta.mission === 'lobby' はタイトルと読む）
-export const PANELS: Record<MissionId, PanelComponent> = { lobby: daimoku, daimoku, narabe, funiki, sushi, shiage };
+// 作り直し 2: 'lobby' は「やること」のタブ（DESIGN 15 章）
+export const PANELS: Record<MissionId, PanelComponent> = { lobby, daimoku, narabe, funiki, sushi, shiage };

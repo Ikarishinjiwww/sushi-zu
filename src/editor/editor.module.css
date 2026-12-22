@@ -874,3 +874,14 @@
   color: #fff;
   z-index: 4;
 }
+.slotHint {
+  flex-direction: column;
+  gap: 4px;
+}
+.slotHintText {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+  padding: 0 6px;
+}

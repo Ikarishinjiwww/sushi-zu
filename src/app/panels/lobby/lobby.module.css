@@ -1,231 +1,170 @@
-/* 集合: 来た人のすしを並べる。白い面と 1px の線だけ。色が付くのは自分のミントの輪だけ */
-.grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-  gap: 8px;
-  margin: 0;
+/* 「やること」（作り直し 2）。1280×720 で 7 つがスクロールせずに見える。低いパネルでは 1 行ずつにたたむ */
+.jobs {
+  margin: 4px 0 0;
   padding: 0;
   list-style: none;
-}
-.member {
-  position: relative;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  min-width: 0;
-  padding: 8px 2px 6px;
-  border-radius: var(--ui-r-md);
-  box-shadow: var(--ui-lift-1);
-  background: var(--ui-surface);
+  gap: 6px;
 }
-.face {
-  position: relative;
+.job {
+  display: grid;
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 6px 8px 6px 8px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+}
+.job[data-done='true'] {
+  background: var(--ui-mint-pale);
+  box-shadow: inset 0 0 0 1px rgba(25, 179, 148, 0.35);
+}
+.pic {
   display: grid;
   place-items: center;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  background: var(--ui-mist);
+  width: 36px;
+  height: 36px;
 }
-.member[data-me] .face {
-  background: var(--ui-mint-pale);
-  box-shadow: 0 0 0 2px var(--ui-mint);
+.text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 1px;
 }
-.camera {
-  position: absolute;
-  right: -4px;
-  bottom: -2px;
+.name {
+  font-size: var(--ui-fs-13);
+  font-weight: 800;
+  color: var(--ui-ink);
+  line-height: 1.35;
+}
+.line {
+  font-size: var(--ui-fs-12);
+  line-height: 1.4;
+  color: var(--ui-ink-3);
+}
+.side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ui-ink-2);
+  max-width: 120px;
+}
+.check {
   display: grid;
   place-items: center;
   width: 18px;
   height: 18px;
   border-radius: 50%;
-  background: var(--ui-surface);
-  color: var(--ui-primary-ink);
-  box-shadow: 0 0 0 1px var(--ui-line);
+  background: var(--ui-mint);
+  color: #fff;
 }
-.device {
-  position: absolute;
-  right: -8px;
-  bottom: -2px;
-  padding: 0 6px;
+.decided {
+  padding: 1px 6px;
   border-radius: var(--ui-r-pill);
   background: var(--ui-surface);
-  box-shadow: var(--ui-lift-1);
-  font-size: var(--ui-fs-10);
-  font-weight: 700;
-  line-height: 18px;
-  color: var(--ui-ink-2);
+  color: var(--ui-primary-ink);
 }
-.name {
-  max-width: 100%;
-  margin-top: 2px;
+.faces {
+  display: inline-flex;
+}
+.faces > * + * {
+  margin-left: -6px;
+}
+.viewing {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--ui-fs-13);
-  font-weight: 700;
-  letter-spacing: var(--ui-tracking);
-  color: var(--ui-ink);
 }
-.sub {
-  display: inline-flex;
-  align-items: center;
-  font-size: var(--ui-fs-11);
-  line-height: 1.4;
-  color: var(--ui-ink-3);
-}
-.meTag {
-  font-weight: 700;
-  color: var(--ui-primary-ink);
-}
-/* 自分のカードの「あなた」の横に、小さく「変更」 */
-.edit {
+.go {
   position: relative;
-  margin-left: 4px;
-  padding: 0 4px;
+  height: 28px;
+  padding: 0 12px;
   border: 0;
-  border-radius: var(--ui-r-xs);
-  background: transparent;
+  border-radius: var(--ui-r-pill);
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1.5px var(--ui-primary);
   font: inherit;
-  font-weight: 700;
+  font-size: var(--ui-fs-12);
+  font-weight: 800;
   color: var(--ui-primary-ink);
-  text-decoration: underline;
-  text-underline-offset: 2px;
   cursor: pointer;
+  white-space: nowrap;
 }
-.edit:focus-visible {
-  outline: none;
-  box-shadow: var(--ui-focus-ring);
-}
-/* 小さい字でも押せるように、当たりを広げる */
-.edit::before {
+.go::after {
   content: '';
   position: absolute;
-  /* 押せる範囲 44px 以上（字は 16px の高さ） */
-  inset: -15px -10px;
+  inset: -8px -4px;
 }
-
-.invite {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-  /* 「いまやること」の光の輪が、カプセルに沿って丸く出るように */
-  border-radius: var(--ui-r-pill);
-}
-
-/* このあとの流れ: 番号はミントの輪に数字（入る画面と同じ形） */
-.promises {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.promises li {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 9px 2px;
-  border-top: 1px solid var(--ui-hair);
-  font-size: var(--ui-fs-13);
-  line-height: 1.55;
-  color: var(--ui-ink-2);
-}
-.promises li:last-child {
-  border-bottom: 1px solid var(--ui-hair);
-}
-.promiseNo {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  border-radius: 50%;
-  box-shadow: inset 0 0 0 1.5px var(--ui-mint);
-  font-family: var(--ui-font-num);
-  font-size: var(--ui-fs-11);
-  font-weight: 700;
-  color: var(--ui-primary-ink);
-}
-
-.qr {
-  display: flex;
-  justify-content: center;
-}
-
-/* 名前とアイコンの変更 */
-.picks {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin-top: 14px;
-}
-.pick {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-height: 72px;
-  padding: 6px 2px;
-  border: 0;
-  border-radius: var(--ui-r-md);
-  background: transparent;
-  font: inherit;
-  color: var(--ui-ink-2);
-  cursor: pointer;
-}
-.pickArt {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: var(--ui-mist);
-  transition: box-shadow var(--ui-d-fast) var(--ui-ease), background var(--ui-d-fast) var(--ui-ease);
-}
-.pick:hover:not(:disabled) .pickArt {
-  box-shadow: 0 0 0 1px var(--ui-line-2);
-}
-.pick[aria-checked='true'] .pickArt {
+.go:hover {
   background: var(--ui-mint-pale);
-  box-shadow: 0 0 0 2px var(--ui-mint);
 }
-.pick[aria-checked='true'] {
-  color: var(--ui-primary-ink);
-}
-.pick:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-.pick:focus-visible {
+.go:focus-visible {
   outline: none;
   box-shadow: var(--ui-focus-ring);
 }
-.pickName {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--ui-fs-11);
+.allDone {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border-radius: var(--ui-r-lg);
+  background: var(--ui-mint-pale);
+}
+.allDone p {
+  flex: 1 1 200px;
+  margin: 0;
+  font-size: var(--ui-fs-13);
   font-weight: 700;
+  line-height: 1.5;
+  color: var(--ui-ink);
 }
 
-/* メンバーの画面: ポスターの文字はサンプル（「文字化け？」と思わせない） */
-.sampleNote {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 14px 2px 0;
-  font-size: var(--ui-fs-12);
-  line-height: 1.55;
-  color: var(--ui-ink-2);
-}
-.sampleNote svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--ui-ink-3);
+/* 低いパネル（1093×520 など）: 1 行ずつ（説明はたたむ） */
+@container panel (max-height: 584px) {
+  .jobs {
+    gap: 4px;
+  }
+  .job {
+    grid-template-columns: 26px minmax(0, 1fr) auto;
+    min-height: 40px;
+    padding: 3px 6px;
+    gap: 8px;
+  }
+  .pic {
+    width: 26px;
+    height: 26px;
+  }
+  .pic img,
+  .pic svg {
+    width: 26px;
+    height: 26px;
+  }
+  .line {
+    display: none;
+  }
+  .side {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+  .viewing {
+    display: none;
+  }
+  .go {
+    height: 26px;
+    padding: 0 10px;
+  }
 }

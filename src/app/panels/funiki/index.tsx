@@ -36,6 +36,7 @@ import { readOnlyReason } from '../narabe/index.tsx';
 import { INK_NOTE, currentPresetId, isDarkPaper, withDensity } from './look.ts';
 import { liveCtx } from './live.ts';
 import { recentLooks, recentToShow } from './recent.ts';
+import { shuffleLook } from './shuffle.ts';
 import s from './funiki.module.css';
 
 const LEAD = (
@@ -248,14 +249,24 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
   }).value;
   return (
     <>
-      <p class={s.how} data-testid="peek-how">
-        <Icon name="pointer" size={14} />
-        <span>
-          <span class={s.howSoft}>カードにポインタをのせると、のぞき見できます。</span>
-          <b class={s.howKey}>クリックすると、みんなのポスターが変わります</b>
-        </span>
-      </p>
+      <div class={s.howRow}>
+        <p class={s.how} data-testid="peek-how">
+          <Icon name="pointer" size={14} />
+          <span>
+            <span class={s.howSoft}>カードにポインタをのせると、のぞき見できます。</span>
+            <b class={s.howKey}>クリックすると、みんなのポスターが変わります</b>
+          </span>
+        </p>
+        <Shuffle ctx={ctx} />
+      </div>
       <Recent ctx={ctx} />
+      {/* 段は、♡がまだ無いときも同じ高さを取っておく（初めて♡が付いたときに、一覧がポインタの下でずれないように） */}
+      {liked.length === 0 && (
+        <div class={s.likes}>
+          <h3 class={s.subTitle}>みんなの♡</h3>
+          <p class={s.likesEmpty}>♡が多いスタイルが、ここに出ます</p>
+        </div>
+      )}
       {liked.length > 0 && (
         <div class={s.likes}>
           <LikesRow
@@ -286,6 +297,57 @@ function Gallery({ ctx }: { ctx: AppContextX }) {
         })}
       </div>
     </>
+  );
+}
+
+/** さいころの絵（部品の絵に無いので、ここで描く） */
+function Dice() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+      <rect x="3.5" y="3.5" width="17" height="17" rx="4" fill="none" stroke="currentColor" stroke-width="2" />
+      <circle cx="8.5" cy="8.5" r="1.5" fill="currentColor" />
+      <circle cx="15.5" cy="15.5" r="1.5" fill="currentColor" />
+      <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+      <circle cx="15.5" cy="8.5" r="1.5" fill="currentColor" />
+      <circle cx="8.5" cy="15.5" r="1.5" fill="currentColor" />
+    </svg>
+  );
+}
+
+const SHUFFLE_WAIT_MS = 1200;
+let lastShuffleId: string | null = null;
+
+/** 〔シャッフル〕: でたらめな組み合わせを、みんなのポスターに当てる（のぞき見は無し）。押してから 1.2 秒は押せない */
+function Shuffle({ ctx }: { ctx: AppContextX }) {
+  const [wait, setWait] = useState(false);
+  const [roll, setRoll] = useState(0);
+  const canEdit = ctx.store.canEdit.value;
+  const go = () => {
+    if (wait || !canEdit) return;
+    const cur = ctx.store.design.peek().theme;
+    const r = shuffleLook(cur, lastShuffleId);
+    if (!r) return;
+    lastShuffleId = THEMES.find((t) => r.names[0] === t.name)?.id ?? null;
+    setWait(true);
+    setRoll((n) => n + 1);
+    setTimeout(() => setWait(false), SHUFFLE_WAIT_MS);
+    stopPeek(ctx);
+    applyPick(ctx, { key: 'shuffle', name: r.label, look: { theme: r.theme }, toast: `シャッフル：${r.names.join('／')}` }, confirmOverflow(ctx));
+  };
+  return (
+    <button
+      type="button"
+      class={s.shuffle}
+      onClick={go}
+      disabled={wait || !canEdit}
+      data-testid="shuffle"
+      title="スタイル・色・フォントを、でたらめに組み合わせます"
+    >
+      <span class={s.dice} key={roll} data-roll={roll > 0 ? 'true' : undefined}>
+        <Dice />
+      </span>
+      シャッフル
+    </button>
   );
 }
 
@@ -473,7 +535,7 @@ const Funiki: PanelComponent = ({ ctx: c }) => {
       kicker=""
       title="スタイル"
       // ほかのタブと同じ「このタブでできること」の箱。低い画面では、カードの 2 段目を見せるため出さない
-      guide={low ? undefined : <TabAbilities lead={LEAD} items={[]} />}
+      guide={low ? undefined : <TabAbilities lead={LEAD} items={[]} memory="funiki" />}
       ask={<Ask ctx={ctx} target="theme" placeholder="イメージを言葉で（例：落ち着いた感じ）" />}
       data-testid="panel-funiki"
     >

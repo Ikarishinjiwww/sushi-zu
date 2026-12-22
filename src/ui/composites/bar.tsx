@@ -130,7 +130,11 @@ export function MissionBar({ current, viewing, done, onStep, isHost, sushi = 'ta
 // ───────── TabBar（5 つのタブ。作り直し 2） ─────────
 
 /** 上のバーのタブ（集合は無い）。だれでも・いつでも・どれからでも開ける */
-export const TAB_IDS: MissionId[] = ['daimoku', 'narabe', 'funiki', 'sushi', 'shiage'];
+export const TAB_IDS: MissionId[] = ['lobby', 'daimoku', 'narabe', 'funiki', 'sushi', 'shiage'];
+/** タブの名前（'lobby' は「やること」。ほかは MISSIONS の名前） */
+export function tabName(id: MissionId): string {
+  return id === 'lobby' ? 'やること' : MISSIONS.find((x) => x.id === id)?.name ?? '';
+}
 
 export interface TabPerson {
   uid: string;
@@ -146,21 +150,23 @@ export interface TabBarProps {
   people?: Partial<Record<MissionId, TabPerson[]>>;
   /** 小さい「決定」の印を付けるタブ（タイトルが決まっているとき） */
   decided?: MissionId[];
+  /** タブの名前の横の小さい数（「やること」の「3/7」） */
+  counts?: Partial<Record<MissionId, string>>;
   /** 開いているタブのすし（ふつうは自分のアイコン） */
   sushi?: SushiAvatar;
   class?: string;
 }
 
 /**
- * 5 つのタブ。押すと、自分の画面だけ右のパネルがそのタブになる。
+ * 6 つのタブ（〔やること〕+ 5 つ）。押すと、自分の画面だけ右のパネルがそのタブになる。
  * ✓・「いまここ」・番号は出さない。開いているタブは、すしの絵 + 太字。タブの下に、そこにいるほかの人の小さいアイコン。
  */
-export function TabBar({ viewing, onTab, people, decided, sushi = 'tamago', class: cls }: TabBarProps) {
+export function TabBar({ viewing, onTab, people, decided, counts, sushi = 'tamago', class: cls }: TabBarProps) {
   return (
     <nav class={cx(s.tabs, cls)} aria-label="タブ">
       <ul class={s.tabList} role="tablist">
         {TAB_IDS.map((id) => {
-          const m = MISSIONS.find((x) => x.id === id)!;
+          const m = { name: tabName(id) };
           const on = id === viewing;
           const ps = people?.[id] ?? [];
           const shown = ps.slice(0, 3);
@@ -179,6 +185,7 @@ export function TabBar({ viewing, onTab, people, decided, sushi = 'tamago', clas
               >
                 {on && <Sushi kind={sushi} size={30} class={s.tabSushi} />}
                 <span class={s.tabName}>{m.name}</span>
+                {counts?.[id] && <span class={s.tabCount}>{counts[id]}</span>}
                 {decided?.includes(id) && <span class={s.tabDecided}>決定</span>}
               </button>
               {shown.length > 0 && (
