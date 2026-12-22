@@ -41,6 +41,16 @@ describe('図の形', () => {
       }
     }
   });
+  it('お知らせと適用中の札が合う: スタイルの形は「戻しました」、ほかの形は「変更しました」', () => {
+    for (const t of THEMES) {
+      const other = SHAPE_ORDER.find((k) => k !== ownShape(t))!;
+      for (const it of shapeItems({ ...t, figure: { skin: other } }, false).slice(1)) {
+        const after = shapeItems({ ...t, figure: { skin: it.skin } }, false);
+        expect(after[0].applied, `${t.id} ${it.skin}`).toBe(it.own);
+        expect(it.pick.toast).toMatch(it.own ? /スタイルの形「.+」に戻しました$/ : /を「.+」に変更しました$/);
+      }
+    }
+  });
   it('形だけがちがうときだけ、その形を返す', () => {
     const t = THEMES[0];
     const other = SHAPE_ORDER.find((k) => k !== figureSkinOf(t))!;

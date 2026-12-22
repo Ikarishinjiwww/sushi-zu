@@ -99,7 +99,7 @@ function commitPart(ctx: AppContextX, st: TryState): void {
   const skin = theme && !sizeChanged ? shapeOnly(cur.theme, theme) : null;
   if (skin) {
     store.applyLook({ theme: { ...cur.theme, figure: { skin } } }, SHAPE_HISTORY, 'style');
-    toastMine(ctx, shapeToast(skin, tallNow(ctx)));
+    toastMine(ctx, shapeToast(cur.theme, skin, tallNow(ctx)));
     return;
   }
   const label = theme ? partChangeLabel(partName, cur.theme, theme, sizeChanged) : null;

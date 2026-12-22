@@ -20,7 +20,8 @@ import { overflowCm } from '../panels/narabe/fix.ts';
 import { runFitFromNudge } from '../room/overflow.ts';
 import { undoFailText, undoMine } from '../room/undoMark.ts';
 import { fitStateKey, planFor } from '../panels/narabe/plan.ts';
-import { pressedGroup } from '../text/pressed.ts';
+import { pressedSpot, type PressedSpot } from '../text/pressed.ts';
+import { assignSlot } from '../lane/index.ts';
 import { packFor } from '../../content/index.ts';
 import { isFinished } from '../room/finished.ts';
 import { SinceLast } from '../room/SinceLast.tsx';
@@ -291,14 +292,12 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   // （代わりの舞台が外れるときの null が、あとから入った本物の操作口を消さないように）
   const handleRefs = useMemo(() => makeHandleRefs(ctx.editor), [ctx]);
 
-  // 結果の図の、どの部分を押したか（〔文を直す〕を開くとき、その部分の欄を見せる）。道具の帯のボタンを押したときは変えない
-  const figureSpot = useRef<string | null>(null);
+  // ポスターの、どの文を押したか（〔文を直す〕を開くとき、その文の欄を見せる）。道具の帯のボタンを押したときは変えない
+  const pressed = useRef<PressedSpot | null>(null);
   const onPressStage = (e: PointerEvent) => {
     if ((e.target as Element | null)?.closest?.('button')) return;
-    figureSpot.current = null;
-    const fig = host.current?.querySelector<HTMLElement>('[data-block="kekka"] .p-fig');
-    const b = packFor(ctx.packs.pack.peek(), store.design.peek().orientation).blocks.kekka;
-    if (fig && b) figureSpot.current = pressedGroup(fig, b, e.clientX, e.clientY);
+    const poster = host.current?.querySelector<HTMLElement>('.poster');
+    pressed.current = poster ? pressedSpot(poster, packFor(ctx.packs.pack.peek(), store.design.peek().orientation), e.clientX, e.clientY) : null;
   };
 
   const common = {
@@ -316,11 +315,26 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
     // 作り直し 2: 「できること」の札・絵を置ける場所・ブロックの〔スタイル〕
     affordances: ctx.abilities.value,
     slotHints: ctx.slotHints.value,
-    onSlotPick: (slot: import('../../contracts/design.ts').SlotId) => (ctx.slotPicked.value = slot),
+    onSlotPick: (slot: import('../../contracts/design.ts').SlotId) => {
+      ctx.slotPicked.value = slot;
+      // 選ぶ窓は、イラストのタブが持っている（ほかのタブで〔入れ替え〕を押したとき）
+      ctx.board.value = null;
+      if (ctx.panel.peek() !== 'sushi') ctx.panel.value = 'sushi';
+    },
+    onSlotRemove: (slot: import('../../contracts/design.ts').SlotId) => {
+      if (!store.design.peek().slots[slot] || !assignSlot(ctx, slot, null)) return;
+      const entry = store.undoTarget.peek()?.id;
+      ctx.toast({
+        text: 'イラストを外しました',
+        tone: 'info',
+        ttl: 6000,
+        ...(entry ? { undoOf: entry, action: { label: '元に戻す', run: () => void (undoMine(store, entry) || ctx.toast({ text: undoFailText(store), tone: 'info', ttl: 3000 })) } } : {}),
+      });
+    },
     // 道具の帯の〔言葉で変える〕: 札を付けて、カウンターの欄にカーソルを入れる
     onAsk: (about: { block?: import('../../contracts/content.ts').BlockId; assetId?: string; label: string }) => ctx.askWith(about),
     // 道具の帯の〔文を直す〕: 右のパネルに編集を出す（タイトルは、いまポスターに出ている案）
-    onEditText: (block: import('../../contracts/content.ts').BlockId) => ctx.openText(block, undefined, block === 'kekka' ? figureSpot.current : null),
+    onEditText: (block: import('../../contracts/content.ts').BlockId) => ctx.openText(block, undefined, pressed.current?.block === block ? pressed.current : null),
     onBlockStyle: (block: import('../../contracts/content.ts').BlockId) => {
       ctx.styleBlock.value = block;
       ctx.panel.value = 'funiki';

@@ -29,7 +29,6 @@
 }
 .p-sc-i[data-o='yoko'] {
   --i-no: 214px;
-  --i-nofs: 262px;
   --i-voice: 64px;
   --i-vh: 1.26;
   --i-say: calc(72px * var(--i-sayfit, 1));
@@ -39,7 +38,6 @@
 }
 .p-sc-i[data-o='tate'] {
   --i-no: calc(192px + 12px * var(--i-tall));
-  --i-nofs: calc(236px + 60px * var(--i-tall));
   --i-voice: calc(56px + 2px * var(--i-tall));
   --i-say: calc(var(--i-say1, 72px) + 4px * var(--i-tall));
   --i-c-flow: 2;
@@ -252,13 +250,33 @@
   color: var(--sc-tone);
   font-family: var(--f-title);
   font-weight: var(--w-title);
-  font-size: calc(var(--i-nofs) * var(--cf));
-  line-height: 0.78;
+  /* 墨の高さ（--i-ink）から字の大きさを決める。行の箱は 0 にして、上下の文字の上に広がらないようにする */
+  --i-h: calc(var(--i-ink) * var(--cf));
+  --i-no-pad: 0px;
+  display: flex;
+  align-items: baseline;
+  height: calc(var(--i-h) * var(--fit) + var(--i-no-pad) * 2);
+  font-size: calc(var(--i-h) / var(--i-ink-em));
+  line-height: 0;
+  /* 書体の箱は、墨より大きい。となりの札や名前を押すじゃまをしない */
+  pointer-events: none;
   font-feature-settings: 'palt' 1;
   font-variant-numeric: lining-nums;
 }
+/* 数字の足（ベースライン）を、この柱の足にそろえる = 墨の頭が箱の上にそろう */
+.p-sc-i-no::before {
+  content: '';
+  flex: none;
+  width: 0;
+  height: calc(var(--i-h) * var(--fit) * var(--i-ink-up));
+}
 .p-sc-i-no > .p-fl {
-  text-box: trim-both cap alphabetic;
+  flex: 1 1 0;
+  min-width: 0;
+}
+/* 番号のぶんの高さは、文が短い行でもかならず取る（下の札にかからないように） */
+.p-sc-i-kind > .p-card-in {
+  min-height: calc((var(--i-ink) + 20px) * var(--cf));
 }
 .p-sc-i-kname {
   font-family: var(--f-heading);
@@ -280,7 +298,7 @@
   -webkit-text-stroke: 0.024em currentColor;
 }
 .poster[data-voice='marker'] .p-sc-i-kvoice .p-sc-v {
-  background: linear-gradient(180deg, transparent 58%, var(--mark) 58%, var(--mark) 90%, transparent 90%);
+  background: linear-gradient(var(--mark), var(--mark)) 0 85.294% / 100% 32% no-repeat;
 }
 .p-sc-i[data-o='yoko'] .p-sc-i-kvoice {
   margin: calc(6px * var(--cf)) 0 calc(8px * var(--cf));
@@ -474,12 +492,13 @@
 /* 色みの無い強調: ④ だけ、番号を白抜きに */
 .p-sc[data-comp='ichiran'][data-mono='1'] .p-sc-i-kind[data-tone='accent'] .p-sc-i-no {
   left: 0;
-  width: calc(var(--i-no) - 38px);
-  padding: 22px 14px;
+  --i-h: calc(var(--i-ink) * 0.8 * var(--cf));
+  --i-no-pad: 18px;
+  width: calc(var(--i-no) - 34px);
+  padding: var(--i-no-pad) 12px;
   background: var(--sc-tone);
   color: var(--sc-on-tone);
   text-align: center;
-  font-size: calc(var(--i-nofs) * 0.8 * var(--cf));
 }
 
 /* kappan: rule（コバルト）= いちばん上に太い罫 */
@@ -587,7 +606,7 @@
   gap: 28px;
 }
 .p-sc[data-comp='ichiran'][data-skin='fusen'] .p-sc-i-kvoice .p-sc-v {
-  background: linear-gradient(180deg, transparent 56%, var(--sc-marker) 56%, var(--sc-marker) 92%, transparent 92%);
+  background: linear-gradient(var(--sc-marker), var(--sc-marker)) 0 87.5% / 100% 36% no-repeat;
 }
 
 /* mado: 太い線と、ずらした影のある数字 */

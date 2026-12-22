@@ -60,7 +60,12 @@ export function tallNow(ctx: AppContextX): boolean {
 
 /** 履歴の文。店（store/lookLabel.ts）は「◯◯の形を変更」の形だけをそのまま通すので、形の名前は本人へのお知らせで言う */
 export const SHAPE_HISTORY = '図の形を変更';
-export const shapeToast = (skin: FigureSkin, portrait: boolean): string => `図の形を「${shapeName(skin, portrait)}」に変更しました`;
+/**
+ * 本人へのお知らせ。スタイルの形を選んだときは「戻しました」と言う。その形は「スタイルに合わせる」と同じ値で、
+ * 適用中の札もそちらに付くため（「◯◯に変更しました」では、札の場所と食いちがって見える）。
+ */
+export const shapeToast = (theme: ThemeTokens, skin: FigureSkin, portrait: boolean): string =>
+  skin === ownShape(theme) ? `図の形を、スタイルの形「${shapeName(skin, portrait)}」に戻しました` : `図の形を「${shapeName(skin, portrait)}」に変更しました`;
 
 /** 図の形だけがちがうか（言葉でリクエストの案・「部分ごと」で選んだもの。「図の形」で選んだのと同じ扱いにする） */
 export function shapeOnly(before: ThemeTokens, after: ThemeTokens): FigureSkin | null {
@@ -97,7 +102,7 @@ export function shapeItems(theme: ThemeTokens, portrait: boolean): ShapeItem[] {
   const list = SHAPE_ORDER.map((skin): ShapeItem => {
     const name = shapeName(skin, portrait);
     const key = `shape:${skin}`;
-    return { key, name, skin, applied: skin === now && skin !== own, same: skin === now, own: skin === own, pick: shapePick(theme, skin, key, `図の形：${name}`, shapeToast(skin, portrait)) };
+    return { key, name, skin, applied: skin === now && skin !== own, same: skin === now, own: skin === own, pick: shapePick(theme, skin, key, `図の形：${name}`, shapeToast(theme, skin, portrait)) };
   });
   const follow: ShapeItem = {
     key: 'shape:follow',

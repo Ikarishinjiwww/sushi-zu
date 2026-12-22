@@ -128,7 +128,7 @@ export function evaluateChecks({ metrics, source, titleDecided, fitPlan }: Check
     state: titleDecided ? 'ok' : 'warn',
     main: 'タイトルが決まっている',
     miss: MISS.title,
-    sub: titleDecided ? '決めたタイトルがポスターに表示されています' : 'ホストが「タイトル」のタブで、3つの案から決めます',
+    sub: titleDecided ? '決めたタイトルがポスターに表示されています' : 'ホストが「タイトル」のタブで決定します',
     panel: 'daimoku',
     go: 'タイトルを開く',
   });

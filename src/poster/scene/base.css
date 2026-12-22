@@ -634,7 +634,7 @@
   font-size: 0.72em;
 }
 .poster[data-voice='marker'] .p-sc[data-skin='kappan'] .p-sc-kvoice .p-sc-v {
-  background: linear-gradient(180deg, transparent 55%, var(--mark) 55%, var(--mark) 90%, transparent 90%);
+  background: linear-gradient(var(--mark), var(--mark)) 0 84.615% / 100% 35% no-repeat;
 }
 .p-sc[data-skin='kappan'] .p-sc-say[data-form='block'] {
   padding-top: 22px;
@@ -981,9 +981,15 @@
   background: linear-gradient(90deg, var(--sc-flow-a) 0%, var(--sc-flow-a) 45%, var(--sc-flow-b) 100%);
 }
 .p-sc-flowglow {
-  width: 140px;
-  height: 140px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 55%, transparent) 0%, transparent 68%);
+  /*
+   * 光は、ぼかした影だけで描く（透明へ変わるグラデーションは、PDF を見るソフトによって黒いしみになる）。
+   * 影は箱の下には描かれないので、見えない丸を 400px 左に置き、影だけを光の場所（140 × 140 のまんなか）に落とす
+   */
+  width: 72px;
+  height: 72px;
+  margin: 34px 0 0 -366px;
+  border-radius: 50%;
+  box-shadow: 400px 0 40px color-mix(in srgb, var(--accent) 69%, transparent);
 }
 .p-sc[data-skin='akari'] .p-sc-ftag {
   margin: -22px 0 0 24px;

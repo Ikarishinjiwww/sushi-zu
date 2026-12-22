@@ -466,9 +466,13 @@
   border-radius: 46% 54% 40% 60% / 4% 6% 5% 7%;
   transform: rotate(-0.8deg);
 }
+/*
+ * マーカー（ここと、下の強調・語り・題目・場面の図）は、1 色の面の大きさと位置で描く。透明へ変わるグラデーションは使わない:
+ * transparent は「透明な黒」なので、PDF では見る側のソフトによって、ふちに暗い線が出たり、ぜんぶ黒くなったりする
+ */
 .poster[data-heading='marker'] .p-h .p-fi {
   display: inline-block;
-  background-image: linear-gradient(180deg, transparent 54%, var(--mark) 54%, var(--mark) 90%, transparent 90%);
+  background: linear-gradient(var(--mark), var(--mark)) 0 84.375% / 100% 36% no-repeat;
 }
 
 /* 本文の項目 */
@@ -540,7 +544,7 @@
   -webkit-text-stroke: 0.036em currentColor;
 }
 .poster[data-thin-body='1'][data-heading='marker'] .p-text :is(.p-p, .p-pair-a, .p-pair-b) > span:not(:first-child) .p-b {
-  background-image: linear-gradient(180deg, transparent 60%, var(--mark) 60%, var(--mark) 92%, transparent 92%);
+  background: linear-gradient(var(--mark), var(--mark)) 0 88.235% / 100% 32% no-repeat;
 }
 /* つづいて 2 つの pair を左右に（広いブロックだけ。TextBlock.tsx が決める）。高さがちがっても上をそろえる */
 .p-pairs {
@@ -1216,7 +1220,7 @@
   display: inline-block;
   padding: 0 0.1em;
   margin: 0 -0.1em;
-  background-image: linear-gradient(180deg, transparent 50%, var(--mark) 50%, var(--mark) 92%, transparent 92%);
+  background: linear-gradient(var(--mark), var(--mark)) 0 86.207% / 100% 42% no-repeat;
 }
 /* 語り: テープ */
 .poster[data-voice='tape'] .p-voice-in {
@@ -1441,7 +1445,7 @@
 
 /* マーカー: 行ごとに、字の下半分のうしろへ太い線。文字の幅は変えない（1 行に収める測りがずれない） */
 .poster[data-title-style='marker'] .p-title .p-h1 .p-fi {
-  background-image: linear-gradient(180deg, transparent 60%, var(--title-mark) 60%, var(--title-mark) 90%, transparent 90%);
+  background: linear-gradient(var(--title-mark), var(--title-mark)) 0 85.714% / 100% 30% no-repeat;
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }
