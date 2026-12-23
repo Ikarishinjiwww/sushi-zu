@@ -31,16 +31,13 @@
   height: 28px;
   padding: 0 12px;
   border: 0;
-  border-radius: 16px 16px 0 0;
+  border-radius: 16px;
   background: transparent;
   color: var(--ui-ink-2);
   font: inherit;
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-}
-.sheet[data-open='false'] .handle {
-  border-radius: 16px;
 }
 .handle:hover {
   background: var(--ui-mist);
@@ -72,7 +69,11 @@
 .handleGo {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 3px;
+  /* 〔閉じる〕と〔開く〕で幅が変わらないように */
+  min-width: 72px;
+  box-sizing: border-box;
   height: 22px;
   padding: 0 8px 0 10px;
   border-radius: 8px;
@@ -83,6 +84,9 @@
 }
 .handle:hover .handleGo {
   box-shadow: inset 0 0 0 1.5px var(--ui-ink);
+}
+.handleGo svg {
+  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .up {
   transform: rotate(180deg);
@@ -112,23 +116,38 @@
   height: calc(var(--chat-h) - 28px);
   min-height: 0;
   overflow: hidden;
-  transition: height 0.18s ease;
+  /* 高さが動いているあいだ、中のやりとりの組み直しが外へ広がらないように */
+  contain: layout paint;
+  /* 高さだけが動く。開くときは、すっと出てゆっくり止まる */
+  transition: height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .sheet[data-open='false'] .body {
   height: 0;
   visibility: hidden;
   transition:
-    height 0.18s ease,
-    visibility 0s 0.18s;
+    height 0.22s cubic-bezier(0.4, 0, 0.2, 1),
+    visibility 0s 0.22s;
 }
+/* 中身の箱は、いつも開いたときの高さ（外の箱が窓のように開け閉めする）。
+   動いているあいだに高さが変わらないので、組み直しも、見ている場所のずれも起きない */
 .scroll {
   position: relative;
-  height: 100%;
+  height: calc(var(--chat-h) - 28px);
+  transition:
+    opacity 0.2s ease-out 0.04s,
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1) 0.04s;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   outline: none;
   scrollbar-width: thin;
+}
+.sheet[data-open='false'] .scroll {
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.1s ease-in,
+    transform 0s 0.22s;
 }
 .list {
   display: flex;
@@ -306,7 +325,10 @@
 
 @media (prefers-reduced-motion: reduce) {
   .body,
-  .sheet[data-open='false'] .body {
+  .sheet[data-open='false'] .body,
+  .scroll,
+  .sheet[data-open='false'] .scroll,
+  .handleGo svg {
     transition: none;
   }
 }

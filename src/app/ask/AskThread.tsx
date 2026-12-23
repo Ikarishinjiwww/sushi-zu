@@ -155,7 +155,7 @@ export function AskThread({ ctx, off, examples, onAdvice }: { ctx: AppContextX; 
     ro.observe(inner.current);
     ro.observe(box.current);
     return () => ro.disconnect();
-  }, [open]);
+  }, []);
   // 見せたいリクエストへ
   const focus = c.focus.value;
   useLayoutEffect(() => {
@@ -177,10 +177,8 @@ export function AskThread({ ctx, off, examples, onAdvice }: { ctx: AppContextX; 
         aria-expanded={open ? 'true' : 'false'}
         onClick={() => {
           if (open) c.open.value = false;
-          else {
-            stick.current = true;
-            openChat(ctx);
-          }
+          // 見ていた場所のまま開く（いちばん下に付いていたなら、閉じているあいだに届いた返事まで動いている）
+          else openChat(ctx);
         }}
         data-testid="ask-sheet-toggle"
       >
