@@ -4,7 +4,7 @@
 import { Button, Dialog } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { overflowAskOf } from './hoverPeek.ts';
-import { askDraft } from './AskDock.tsx';
+import { askDraft } from './draft.ts';
 
 export function OverflowAsk({ ctx }: { ctx: AppContextX }) {
   const q = overflowAskOf(ctx).value;

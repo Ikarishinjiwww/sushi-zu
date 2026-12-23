@@ -17,6 +17,7 @@ import type { CutoutMode } from '../../contracts/assets.ts';
 import { createCutoutSession, GENERIC_FAILURE, type CutoutSession } from '../../cutout/session.ts';
 import { Button, Confetti, Dialog, Icon, IconButton, ProgressDots, Segmented, Sheet, Slider, Spinner, TextField, countChars } from '../../ui/index.ts';
 import { CornerEditor } from './CornerEditor.tsx';
+import { HELPER_NAME } from '../../ui/helperName.ts';
 import { askOffReason } from '../ask/offReason.ts';
 import { StylePick } from '../ask/StylePick.tsx';
 import type { AppContextX } from '../context.ts';
@@ -565,7 +566,7 @@ export function CutoutSheet({ ctx, source = 'file', file, onClose }: CutoutSheet
   const nextMoves =
     done && send === 'arrived' && !phone ? (
       <>
-      <p class={s.doneText}>{finishOff ? `清書：${finishOff.text}` : '清書すると、きれいに描き直した案が届きます'}</p>
+      <p class={s.doneText}>{finishOff ? `清書：${finishOff.text}` : `清書すると、描き直した案がポスターの下の${HELPER_NAME}とのやりとりに出ます`}</p>
       <div class={s.doneMoves}>
         {!finishOff && <StylePick ctx={ctx as AppContextX} />}
         <Button

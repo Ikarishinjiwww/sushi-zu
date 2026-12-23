@@ -4,6 +4,7 @@
  */
 import { Sheet } from '../primitives/overlay.tsx';
 import { TAB_LINES } from '../composites/panel.tsx';
+import { HELPER_NAME } from '../helperName.ts';
 import type { StepView } from './types.ts';
 import s from './guide.module.css';
 
@@ -16,7 +17,7 @@ export const PROMISES: readonly string[] = [
 
 /** ポスターの上でできること・試し方 */
 export const HELP_HOW: readonly { name: string; line: string }[] = [
-  { name: '言葉でリクエスト', line: 'ポスターの下の欄に入力すると、案が届きます。「アドバイスをもらう」をクリックすると、今のポスターの気になる点が届きます' },
+  { name: `${HELPER_NAME}に頼む`, line: `ポスターの下の欄に入力すると、${HELPER_NAME}がその上のやりとりに案を出します。イラストは、そこからポスターへドラッグできます。「アドバイスをもらう」をクリックすると、今のポスターの気になる点が出ます` },
   { name: 'プレビュー', line: 'スタイルや案のカードにカーソルを合わせると、自分の画面だけで試せます。クリックすると、全員のポスターに反映されます' },
   { name: 'ブロックを動かす', line: 'ドラッグして動かします。ほかのブロックの上で離すと、入れ替わります' },
   { name: '幅と大きさを変える', line: '左右の端をドラッグすると幅が、角をドラッグすると文字の大きさが変わります' },

@@ -49,7 +49,7 @@ export interface AiRequest {
   /** たのんだ人の uid */
   by: string;
   at: number;
-  /** たのみごと（80字以内）。カードを選んだ続きのときは、そのカードの followText */
+  /** たのみごと（200字以内。改行あり）。カードを選んだ続きのときは、そのカードの followText */
   text: string;
   target: AiTarget;
   /** 前のたのみごとのカードを選んだ続きなら、その id と何番目か */
@@ -73,7 +73,33 @@ export interface AiRequest {
   error?: string;
 }
 
-export const REQUEST_TEXT_MAX = 80;
+/** リクエストの言葉の長さ。データベースの決まり（UTF-16 で 200）と同じ */
+export const REQUEST_TEXT_MAX = 200;
+
+/**
+ * リクエストの言葉を、送ってよい形にする: 改行は残す（空の行がつづくところは 1 行の空きに）・前後の空白を取る・
+ * 改行以外の制御文字は空白に・200 で切る（絵文字を割らない。数え方はデータベースと同じ UTF-16）。
+ */
+export function cleanRequestText(text: unknown, max: number = REQUEST_TEXT_MAX): string {
+  if (typeof text !== 'string') return '';
+  const t = text
+    .replace(/\r\n?/g, '\n')
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, ' ')
+    .replace(/[ \u3000]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+  let out = '';
+  for (const c of t) {
+    if (out.length + c.length > max) break;
+    out += c;
+  }
+  return out.trimEnd();
+}
+
+/** AiOptions.say の上限（言葉だけの返事 talk は長い） */
+export const SAY_MAX = 40;
+export const TALK_MAX = 300;
 
 export type AiCard =
   /**
@@ -95,7 +121,7 @@ export type AiCard =
 
 export interface AiOptions {
   reqId: string;
-  /** カードの上に出すひとこと（24字以内、常体）。「3つ描いてみた」など */
+  /** カードの上に出すひとこと（40字以内）。talk のときは、返事の本文 */
   say: string;
   cards: AiCard[];
   at: number;
@@ -103,6 +129,11 @@ export interface AiOptions {
   refused?: boolean;
   /** アドバイス（気になった点）の返事。カードに why が付く */
   advice?: boolean;
+  /**
+   * 言葉だけの返事（あいさつ・テスト・道具への質問・お礼など）。say が返事の本文。
+   * cards は、次に頼める例（kind: 'choice'）が 0〜3 枚。空でも、うまくいった返事。
+   */
+  talk?: boolean;
 }
 
 // ───────── ホストの中だけで使う（データベースには書かない） ─────────

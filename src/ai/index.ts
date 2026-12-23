@@ -30,7 +30,7 @@ import { PAINTER, READER } from './prompts.ts';
 import { listModels } from './services.ts';
 import { loadSampleRef } from './styles.ts';
 import { MOCK_KEY, cleanKey, makeLedger, makeVault, normalizeSettings } from './vault.ts';
-import { NOTE, firstNote, processRequest, sayPartial } from './work.ts';
+import { NOTE, firstNote, localTalk, processRequest, sayPartial } from './work.ts';
 import type { GateInfo, WorkContext } from './work.ts';
 
 export { repairColors } from './repair.ts';
@@ -306,7 +306,8 @@ export function createHelperHost(deps: HelperDeps): HelperHost {
         finishWith(r.id, { status: 'error', note: '', error: SAY.expired });
         continue;
       }
-      if (inflight.size >= tune.maxRequests) {
+      // その場で返せる言葉は、順番を待たせない
+      if (inflight.size >= tune.maxRequests && !localTalk(r)) {
         // 順番待ち（全員の画面に出る）。1 つに 1 回だけ書く
         if (!waitNoted.has(r.id) && r.note !== NOTE.waiting) {
           waitNoted.add(r.id);

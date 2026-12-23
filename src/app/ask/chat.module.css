@@ -1,0 +1,270 @@
+/* 大将とのやりとり: 入力欄の上に開くシート。カウンターと同じ白木の気配をごく控えめに */
+.sheet {
+  --chat-h: clamp(200px, 36vh, 360px);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 16px;
+  background: var(--ui-surface);
+  box-shadow:
+    0 0 0 1px rgba(42, 47, 69, 0.08),
+    0 -8px 22px -18px rgba(42, 47, 69, 0.4);
+}
+/* 低い窓（1093×614 など）では、ポスターに 200px 以上を残す */
+@media (max-height: 680px) {
+  .sheet {
+    --chat-h: 202px;
+  }
+}
+@media (max-height: 560px) {
+  .sheet {
+    --chat-h: 150px;
+  }
+}
+.handle {
+  position: relative;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 16px 16px 0 0;
+  background: transparent;
+  color: var(--ui-ink-2);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sheet[data-open='false'] .handle {
+  border-radius: 16px;
+}
+.handle:hover {
+  background: var(--ui-mist);
+  color: var(--ui-ink);
+}
+.handle:focus-visible,
+.advice:focus-visible {
+  outline: none;
+  box-shadow: var(--ui-focus-ring);
+}
+.grip {
+  position: absolute;
+  top: 5px;
+  left: 50%;
+  width: 36px;
+  height: 4px;
+  margin-left: -18px;
+  border-radius: 2px;
+  background: var(--ui-line-2);
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  margin-right: auto;
+  border-radius: 50%;
+  background: var(--ui-primary);
+}
+.handleGo {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.up {
+  transform: rotate(180deg);
+}
+/* 下に新しいものがある（あいさつを読んでいるあいだ・上へ動かしているあいだ） */
+.jump {
+  position: absolute;
+  right: 16px;
+  bottom: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-primary);
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: var(--ui-lift-2);
+}
+.body {
+  position: relative;
+  height: calc(var(--chat-h) - 28px);
+  min-height: 0;
+  overflow: hidden;
+  transition: height 0.18s ease;
+}
+.sheet[data-open='false'] .body {
+  height: 0;
+  visibility: hidden;
+  transition:
+    height 0.18s ease,
+    visibility 0s 0.18s;
+}
+.scroll {
+  position: relative;
+  height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+  scrollbar-width: thin;
+}
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 14px 8px;
+}
+.turn {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* 頼んだ人（右） */
+.said {
+  align-self: flex-end;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  max-width: min(76%, 560px);
+}
+.saidWho {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.ago {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ui-ink-3);
+}
+.saidText {
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 14px 4px 14px 14px;
+  background: var(--ui-mist);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.said[data-mine] .saidText {
+  background: var(--dock-cream);
+  box-shadow: inset 0 0 0 1px rgba(201, 166, 118, 0.45);
+}
+.about {
+  display: block;
+  margin-bottom: 2px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+
+/* 大将（左） */
+.reply {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+}
+.face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 12px;
+  background: var(--dock-cream);
+}
+.replyBody {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+.name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ui-ink-2);
+}
+.bubble {
+  align-self: flex-start;
+  max-width: 640px;
+  margin: 0;
+  padding: 7px 12px;
+  border-radius: 4px 14px 14px 14px;
+  background: var(--ui-ink);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.55;
+}
+.starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.advice {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-ink);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@container dock (max-width: 760px) {
+  /* せまいときは、例の札に重ならないように上へ */
+  .jump {
+    top: 2px;
+    right: 14px;
+    bottom: auto;
+  }
+  .list {
+    gap: 10px;
+    padding: 0 12px 8px;
+  }
+  .replyBody {
+    gap: 4px;
+  }
+  .name {
+    line-height: 15px;
+  }
+  .bubble {
+    padding: 4px 10px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .body,
+  .sheet[data-open='false'] .body {
+    transition: none;
+  }
+}

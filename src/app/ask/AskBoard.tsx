@@ -1,17 +1,9 @@
 /**
- * ボード（AskBoard）— リクエスト 1 件の、進みぐあいと案。右のパネルに、タブの中身のかわりに出る（置くのは役 P。ctx.board が null でないとき）。
- *
- *   ← ◯◯に戻る
- *   だれが・何を（アドバイスのときは「アドバイス」）
- *   進みぐあい（出た言葉を上から積む。終わったものに ✓、いまのものは動く点）
- *   say（店のキャラクターの声）
- *   カード（横長: 左に小さなポスター 128px、右に名前・ひとこと。折り返して切らない）
- *     theme・arrange … カーソルを合わせる = プレビュー（大きいままのポスターで）、クリック = 全員に反映
- *     image          … 3 つ横並び。クリック = ポスターに置く（引いて置くこともできる）
- *     choice         … 幅いっぱいの文字のカード。クリック = そのリクエストし直す
- *     アドバイス     … 理由（why）が先。キャラクターの声で切らずに → その下に絵・名前・ひとこと
- *   はじめの 2 回だけ、使い方の 1 行
- *   これまでのリクエスト（ほかの人のものも。押すと、そのボードに）
+ * リクエスト 1 件の返事の中身（進みぐあい・ひとこと・案のカード）。ポスターの下のやりとり（AskThread）が、大将の返事として並べる。
+ *   theme・arrange … カーソルを合わせる = プレビュー（自分の画面だけ）、クリック = 全員に反映
+ *   image          … クリック = ポスターに置く。引いて、ポスターや図の置き場に直接落とせる（イラストの一覧と同じ引き方）
+ *   choice         … クリック = その内容でリクエストし直す
+ *   アドバイス     … 理由（why）が先 → その下に絵・名前・ひとこと
  */
 import { useComputed } from '@preact/signals';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -21,18 +13,20 @@ import type { AssetMeta } from '../../contracts/assets.ts';
 import type { DesignState } from '../../contracts/design.ts';
 import { figureSkinOf } from '../../contracts/design.ts';
 import { PART_NAMES, partNameOf } from '../../contracts/poster.ts';
-import { SHAPE_NAMES, sceneNow, shapeName, shapeOnly, shapePick, shapeToast, tallNow } from '../look/figureShape.tsx';
+import { SHAPE_NAMES, shapeName, shapeOnly, shapePick, shapeToast, tallNow } from '../look/figureShape.tsx';
 import type { Member } from '../../contracts/room.ts';
-import { Avatar, Button, DRAG_ASSET, DRAG_OPTION, Icon, LikeButton, MiniSheet, Spinner, Sushi, cx } from '../../ui/index.ts';
+import { Button, Icon, LikeButton, MiniSheet, Spinner, Sushi, cx } from '../../ui/index.ts';
 import { drawingProgress } from '../../ai/work.ts';
 import type { AppContextX } from '../context.ts';
+import { beginAssetDrag, shouldSwallowClick } from '../lane/drag.ts';
 import { sameTokens } from '../parts/draft.ts';
 import { applyArrange, arrangeFromCard, arrangePatch, isArrangeApplied, peekArrange } from './arrange.ts';
 import { applyPick, confirmOverflow, markClicked, peekHandlers, peekKeyOf } from './hoverPeek.ts';
-import { cardCount, friendlyError, lookFromCard, optionLikeId, viewOf, WORDS, type RequestView } from './logic.ts';
+import { friendlyError, isTalk, lookFromCard, optionLikeId, viewOf, WORDS, type RequestView } from './logic.ts';
 import type { LookPick } from './look.ts';
 import { fittingKey } from './look.ts';
 import { ThemeSketch, ThumbOrSketch, sketchBoxes, thumbDesign, useThumb, useVisible } from './preview.tsx';
+import { askDraft } from './draft.ts';
 import { sentHere } from './sent.ts';
 import { swapTarget, applyImage } from './swap.ts';
 import s from './board.module.css';
@@ -91,31 +85,13 @@ export function words(req: AiRequest, assets: readonly AssetMeta[]): string {
   return req.text ? `「${req.text}」` : WORDS.omakase;
 }
 
-function aboutText(req: AiRequest, scene: boolean): string | null {
+export function aboutText(req: AiRequest, scene: boolean): string | null {
   const a = req.about;
   if (a?.part && PART_NAMES[a.part]) return `${partNameOf(a.part, scene)}について`;
   if (a?.block) return 'ブロックについて';
   if (a?.assetId) return 'このイラストについて';
   if (a?.card) return '前の案をもとにリクエスト';
   return null;
-}
-
-/** 1 行の短い状態（「3つの案」「案を3つ考えています…」） */
-export function summaryOf(view: RequestView): string {
-  switch (view.state) {
-    case 'working':
-      return view.note;
-    case 'paused':
-      return '途中で止まっています';
-    case 'error':
-      return 'うまくいきませんでした';
-    case 'arriving':
-      return WORDS.arriving;
-    case 'refused':
-      return '代わりの案';
-    case 'done':
-      return view.options.advice ? `気になった点が${cardCount(view.options)}つ` : `${cardCount(view.options)}つの案`;
-  }
 }
 
 /** 進みぐあいの言葉を、出た順に覚える（この画面だけ。読みこみ直すと、いまの言葉だけになる） */
@@ -132,51 +108,9 @@ function notesOf(reqId: string, now: string | null): string[] {
   return list.slice(-5);
 }
 
-// ───── 本体 ─────
-
-export function AskBoard({ ctx, backLabel, onBack }: { ctx: AppContextX; backLabel: string; onBack: () => void }) {
-  const { store } = ctx;
-  const b = ctx.board.value;
-  const all = useComputed(() =>
-    (store.requests.value ?? [])
-      .filter((r) => !!r && typeof r.id === 'string')
-      .slice()
-      .sort((a, c) => (c.at ?? 0) - (a.at ?? 0) || (a.id < c.id ? 1 : -1)),
-  ).value;
-  const req = b && b !== 'list' ? all.find((r) => r.id === b.reqId) ?? null : null;
-  const others = all.filter((r) => r.id !== req?.id).slice(0, 20);
-  // 使い方の 1 行は、はじめの 2 回だけ
-  const [hint] = useState(() => {
-    const n = Number(readLocal('sushi:board-hint') ?? '0') || 0;
-    writeLocal('sushi:board-hint', String(n + 1));
-    return n < 2;
-  });
-  return (
-    <aside class={s.board} aria-label="リクエストの案" data-testid="ask-board">
-      <div class={s.top}>
-        <button type="button" class={s.back} onClick={onBack} data-testid="board-back">
-          <Icon name="chevronLeft" size={16} stroke={2.4} />
-          {backLabel}
-        </button>
-      </div>
-      <div class={s.scroll} tabIndex={-1}>
-        {req ? <Request ctx={ctx} req={req} hint={hint} /> : b !== 'list' && <p class={s.gone}>このリクエストは見つかりませんでした</p>}
-        {others.length > 0 && (
-          <section class={s.history} data-testid="board-history">
-            <h3 class={s.histTitle}>これまでのリクエスト</h3>
-            {others.map((r) => (
-              <HistoryRow ctx={ctx} req={r} />
-            ))}
-          </section>
-        )}
-      </div>
-    </aside>
-  );
-}
-
 /** リクエストした人が、もうルームにいないとき */
-const GONE = '退室した人';
-function Gone() {
+export const GONE = '退室した人';
+export function Gone() {
   return (
     <span class={s.dot} aria-hidden="true">
       <Icon name="people" size={13} />
@@ -184,31 +118,12 @@ function Gone() {
   );
 }
 
-function HistoryRow({ ctx, req }: { ctx: AppContextX; req: AiRequest }) {
-  const { store } = ctx;
-  const m = store.members.value.find((x) => x.uid === req.by);
-  const view = viewOf(req, store.options.value[req.id], store.helperAlive.value);
-  return (
-    <button type="button" class={s.histRow} onClick={() => (ctx.board.value = { reqId: req.id })} data-testid="board-history-row">
-      {m ? <Avatar kind={m.avatar} name={m.name} size={22} ring={false} /> : <Gone />}
-      <span class={s.histWords}>
-        {!m && <span class={s.histGone}>{GONE}</span>}
-        {words(req, store.assets.value)}
-      </span>
-      <span class={s.histState}>{summaryOf(view)}</span>
-      <span class={s.histAgo}>{ago(store.now(), req.at)}</span>
-    </button>
-  );
-}
-
-function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: boolean }) {
+/** 大将の返事（進みぐあい → 届いた案、または、うまくいかなかったときの一言） */
+export function Reply({ ctx, req }: { ctx: AppContextX; req: AiRequest }) {
   const { store } = ctx;
   const options = store.options.value[req.id];
   const alive = store.helperAlive.value;
   const view = viewOf(req, options, alive);
-  const m = store.members.value.find((x) => x.uid === req.by) ?? null;
-  const name = req.by === store.uid ? 'あなた' : m?.name ?? GONE;
-  const about = aboutText(req, sceneNow(ctx));
   const canAsk = !!store.me.value && alive;
   const working = view.state === 'working';
   const seen = notesOf(req.id, working ? view.note : null);
@@ -234,15 +149,7 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
     ctx.board.value = { reqId: id };
   };
   return (
-    <section class={s.req} data-req={req.id} data-state={view.state} data-testid="ask-request">
-      <p class={s.who}>
-        {m ? <Avatar kind={m.avatar} name={m.name} size={24} ring={false} /> : <Gone />}
-        <span>{name}</span>
-        <span class={s.ago}>{ago(store.now(), req.at)}</span>
-      </p>
-      <h2 class={s.words}>{words(req, store.assets.value)}</h2>
-      {about && <p class={s.about}>{about}</p>}
-
+    <div class={s.req} data-state={view.state} data-testid="ask-reply">
       {/* 進みぐあい: 出た言葉を上から積む */}
       {showSteps && (
         <ol class={cx(s.steps, folding && s.stepsFold)} aria-live="polite" data-testid="ask-working">
@@ -282,12 +189,37 @@ function Request({ ctx, req, hint }: { ctx: AppContextX; req: AiRequest; hint: b
           )}
         </div>
       )}
-      {finished && <Done ctx={ctx} req={req} options={(view as Extract<RequestView, { state: 'done' | 'refused' }>).options} refused={view.state === 'refused'} hint={hint} />}
-    </section>
+      {finished && <Done ctx={ctx} req={req} options={(view as Extract<RequestView, { state: 'done' | 'refused' }>).options} refused={view.state === 'refused'} />}
+    </div>
   );
 }
 
-function Done({ ctx, req, options, refused, hint }: { ctx: AppContextX; req: AiRequest; options: AiOptions; refused: boolean; hint: boolean }) {
+/** 札に出す言葉: 短ければ、入る言葉そのもの。長ければ短い名前 */
+const CHIP_MAX = 26;
+const chipLabel = (label: string, follow: string): string => (Array.from(follow).length <= CHIP_MAX ? follow : label);
+
+function Done({ ctx, req, options, refused }: { ctx: AppContextX; req: AiRequest; options: AiOptions; refused: boolean }) {
+  if (isTalk(options)) {
+    const chips = options.cards.filter((c): c is Extract<AiCard, { kind: 'choice' }> => c.kind === 'choice');
+    return (
+      <div class={s.done} data-testid="ask-talk">
+        <p class={s.say}>
+          <span class={s.sayText}>{options.say}</span>
+        </p>
+        {chips.length > 0 && <TalkChips items={chips.map((c) => ({ label: chipLabel(c.label, c.followText), text: c.followText }))} onPick={(t) => askDraft(ctx, t)} />}
+      </div>
+    );
+  }
+  return <Cards ctx={ctx} req={req} options={options} refused={refused} />;
+}
+
+function Cards({ ctx, req, options, refused }: { ctx: AppContextX; req: AiRequest; options: AiOptions; refused: boolean }) {
+  // 使い方の 1 行は、はじめの 2 回だけ
+  const [hint] = useState(() => {
+    const n = Number(readLocal('sushi:board-hint') ?? '0') || 0;
+    writeLocal('sushi:board-hint', String(n + 1));
+    return n < 2;
+  });
   const cards = options.cards.slice(0, 4);
   const images = cards.filter((c) => c.kind === 'image');
   const say = noStop(options.say || (refused ? '' : 'できました'));
@@ -309,9 +241,6 @@ function Done({ ctx, req, options, refused, hint }: { ctx: AppContextX; req: AiR
     <div class={s.done} data-testid="ask-done">
       {(say || refused) && (
         <p class={s.say}>
-          <span class={s.sayFace} aria-hidden="true">
-            <Sushi kind="maguro" size={24} />
-          </span>
           <span class={s.sayText}>
             {say}
             {refused && (options.cards.length > 0 ? `${say ? '。' : ''}代わりに、次のことができます` : '')}
@@ -319,7 +248,7 @@ function Done({ ctx, req, options, refused, hint }: { ctx: AppContextX; req: AiR
         </p>
       )}
       {images.length > 0 && (
-        <div class={s.pics}>
+        <div class={s.pics} data-cards>
           {cards.map((c, i) => (c.kind === 'image' ? <ImageCard ctx={ctx} req={req} options={options} card={c} index={i} /> : null))}
         </div>
       )}
@@ -328,7 +257,7 @@ function Done({ ctx, req, options, refused, hint }: { ctx: AppContextX; req: AiR
           ほかの画風でも見る
         </button>
       )}
-      <div class={s.cards}>
+      <div class={s.cards} data-cards={images.length < cards.length ? '' : undefined}>
         {cards.map((c, i) =>
           c.kind === 'theme' ? (
             <ThemeCard ctx={ctx} req={req} card={c} index={i} />
@@ -340,6 +269,19 @@ function Done({ ctx, req, options, refused, hint }: { ctx: AppContextX; req: AiR
         )}
       </div>
       {hintText && <p class={s.hint}>{hintText}</p>}
+    </div>
+  );
+}
+
+/** 小さな札（押すと、欄に言葉が入るだけ。送らない） */
+export function TalkChips({ items, onPick }: { items: { label: string; text: string }[]; onPick: (text: string) => void }) {
+  return (
+    <div class={s.chips}>
+      {items.map((x) => (
+        <button type="button" class={s.chip} onClick={() => onPick(x.text)} data-testid="talk-chip">
+          {x.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -540,14 +482,6 @@ function ArrangeCard({ ctx, req, card, index }: { ctx: AppContextX; req: AiReque
   );
 }
 
-function setDrag(e: DragEvent, entries: [string, string][], text: string) {
-  const dt = e.dataTransfer;
-  if (!dt) return;
-  for (const [k, v] of entries) dt.setData(k, v);
-  dt.setData('text/plain', text);
-  dt.effectAllowed = 'copy';
-}
-
 function ImageCard({ ctx, req, options, card, index }: { ctx: AppContextX; req: AiRequest; options: AiOptions; card: Extract<AiCard, { kind: 'image' }>; index: number }) {
   const { store } = ctx;
   const src = store.assetSrc(card.assetId).value;
@@ -557,18 +491,12 @@ function ImageCard({ ctx, req, options, card, index }: { ctx: AppContextX; req: 
       <button
         type="button"
         class={s.picHit}
-        draggable
-        onDragStart={(e) =>
-          setDrag(
-            e as unknown as DragEvent,
-            [
-              [DRAG_ASSET, card.assetId],
-              [DRAG_OPTION, `${req.id}:${index}`],
-            ],
-            card.label,
-          )
-        }
+        // イラストの一覧と同じ引き方（舞台・図の置き場・入力欄に落とせる）。画像そのもののドラッグは止める
+        onPointerDown={(e) => src && beginAssetDrag(e as unknown as PointerEvent, { ctx, assetId: card.assetId, thumb: src, label: card.label, el: e.currentTarget as HTMLElement, scrollAxis: 'y' })}
+        onDragStart={(e) => e.preventDefault()}
         onClick={() => {
+          // 引いて落とした直後のクリックでは置かない
+          if (shouldSwallowClick()) return;
           const r = applyImage(ctx, req, options, card.assetId);
           if (r === 'placed') ctx.toast({ text: `「${card.label}」をポスターに置きました。ドラッグで動かせます`, tone: 'info', ttl: 4000 });
           else if (r === 'swapped') ctx.toast({ text: `イラストを「${card.label}」に入れ替えました`, tone: 'info', ttl: 4000 });

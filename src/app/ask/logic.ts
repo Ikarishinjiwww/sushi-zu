@@ -34,6 +34,9 @@ export function requestsFor(list: readonly AiRequest[], target: AiTarget, filter
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
 }
 
+/** 言葉だけの返事（あいさつ・質問への答えなど）か。cards は空のことがある */
+export const isTalk = (o: AiOptions): boolean => o.talk === true;
+
 /** 1 件のたのみごとが、いまどう見えるか */
 export type RequestView =
   | { state: 'working'; note: string }
@@ -62,8 +65,8 @@ export function viewOf(req: AiRequest, options: AiOptions | undefined, helperAli
     if (!options || !Array.isArray(options.cards)) return { state: 'arriving' };
     return options.refused ? { state: 'refused', options } : { state: 'done', options };
   }
-  // 案が先に届いていたら、それを出す（状態の書きこみが遅れることがある）
-  if (options && Array.isArray(options.cards) && options.cards.length > 0) return options.refused ? { state: 'refused', options } : { state: 'done', options };
+  // 案が先に届いていたら、それを出す（状態の書きこみが遅れることがある）。言葉だけの返事は、カードが無くても返事
+  if (options && Array.isArray(options.cards) && (options.cards.length > 0 || isTalk(options))) return options.refused ? { state: 'refused', options } : { state: 'done', options };
   if (!helperAlive) return { state: 'paused' };
   const note = typeof req.note === 'string' && req.note.trim() ? req.note.trim().slice(0, 40) : req.status === 'queued' ? WORDS.queued : WORDS.working;
   return { state: 'working', note };

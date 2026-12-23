@@ -1,92 +1,17 @@
-/* ボード（右のパネル）。カウンターと同じ気配（白木の色・クリーム・まぐろ）をごく控えめに */
-.board {
-  --dock-wood: #e4c99f;
-  --dock-cream: #fff6e8;
-  container-type: size;
-  container-name: panel;
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  min-height: 0;
-  background: var(--ui-panel, #fff);
-  font-family: var(--ui-font);
-  color: var(--ui-ink);
-}
-.top {
-  flex: none;
-  padding: 12px 16px 6px;
-}
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 12px 0 8px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--ui-mist);
-  color: var(--ui-ink);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.back:hover {
-  background: var(--ui-surface-sunk);
-}
-.back:focus-visible,
+/* 大将の返事の中身（進みぐあい・ひとこと・案のカード）。並べる側は chat.module.css */
 .row:focus-visible,
 .choice:focus-visible,
 .picHit:focus-visible,
 .base:focus-visible,
-.histRow:focus-visible {
+.chip:focus-visible {
   outline: none;
   box-shadow: var(--ui-focus-ring);
-}
-.scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 4px 16px 20px;
-  outline: none;
 }
 
 .req {
   display: flex;
   flex-direction: column;
   gap: 8px;
-}
-.who {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 4px 0 0;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--ui-ink-2);
-}
-.ago {
-  margin-left: auto;
-  font-size: 11.5px;
-  font-weight: 400;
-  color: var(--ui-ink-3);
-}
-.words {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 800;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.about {
-  align-self: flex-start;
-  margin: 0;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: var(--dock-cream);
-  box-shadow: inset 0 0 0 1px var(--dock-wood);
-  font-size: 12px;
-  font-weight: 700;
 }
 .dot {
   width: 24px;
@@ -182,23 +107,13 @@
 .done {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-top: 4px;
+  gap: 7px;
 }
 .say {
   display: flex;
   align-items: flex-start;
   gap: 8px;
   margin: 0;
-}
-.sayFace {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  border-radius: 12px;
-  background: var(--dock-cream);
 }
 .sayText {
   position: relative;
@@ -208,12 +123,15 @@
   color: #fff;
   font-size: 13px;
   font-weight: 700;
-  line-height: 1.5;
+  line-height: 1.55;
+  white-space: pre-wrap;
 }
 
+/* 3 つを横に並べる（4 つ目があれば 4 列） */
 .cards {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 8px;
 }
 .cards:empty {
@@ -386,35 +304,49 @@
 
 /* 絵: 3 つ横並び */
 .pics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
 }
 .picCard {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  min-width: 0;
+  gap: 2px;
+  width: 112px;
 }
 .picCard .extras {
   justify-content: flex-end;
 }
-/* 絵のカードは幅がせまいので、絵の上に重ねる（言葉の切れ目で 2 行に） */
+/* 〔これをもとに〕は、絵の下のほうに重ねる（上を押さえて引けるように。言葉の切れ目で 2 行に） */
 .picCard {
   position: relative;
 }
 .picCard .base {
   position: absolute;
-  top: 5px;
-  left: 5px;
-  right: 5px;
+  bottom: 32px;
+  left: 4px;
+  right: 4px;
   height: auto;
-  padding: 5px 4px;
-  border-radius: 8px;
+  padding: 3px 4px;
+  border-radius: 7px;
   background: var(--ui-ink);
   color: #fff;
-  font-size: 11px;
-  line-height: 1.35;
+  font-size: 10.5px;
+  line-height: 1.3;
+}
+/* ♡は、名前と同じ行の右に（1 段ぶんの高さを取らない） */
+.picCard .extras > :last-child {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+}
+.picCard .picName {
+  min-height: 26px;
+  padding-right: 34px;
+  line-height: 26px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .card .base {
   padding: 0 7px;
@@ -434,7 +366,8 @@
   color: inherit;
   font: inherit;
   text-align: left;
-  cursor: pointer;
+  cursor: grab;
+  touch-action: pan-y;
 }
 .pic {
   display: block;
@@ -506,70 +439,11 @@
 }
 
 .hint {
-  margin: 2px 0 0;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ui-ink-3);
-}
-.gone {
-  font-size: 13px;
-  color: var(--ui-ink-3);
-}
-
-/* これまでのリクエスト */
-.history {
-  margin-top: 20px;
-  padding-top: 14px;
-  border-top: 1px solid var(--ui-hair);
-}
-.histTitle {
-  margin: 0 0 6px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--ui-ink-2);
-}
-.histRow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 40px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 10px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.histRow:hover {
-  background: var(--ui-mist);
-}
-.histWords {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  font-size: 13px;
-  font-weight: 700;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.histState {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
+  margin: 0;
   font-size: 11.5px;
-  color: var(--ui-ink-2);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.histAgo {
-  flex: none;
-  font-size: 11px;
+  line-height: 1.4;
   color: var(--ui-ink-3);
 }
-
 @media (prefers-reduced-motion: reduce) {
   .card,
   .stepsFold,
@@ -608,10 +482,54 @@
   font-size: 12px;
   color: var(--ui-ink-2);
 }
-.histGone {
-  display: block;
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.3;
-  color: var(--ui-ink-3);
+
+/* 小さな札（押すと欄に入る） */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.chip {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1px var(--ui-line-2);
+  color: var(--ui-ink);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.chip:hover {
+  background: var(--dock-cream);
+  box-shadow: inset 0 0 0 1px var(--dock-wood-deep);
+}
+
+/* せまいとき（1093 の窓など）: 小さなポスターを小さく。〔これをもとにリクエスト〕は、のせたときだけ上に重なる */
+@container dock (max-width: 760px) {
+  .thumbWrap {
+    width: 78px;
+  }
+  .row {
+    gap: 7px;
+  }
+  .name {
+    font-size: 12.5px;
+  }
+  .sub {
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .tag {
+    display: none;
+  }
+  /* 低い窓でも、返事（ひとこと + カードの列）が 1 度に見える高さに */
+  .picCard {
+    width: 76px;
+  }
+  .row .text {
+    padding-bottom: 24px;
+  }
 }
