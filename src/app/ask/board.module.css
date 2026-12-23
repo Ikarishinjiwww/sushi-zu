@@ -616,3 +616,77 @@
     }
   }
 }
+
+/* 低い窓のアドバイス（理由の帯が付いたカード）: ひとことと 3 枚が、シートに丸ごと入る詰め方。
+   理由は 2 行・名前とひとことは 1 行ずつ。♡は右はしに場所を空けて置く */
+@media (max-height: 660px) {
+  .sayText {
+    padding: 4px 11px;
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .card:has(> .why) {
+    gap: 4px;
+    padding: 5px;
+  }
+  .card > .why {
+    gap: 5px;
+    min-height: 38px;
+    box-sizing: border-box;
+    align-items: center;
+    padding: 3px 7px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.32;
+  }
+  .card > .why > span:last-child {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .card:has(> .why) .row {
+    gap: 7px;
+  }
+  .card:has(> .why) .thumbWrap {
+    width: 62px;
+  }
+  .card:has(> .why) .text {
+    gap: 1px;
+    padding: 0;
+  }
+  .card:has(> .why) .row .text {
+    padding: 0 52px 0 0;
+  }
+  .card:has(> .why) .tag {
+    display: none;
+  }
+  .card:has(> .why) .name {
+    overflow: hidden;
+    font-size: 12.5px;
+    line-height: 1.35;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  .card:has(> .why) .sub {
+    display: block;
+    font-size: 11px;
+    line-height: 1.35;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  /* 〔この内容でリクエスト〕は、いつも下の行に見せる */
+  .card:has(> .why) .choice {
+    flex-direction: column;
+    gap: 1px;
+    padding: 0 2px;
+  }
+  .card:has(> .why) .choice .text {
+    flex: none;
+    width: 100%;
+  }
+  .card:has(> .why) .choiceGo {
+    font-size: 11.5px;
+    line-height: 1.3;
+  }
+}
