@@ -502,10 +502,13 @@ export function createAppContext(opts: { store: RoomStore; packs: PackStore; lin
   // 部屋にリクエストが 1 件も無いとき、1 回だけアドバイスを自動で送る。
   // ホストメニューが開いている間は送らない（キーのあとに本番の文章を読み込むので、閉じてから、その文章で書いてもらう）。
   // 最初の同期の直後は、まだ届いていないリクエストがあるかもしれないので、少し待ってからもう一度見る（読みこみ直しで 2 回送らない）
+  // 入ったときの自動のアドバイスは止めてある（ホストが送っていない言葉が、やりとりに出てしまうため）。戻すときは true
+  const AUTO_FIRST_ADVICE: boolean = false;
   let autoAdviceTimer: ReturnType<typeof setTimeout> | null = null;
   const autoKey = `sushi:auto-advice:${store.roomId}`;
   disposers.push(
     effect(() => {
+      if (!AUTO_FIRST_ADVICE) return;
       const h = helperSig.value;
       const ready = !!h && h.state.value === 'ready' && store.phase.value === 'ready' && store.isHost.value && !!store.me.value && !hostDrawer.value;
       if (!ready || autoAdviceTimer) return;

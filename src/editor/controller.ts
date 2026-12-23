@@ -405,6 +405,7 @@ export function createController(getProps: () => PosterEditorProps) {
     if (settleTimer) clearTimeout(settleTimer);
     settleTimer = null;
     moving = false;
+    following = false;
     // 舞台の左上が画素の途中にあるときも、画面の画素にそろえる（層の文字がにじまない）
     const at = snapView({ s: v.s, tx: v.tx + rect.left, ty: v.ty + rect.top }, typeof devicePixelRatio === 'number' && devicePixelRatio > 0 ? devicePixelRatio : 1);
     const next = { s: v.s, tx: at.tx - rect.left, ty: at.ty - rect.top };
@@ -430,6 +431,8 @@ export function createController(getProps: () => PosterEditorProps) {
   const SETTLE_MS = 130;
   let base: View = view.peek();
   let moving = false;
+  /** 舞台の大きさが変わるのに、自動でついていっている途中（fitLive）。止まったら、fit() で収めて描き直す */
+  let following = false;
   let settleTimer: ReturnType<typeof setTimeout> | null = null;
   /** 重ねている印（枠・札・帯）を描いた見え方。動いているあいだは古いまま（描き直さない）。止まったら追いつく */
   const shown = signal<View>(view.peek());
@@ -443,7 +446,10 @@ export function createController(getProps: () => PosterEditorProps) {
   const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
   /** 動いている途中の見え方を当てる。1 コマに 1 回だけ呼ぶ */
   function putLive(v: View) {
-    const next = constrain(v);
+    following = false;
+    moveLive(constrain(v), true);
+  }
+  function moveLive(next: View, user: boolean) {
     const cur = view.peek();
     if (next.s === cur.s && next.tx === cur.tx && next.ty === cur.ty) return;
     if (!moving) {
@@ -455,7 +461,7 @@ export function createController(getProps: () => PosterEditorProps) {
       const r = b ? metrics.peek()?.blocks[b] : null;
       liveBox = st ? boxOf(st) : r ? { cx: r.x + r.w / 2, cy: r.y + r.h / 2, w: r.w, h: r.h, rot: 0 } : null;
     }
-    userMoved = true;
+    if (user) userMoved = true;
     markBusy();
     view.value = next;
     if (settleTimer) clearTimeout(settleTimer);
@@ -468,7 +474,13 @@ export function createController(getProps: () => PosterEditorProps) {
       settleTimer = setTimeout(settle, SETTLE_MS);
       return;
     }
-    putView(view.peek());
+    if (following) {
+      // 舞台の大きさが落ち着いた: いまの大きさで収めて、描き直す（止まった形は、いつも fit() と同じ）
+      refreshRect();
+      fit();
+    }
+    // ふつうの止まり方。大きさが 0 で収められなかったときも、ここで動きを終える
+    if (moving) putView(view.peek());
     // 止まったところで、ポインタの下のものを見直す
     schedule();
   }
@@ -666,12 +678,7 @@ export function createController(getProps: () => PosterEditorProps) {
       putView(clampPan(centeredView(size, sheet.peek(), dist), size, sheet.peek()));
       return;
     }
-    // 向きが変わって、新しい向きの測りものがまだ来ていないときは、古いはみ出しを使わない
-    const over = autoFit.stale ? 0 : (metrics.peek()?.overflowY ?? 0);
-    // 〔使い方〕のあいだは、はみ出した先まで全部見せる（説明の線の先が、画面の外に出ないように）
-    const extra = affordSig.peek() && over > 0 ? over + 160 : fitExtra(over, sheet.peek().h);
-    autoFit.fitted(extra);
-    const to = fitView(size, sheet.peek(), extra, { bottom: stageReserve(), top: stageReserve('top') });
+    const to = fitTarget(size);
     if (!smooth) {
       putView(to);
       return;
@@ -681,6 +688,35 @@ export function createController(getProps: () => PosterEditorProps) {
       putView(to);
       userMoved = false;
     });
+  }
+  /** 収める先（紙ぜんたい + いまのはみ出し）。使ったはみ出しのぶんは autoFit に知らせる */
+  function fitTarget(size: Size): View {
+    // 向きが変わって、新しい向きの測りものがまだ来ていないときは、古いはみ出しを使わない
+    const over = autoFit.stale ? 0 : (metrics.peek()?.overflowY ?? 0);
+    // 〔使い方〕のあいだは、はみ出した先まで全部見せる（説明の線の先が、画面の外に出ないように）
+    const extra = affordSig.peek() && over > 0 ? over + 160 : fitExtra(over, sheet.peek().h);
+    autoFit.fitted(extra);
+    return fitView(size, sheet.peek(), extra, { bottom: stageReserve(), top: stageReserve('top') });
+  }
+  /**
+   * 舞台の大きさが続けて変わっているとき（下のシートの開け閉め・窓のふちを引く）の収め方。
+   * 行き先は fit() と同じ。毎コマ描き直さず、つまみと同じく cam の層だけを動かし、止まってから 1 回描き直す。
+   * 「自分で動かした」ことにはしない
+   */
+  function fitLive() {
+    const size = vp.peek();
+    if (size.w <= 0 || size.h <= 0) return;
+    // 物を引いている途中は、印と指がずれないように、すぐ描き直す
+    if (gesture.k !== 'none') {
+      fit();
+      return;
+    }
+    stopGlide();
+    userMoved = false;
+    following = true;
+    moveLive(fitTarget(size), false);
+    // 1 画素も動かなかった: 待つものは無い
+    if (!moving) following = false;
   }
   /** 自分で動かしていないあいだ、はみ出しが変わったら収めなおす係（./autofit.ts） */
   const autoFit = createAutoFit({
@@ -2873,7 +2909,8 @@ export function createController(getProps: () => PosterEditorProps) {
       if (r.w === old.w && r.h === old.h) return;
       vp.value = r;
       if (distanceScale(distanceSig.peek()) !== null) applyDistance();
-      else if (!userMoved || old.w === 0) fit();
+      else if (old.w === 0) fit();
+      else if (!userMoved) fitLive();
       else setView(view.peek());
     });
     ro.observe(stage);
@@ -2881,7 +2918,9 @@ export function createController(getProps: () => PosterEditorProps) {
     const stageRoot = stage.closest('[data-ui-stage]');
     const onReserve = () => {
       if (!el || userMoved || gesture.k !== 'none' || distanceScale(distanceSig.peek()) !== null) return;
-      fit();
+      // 大きさについていっている途中なら、そのまま続ける
+      if (following) fitLive();
+      else fit();
     };
     stageRoot?.addEventListener('ui-stage-reserve', onReserve);
     const opts: AddEventListenerOptions = { passive: false };
