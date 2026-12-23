@@ -529,7 +529,90 @@
   .picCard {
     width: 76px;
   }
+  /* ♡の場所を空けて、ひとことは 2 行まで（♡が文字に重ならないように） */
   .row .text {
-    padding-bottom: 24px;
+    padding-bottom: 30px;
+  }
+  .card .extras > :last-child {
+    height: 26px;
+    min-height: 26px;
+  }
+  .sub {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+/* 低い窓では、幅があっても同じ詰め方（1280×590 など） */
+@media (max-height: 660px) {
+  .thumbWrap {
+    width: 78px;
+  }
+  .row {
+    gap: 7px;
+  }
+  .name {
+    font-size: 12.5px;
+  }
+  .sub {
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .tag {
+    display: none;
+  }
+  /* 低い窓でも、返事（ひとこと + カードの列）が 1 度に見える高さに */
+  .picCard {
+    width: 76px;
+  }
+  /* ♡の場所を空けて、ひとことは 2 行まで（♡が文字に重ならないように） */
+  .row .text {
+    padding-bottom: 30px;
+  }
+  .card .extras > :last-child {
+    height: 26px;
+    min-height: 26px;
+  }
+  .sub {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+}
+
+/* 低い窓では、返事のいちばん下の行が半分だけ見える、とならないように: 使い方の 1 行は出さず、〔ほかの画風でも見る〕は絵の右に */
+@media (max-height: 660px) {
+  .hint {
+    display: none;
+  }
+  .picCard {
+    width: 72px;
+  }
+  /* 小さい絵のまんなかを押したら置ける・引けるように、重なる札は 1 行（「これをもとに」）だけ */
+  .picCard .base {
+    bottom: 30px;
+    padding: 2px 0;
+    font-size: 10px;
+  }
+  .picCard .phrase:last-child {
+    display: none;
+  }
+  .done {
+    position: relative;
+  }
+  .other {
+    position: absolute;
+    bottom: 0;
+    left: 252px;
+  }
+}
+@container dock (max-width: 760px) {
+  @media (max-height: 660px) {
+    .picCard {
+      width: 72px;
+    }
   }
 }

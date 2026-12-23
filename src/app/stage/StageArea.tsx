@@ -37,6 +37,7 @@ import { PosterFallback } from './Fallback.tsx';
 import { decideHooks, isOverflowTrial, voteTrialOf } from '../guide/voteTrial.ts';
 import { makeHandleRefs } from './handle.ts';
 import s from '../app.module.css';
+import rail from './rail.module.css';
 
 const TO_KIT: Record<ViewDistance, Distance | null> = { fit: null, '3m': '3', '1.5m': '1.5', actual: 'real' };
 const FROM_KIT: Record<Distance, ViewDistance> = { '3': '3m', '1.5': '1.5m', real: 'actual' };
@@ -279,6 +280,15 @@ function useNoticeLift(on: boolean): void {
   }, [on]);
 }
 
+/** 帯が低くて文字を出さないときも、のせれば名前が分かるように: 説明の無いボタンに title を付ける */
+function useRailTitles(host: { current: HTMLElement | null }, distance: ViewDistance): void {
+  useEffect(() => {
+    for (const b of host.current?.closest('[data-testid=stage]')?.querySelectorAll<HTMLElement>('[data-testid=stage-controls] button:has(> span)') ?? []) {
+      if (!b.title) b.title = b.getAttribute('aria-label') ?? '';
+    }
+  }, [distance]);
+}
+
 export function StageArea({ ctx }: { ctx: AppContextX }) {
   const { store } = ctx;
   const Editor = useEditorComponent();
@@ -291,6 +301,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
 
   // 舞台ごとに別の受け口を渡す。操作口を消せるのは、それを入れた舞台だけ
   // （代わりの舞台が外れるときの null が、あとから入った本物の操作口を消さないように）
+  useRailTitles(host, ctx.distance.value);
   const handleRefs = useMemo(() => makeHandleRefs(ctx.editor), [ctx]);
 
   // ポスターの、どの文を押したか（〔文を直す〕を開くとき、その文の欄を見せる）。道具の帯のボタンを押したときは変えない
@@ -390,6 +401,7 @@ export function StageArea({ ctx }: { ctx: AppContextX }) {
   const dock = [
     <StageControls
       key="controls"
+      class={rail.rail}
       zoom={zoom || 0.1}
       onZoomIn={() => ctx.editor.peek()?.zoomBy(1.25)}
       onZoomOut={() => ctx.editor.peek()?.zoomBy(0.8)}

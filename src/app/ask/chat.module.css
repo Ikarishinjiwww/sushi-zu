@@ -68,10 +68,21 @@
   border-radius: 50%;
   background: var(--ui-primary);
 }
+/* 開け閉め: 下の道具のボタンと同じふちの、小さい札 */
 .handleGo {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 3px;
+  height: 22px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  background: var(--ui-surface);
+  box-shadow: inset 0 0 0 1.5px var(--ui-line-2);
+  color: var(--ui-ink);
+  line-height: 1;
+}
+.handle:hover .handleGo {
+  box-shadow: inset 0 0 0 1.5px var(--ui-ink);
 }
 .up {
   transform: rotate(180deg);
@@ -259,6 +270,37 @@
     padding: 4px 10px;
     font-size: 12.5px;
     line-height: 1.5;
+  }
+}
+
+/* 低い窓（1280×590・1093×614 など）: あいさつの吹き出し 3 つと例の札が、動かさずに見える詰め方 */
+@media (max-height: 660px) {
+  .list {
+    gap: 8px;
+    padding: 0 12px 6px;
+  }
+  .replyBody {
+    gap: 3px;
+  }
+  /* 案のある最後の返事は、頭をシートの上に合わせられる高さに（前の吹き出しが半分だけ残らないように） */
+  .turn:last-child .reply:has([data-cards]) {
+    min-height: calc(var(--chat-h) - 36px);
+  }
+  .name {
+    line-height: 14px;
+  }
+  .bubble {
+    padding: 3px 10px;
+    font-size: 12.5px;
+    line-height: 1.42;
+  }
+  .starters {
+    gap: 5px;
+  }
+  .starters button {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 12px;
   }
 }
 

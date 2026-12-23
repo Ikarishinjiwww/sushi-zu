@@ -11,6 +11,7 @@ export { cx, formatClock, motionReduced } from './util.ts';
 
 // 絵
 export { Icon, type IconName, type IconProps } from './art/icons.tsx';
+export { Taisho, preloadTaisho } from './art/taisho.tsx';
 export { Sushi, SushiSvg, sushiSrc, SUSHI_COLORS, type SushiProps } from './art/sushi.tsx';
 
 // 基本の部品

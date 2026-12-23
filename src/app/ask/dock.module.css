@@ -117,7 +117,10 @@
   scrollbar-width: thin;
 }
 .input::placeholder {
+  overflow: hidden;
   color: var(--ui-ink-3);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 .send {
   flex: none;
