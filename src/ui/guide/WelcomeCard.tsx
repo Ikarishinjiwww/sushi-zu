@@ -5,7 +5,7 @@
  */
 import { Button } from '../primitives/Button.tsx';
 import { Dialog } from '../primitives/overlay.tsx';
-import { Sushi } from '../art/sushi.tsx';
+import { Taisho } from '../art/taisho.tsx';
 import { HELPER_NAME } from '../helperName.ts';
 import s from './welcome.module.css';
 
@@ -47,7 +47,7 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
         {onAdvice ? (
           <section class={s.ask} data-testid="welcome-advice">
             <p class={s.askHead}>
-              <Sushi kind="maguro" size={40} class={s.askChar} />
+              <Taisho size={40} class={s.askChar} />
               <span>
                 <b>{HELPER_NAME}がこのポスターを見て、気になった点を3つ出しています</b>
                 <small>カードにカーソルを合わせると、自分の画面だけで試せます</small>
@@ -62,7 +62,7 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
         ) : onKeys ? (
           <section class={s.ask} data-testid="welcome-keys">
             <p class={s.askHead}>
-              <Sushi kind="maguro" size={40} class={s.askChar} />
+              <Taisho size={40} class={s.askChar} />
               <span>
                 <b>ホストメニューでAPIキーを入力すると、{HELPER_NAME}に言葉で頼めます</b>
                 <small>「夜の回転ずしみたいに」のように入力すると、ポスターの下のやりとりに案が出ます</small>
@@ -77,7 +77,7 @@ export function WelcomeCard({ open, onStart, onShow, examples = [], onExample, o
         ) : canAsk ? (
           <section class={s.ask}>
             <p class={s.askHead}>
-              <Sushi kind="maguro" size={40} class={s.askChar} />
+              <Taisho size={40} class={s.askChar} />
               <span>
                 <b>{HELPER_NAME}に言葉で頼むと、ポスターの案が3つ出ます</b>
                 <small>ポスターの下の欄に入力すると、その上のやりとりに案が出ます。例をクリックすると、そのまま送れます</small>

@@ -256,6 +256,10 @@ export interface SushiProps {
 
 /** キャラクターの絵の置き場所。public/ui/sushi/ を、アプリの置き場所（BASE_URL）から引く */
 export function sushiSrc(kind: SushiAvatar): string {
+  return sushiFile(kind);
+}
+/** 同じ置き場所の絵（仲間のほかに、大将の顔もここにある） */
+export function sushiFile(name: string): string {
   let base = '/';
   try {
     base = import.meta.env?.BASE_URL ?? '/';
@@ -263,7 +267,7 @@ export function sushiSrc(kind: SushiAvatar): string {
     /* 試験の中など */
   }
   if (!base.endsWith('/')) base += '/';
-  return `${base}ui/sushi/${kind}.webp`;
+  return `${base}ui/sushi/${name}.webp`;
 }
 
 /** 読めなかった絵（同じ種類で何度も読みに行かない） */

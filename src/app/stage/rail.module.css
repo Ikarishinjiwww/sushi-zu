@@ -1,0 +1,43 @@
+/*
+ * 舞台の右の縦の帯（＋・倍率・−・全体表示・離れて見る）が低いとき: どれも切れずに、そろって小さくする。
+ * 画面の高さではなく、帯そのものの高さで決める（下のやりとりの欄が開いているかで変わるため）。330px 以上では何も変えない。
+ * 部品の見た目は ui/composites/stage.module.css の .controls / .rail。
+ */
+.rail {
+  container: stage-rail / size;
+  /* size の入れものは中身から幅が決まらないので、帯の幅をここで言う */
+  width: var(--ui-rail-w);
+}
+
+/* 1 段目: すきまをつめて、仕切りの線を出さない */
+@container stage-rail (max-height: 329.9px) {
+  .rail > [role='group'] {
+    gap: 0;
+    padding: 6px 0;
+  }
+  .rail > [role='group'] > [aria-hidden='true'] {
+    display: none;
+  }
+  .rail button {
+    height: 36px;
+    min-height: 0;
+  }
+  .rail button:has(> span) {
+    height: 46px;
+    padding: 0;
+  }
+}
+
+/* 2 段目: 文字を出さない（名前は aria-label と title にある）。190px で 5 つとも入り、もっと低ければ等分に縮む */
+@container stage-rail (max-height: 215.9px) {
+  .rail > [role='group'] {
+    padding: 4px 0;
+  }
+  .rail button,
+  .rail button:has(> span) {
+    height: min(36px, calc((100cqh - 8px) / 5));
+  }
+  .rail button > span {
+    display: none;
+  }
+}

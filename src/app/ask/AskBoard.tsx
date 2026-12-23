@@ -15,7 +15,7 @@ import { figureSkinOf } from '../../contracts/design.ts';
 import { PART_NAMES, partNameOf } from '../../contracts/poster.ts';
 import { SHAPE_NAMES, shapeName, shapeOnly, shapePick, shapeToast, tallNow } from '../look/figureShape.tsx';
 import type { Member } from '../../contracts/room.ts';
-import { Button, Icon, LikeButton, MiniSheet, Spinner, Sushi, cx } from '../../ui/index.ts';
+import { Button, Icon, LikeButton, MiniSheet, Spinner, Taisho, cx } from '../../ui/index.ts';
 import { drawingProgress } from '../../ai/work.ts';
 import type { AppContextX } from '../context.ts';
 import { beginAssetDrag, shouldSwallowClick } from '../lane/drag.ts';
@@ -321,7 +321,7 @@ function Why({ text }: { text: string }) {
   return (
     <p class={s.why}>
       <span class={s.whyFace} aria-hidden="true">
-        <Sushi kind="maguro" size={18} flat />
+        <Taisho size={20} />
       </span>
       <span>{text}</span>
     </p>

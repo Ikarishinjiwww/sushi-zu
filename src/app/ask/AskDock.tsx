@@ -6,7 +6,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { REQUEST_TEXT_MAX, cleanRequestText } from '../../contracts/ai.ts';
 import type { MissionId } from '../../contracts/room.ts';
-import { Button, Icon, Sushi, cx, motionReduced } from '../../ui/index.ts';
+import { Button, Icon, Taisho, cx, motionReduced, preloadTaisho } from '../../ui/index.ts';
 import { THEMES } from '../../presets/themes.ts';
 import type { AppContextX } from '../context.ts';
 import { withDensity } from '../panels/funiki/look.ts';
@@ -30,6 +30,8 @@ export const EXAMPLES: Record<MissionId, string[]> = {
   sushi: ['えびの握りのイラスト', '湯のみと急須の絵', '流れてくるおすしの絵'],
   shiage: ['離れても読めるように', '全体をもう少し引き締めて'],
 };
+
+preloadTaisho();
 
 const ROTATE_MS = 3500;
 /** 入力欄の 1 行の高さ（dock.module.css の .input と同じ） */
@@ -145,6 +147,11 @@ function Counter({ ctx, advice }: { ctx: AppContextX; advice: () => void }) {
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
+    // 空のときは 1 行。長い例の言葉（薄い字）が折り返しても、欄は高くしない
+    if (!text) {
+      el.style.height = `${LINE_H}px`;
+      return;
+    }
     el.style.height = 'auto';
     el.style.height = `${Math.min(LINE_H * 4, Math.max(LINE_H, el.scrollHeight))}px`;
   }, [text, !!off]);
@@ -159,7 +166,8 @@ function Counter({ ctx, advice }: { ctx: AppContextX; advice: () => void }) {
         <div class={s.host}>
           <span class={s.noren} aria-hidden="true" />
           <span class={s.mascot}>
-            <Sushi kind="maguro" size={34} label={HELPER_NAME} />
+            {/* せまいときは、横の名前が出ないので、絵の側で読み上げる */}
+            <Taisho size={34} label={narrow ? HELPER_NAME : undefined} />
           </span>
         </div>
         <span class={s.title}>{HELPER_NAME}</span>

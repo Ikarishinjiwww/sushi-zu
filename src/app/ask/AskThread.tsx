@@ -10,7 +10,7 @@ import { signal, useComputed, useSignal } from '@preact/signals';
 import type { Signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
 import type { AiRequest } from '../../contracts/ai.ts';
-import { Avatar, Icon, Sushi, cx } from '../../ui/index.ts';
+import { Avatar, Icon, Taisho, cx } from '../../ui/index.ts';
 import type { AppContextX } from '../context.ts';
 import { sceneNow } from '../look/figureShape.tsx';
 import { aboutText, ago, GONE, Gone, isAdvice, isStampRequest, Reply, TalkChips, words } from './AskBoard.tsx';
@@ -255,7 +255,7 @@ export function AskThread({ ctx, off, examples, onAdvice }: { ctx: AppContextX; 
 function Face() {
   return (
     <span class={s.face} aria-hidden="true">
-      <Sushi kind="maguro" size={24} />
+      <Taisho size={27} />
     </span>
   );
 }
